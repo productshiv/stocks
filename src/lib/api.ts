@@ -1,0 +1,78 @@
+import type { PortfolioResponse, StocksResponse } from '../types'
+
+async function apiFetch<T>(path: string): Promise<T> {
+  const res = await fetch(path)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data?.error ?? `API error ${res.status}`)
+  return data as T
+}
+
+export async function fetchStocks(): Promise<StocksResponse> {
+  return apiFetch<StocksResponse>('/api/stocks')
+}
+
+export async function fetchPortfolio(addresses: string, chain = 'ethereum-mainnet'): Promise<PortfolioResponse> {
+  return apiFetch<PortfolioResponse>(
+    `/api/portfolio?addresses=${encodeURIComponent(addresses)}&chain=${encodeURIComponent(chain)}`
+  )
+}
+
+export async function checkHealth(): Promise<{ ok: boolean; apiKeySet: boolean }> {
+  return apiFetch('/api/health')
+}
+
+// Build a Uniswap swap URL for a given token contract
+export function uniswapBuyUrl(contractAddress: string, chain: string): string {
+  const chainIds: Record<string, number> = {
+    'ethereum-mainnet': 1,
+    'base-mainnet': 8453,
+    'polygon-mainnet': 137,
+    'arb-one-mainnet': 42161,
+    'bsc-mainnet': 56,
+    'optimism-mainnet': 10,
+  }
+  const chainId = chainIds[chain] ?? 1
+  return `https://app.uniswap.org/swap?outputCurrency=${contractAddress}&chain=${chainId}`
+}
+
+export function uniswapSellUrl(contractAddress: string, chain: string): string {
+  const chainIds: Record<string, number> = {
+    'ethereum-mainnet': 1,
+    'base-mainnet': 8453,
+    'polygon-mainnet': 137,
+    'arb-one-mainnet': 42161,
+    'bsc-mainnet': 56,
+    'optimism-mainnet': 10,
+  }
+  const chainId = chainIds[chain] ?? 1
+  return `https://app.uniswap.org/swap?inputCurrency=${contractAddress}&chain=${chainId}`
+}
+
+export function formatUsd(value: number | null, compact = false): string {
+  if (value === null || isNaN(value)) return '—'
+  if (compact && Math.abs(value) >= 1_000_000) {
+    return `$${(value / 1_000_000).toFixed(2)}M`
+  }
+  if (compact && Math.abs(value) >= 1_000) {
+    return `$${(value / 1_000).toFixed(2)}K`
+  }
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: value < 1 ? 4 : 2,
+    maximumFractionDigits: value < 1 ? 6 : 2,
+  }).format(value)
+}
+
+export function formatBalance(balance: string | number, decimals = 6): string {
+  const n = parseFloat(String(balance))
+  if (isNaN(n)) return '0'
+  if (n === 0) return '0'
+  if (n < 0.000001) return '<0.000001'
+  return n.toLocaleString('en-US', { maximumFractionDigits: decimals })
+}
+
+export function shortAddress(address: string): string {
+  if (!address || address.length < 10) return address
+  return `${address.slice(0, 6)}…${address.slice(-4)}`
+}

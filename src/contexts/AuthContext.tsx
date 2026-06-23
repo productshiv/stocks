@@ -1,0 +1,387 @@
+import {
+  createContext, useContext, useState, useCallback,
+  type ReactNode, type Dispatch, type SetStateAction,
+} from 'react'
+import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google'
+import { encrypt, decrypt } from '../lib/crypto'
+import { fetchDriveBackup, saveDriveBackup } from '../lib/drive'
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface GoogleUser {
+  sub: string
+  email: string
+  name: string
+  picture: string
+}
+
+export interface ProvisionedWallet {
+  address: string
+  chain: string
+  label: string
+  symbol: string
+}
+
+// What we store encrypted in Google Drive
+interface DriveBackup {
+  version: 1
+  clientId: string
+  encryptedShares: {
+    secp256k1?: { iv: string; salt: string; data: string }
+    ed25519?:   { iv: string; salt: string; data: string }
+  }
+  // Addresses are not sensitive — stored plaintext
+  wallets: ProvisionedWallet[]
+  createdAt: string
+}
+
+export type WalletStatus =
+  | 'idle'            // not signed in
+  | 'checking'        // fetching Drive backup
+  | 'needs-create'    // new user — show create-password modal
+  | 'needs-restore'   // returning user — show enter-password modal
+  | 'provisioning'    // calling Tatum + encrypting + saving Drive
+  | 'restoring'       // decrypting from Drive
+  | 'ready'           // wallet unlocked
+
+export interface AuthState {
+  user: GoogleUser | null
+  wallets: ProvisionedWallet[]
+  walletStatus: WalletStatus
+  walletError: string
+  loading: boolean
+  signIn: () => void
+  signOut: () => void
+  // Called by PasswordModal
+  createWallet: (password: string) => Promise<void>
+  restoreWallet: (password: string) => Promise<void>
+  setWalletError: Dispatch<SetStateAction<string>>
+}
+
+// ── Context ───────────────────────────────────────────────────────────────────
+
+const AuthContext = createContext<AuthState>({
+  user: null, wallets: [], walletStatus: 'idle', walletError: '',
+  loading: false,
+  signIn: () => {}, signOut: () => {},
+  createWallet: async () => {}, restoreWallet: async () => {},
+  setWalletError: () => {},
+})
+
+export const useAuth = () => useContext(AuthContext)
+
+const USER_KEY = 'tatum_auth_user'
+const WALLETS_KEY = 'tatum_wallets_unlocked'
+
+// ── EVM chain list provisioned per wallet ─────────────────────────────────────
+
+const PROVISIONED_CHAINS: Pick<ProvisionedWallet, 'chain' | 'label' | 'symbol'>[] = [
+  { chain: 'ethereum-mainnet', label: 'Ethereum', symbol: 'ETH' },
+  { chain: 'base-mainnet',     label: 'Base',     symbol: 'ETH' },
+  { chain: 'polygon-mainnet',  label: 'Polygon',  symbol: 'MATIC' },
+  { chain: 'arb-one-mainnet',  label: 'Arbitrum', symbol: 'ETH' },
+]
+
+// EVM chains all share the same address derived from the SECP256K1 share.
+function buildWallets(evmAddress: string): ProvisionedWallet[] {
+  return PROVISIONED_CHAINS.map(c => ({ ...c, address: evmAddress }))
+}
+
+// ── Inner provider (with Google OAuth token available) ────────────────────────
+
+function AuthProviderInner({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<GoogleUser | null>(() => {
+    try { return JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as GoogleUser | null }
+    catch { return null }
+  })
+  const [wallets, setWallets] = useState<ProvisionedWallet[]>(() => {
+    try { return JSON.parse(localStorage.getItem(WALLETS_KEY) ?? 'null') as ProvisionedWallet[] ?? [] }
+    catch { return [] }
+  })
+  const [walletStatus, setWalletStatus] = useState<WalletStatus>(
+    () => (wallets.length > 0 ? 'ready' : user ? 'checking' : 'idle')
+  )
+  const [walletError, setWalletError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  // Stored across the sign-in session — needed to hit Drive API later
+  const [accessToken, setAccessToken] = useState<string | null>(null)
+  // Raw Drive backup (loaded during checking phase)
+  const [pendingBackup, setPendingBackup] = useState<DriveBackup | null>(null)
+
+  // ── Google sign-in callback ────────────────────────────────────────────────
+  const handleGoogleSuccess = useCallback(async (tokenResponse: { access_token: string }) => {
+    setLoading(true)
+    setWalletError('')
+    try {
+      // 1. Fetch user profile
+      const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+      })
+      const profile = await profileRes.json() as GoogleUser
+
+      setUser(profile)
+      localStorage.setItem(USER_KEY, JSON.stringify(profile))
+      setAccessToken(tokenResponse.access_token)
+
+      // 2. Check Google Drive for existing wallet backup
+      setWalletStatus('checking')
+      let backupJson: string | null = null
+      try {
+        backupJson = await fetchDriveBackup(tokenResponse.access_token)
+      } catch {
+        // Drive may not be accessible (scope not granted or offline)
+      }
+
+      if (backupJson) {
+        const backup = JSON.parse(backupJson) as DriveBackup
+        setPendingBackup(backup)
+        setWalletStatus('needs-restore')
+      } else {
+        setWalletStatus('needs-create')
+      }
+    } catch {
+      setWalletError('Sign-in failed. Please try again.')
+      setWalletStatus('idle')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const googleLogin = useGoogleLogin({
+    onSuccess: handleGoogleSuccess,
+    // Request Drive appdata scope to store encrypted wallet backup
+    scope: [
+      'openid',
+      'profile',
+      'email',
+      'https://www.googleapis.com/auth/drive.appdata',
+    ].join(' '),
+  })
+
+  const signIn = useCallback(() => { googleLogin() }, [googleLogin])
+
+  const signOut = useCallback(() => {
+    setUser(null)
+    setWallets([])
+    setWalletStatus('idle')
+    setWalletError('')
+    setAccessToken(null)
+    setPendingBackup(null)
+    localStorage.removeItem(USER_KEY)
+    localStorage.removeItem(WALLETS_KEY)
+  }, [])
+
+  // ── Create new wallet (new user) ──────────────────────────────────────────
+  const createWallet = useCallback(async (password: string) => {
+    setWalletStatus('provisioning')
+    setWalletError('')
+    try {
+      // 1. Call backend to provision Tatum MPC wallet
+      const provRes = await fetch('/api/wallet/provision', { method: 'POST' })
+      const prov = await provRes.json() as {
+        clientId: string
+        secp256k1Share: string | null
+        ed25519Share: string | null
+        addresses: Record<string, string>
+      }
+      if (!provRes.ok) throw new Error((prov as { error?: string }).error ?? 'Provisioning failed')
+
+      // Derive EVM address (all EVM chains share one address)
+      const evmAddress = prov.addresses['ethereum-mainnet'] ?? Object.values(prov.addresses)[0] ?? '0x0'
+      const provisioned = buildWallets(evmAddress)
+
+      // 2. Encrypt the MPC shares with the user's password
+      const [encSecp, encEd] = await Promise.all([
+        prov.secp256k1Share ? encrypt(prov.secp256k1Share, password) : Promise.resolve(undefined),
+        prov.ed25519Share   ? encrypt(prov.ed25519Share,   password) : Promise.resolve(undefined),
+      ])
+
+      // 3. Build Drive backup payload
+      const backup: DriveBackup = {
+        version: 1,
+        clientId: prov.clientId,
+        encryptedShares: {
+          ...(encSecp ? { secp256k1: encSecp } : {}),
+          ...(encEd   ? { ed25519:   encEd   } : {}),
+        },
+        wallets: provisioned,
+        createdAt: new Date().toISOString(),
+      }
+
+      // 4. Save to Google Drive (if we have a token)
+      if (accessToken) {
+        await saveDriveBackup(accessToken, JSON.stringify(backup))
+      }
+
+      // 5. Confirm shares stored with Tatum backend — returns real addresses
+      let finalWallets = provisioned
+      try {
+        const confirmRes = await fetch('/api/wallet/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId: prov.clientId }),
+        })
+        const confirmData = await confirmRes.json() as { addresses?: Record<string, string> }
+        if (confirmData.addresses && Object.keys(confirmData.addresses).length > 0) {
+          const realAddr = confirmData.addresses['ethereum-mainnet'] ?? Object.values(confirmData.addresses)[0]
+          finalWallets = buildWallets(realAddr)
+          // Update backup in Drive with real addresses
+          if (accessToken) {
+            backup.wallets = finalWallets
+            await saveDriveBackup(accessToken, JSON.stringify(backup))
+          }
+        }
+      } catch {
+        // Non-fatal — use provisional addresses
+      }
+
+      // 6. Update local state
+      setWallets(finalWallets)
+      localStorage.setItem(WALLETS_KEY, JSON.stringify(finalWallets))
+      setWalletStatus('ready')
+    } catch (err) {
+      setWalletError(err instanceof Error ? err.message : 'Wallet creation failed')
+      setWalletStatus('needs-create')
+    }
+  }, [accessToken])
+
+  // ── Restore existing wallet (returning user) ──────────────────────────────
+  const restoreWallet = useCallback(async (password: string) => {
+    if (!pendingBackup) { setWalletError('No backup found'); return }
+    setWalletStatus('restoring')
+    setWalletError('')
+    try {
+      // Attempt to decrypt one of the shares to validate the password
+      if (pendingBackup.encryptedShares.secp256k1) {
+        await decrypt(pendingBackup.encryptedShares.secp256k1, password)
+      } else if (pendingBackup.encryptedShares.ed25519) {
+        await decrypt(pendingBackup.encryptedShares.ed25519, password)
+      }
+      // If decryption succeeded, password is correct — restore wallets
+      const provisioned = pendingBackup.wallets
+      setWallets(provisioned)
+      localStorage.setItem(WALLETS_KEY, JSON.stringify(provisioned))
+      setWalletStatus('ready')
+    } catch (err) {
+      setWalletError(err instanceof Error ? err.message : 'Incorrect password')
+      setWalletStatus('needs-restore')
+    }
+  }, [pendingBackup])
+
+  return (
+    <AuthContext.Provider value={{
+      user, wallets, walletStatus, walletError, loading,
+      signIn, signOut, createWallet, restoreWallet, setWalletError,
+    }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+// ── Demo mode (no Google Client ID) ──────────────────────────────────────────
+
+const DEMO_USER: GoogleUser = {
+  sub: 'demo_user_001', email: 'demo@tatum.io', name: 'Demo User', picture: '',
+}
+
+// Fallback deterministic address for demo when Tatum API is unavailable
+function demoAddress(seed: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = (h * 0x01000193) >>> 0 }
+  const hex = h.toString(16).padStart(8, '0')
+  return `0x${(hex.repeat(5)).slice(0, 40)}`
+}
+
+function DemoAuthProviderInner({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<GoogleUser | null>(() => {
+    try { return JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as GoogleUser | null }
+    catch { return null }
+  })
+  const [wallets, setWallets] = useState<ProvisionedWallet[]>(() => {
+    try { return JSON.parse(localStorage.getItem(WALLETS_KEY) ?? 'null') as ProvisionedWallet[] ?? [] }
+    catch { return [] }
+  })
+  const [walletStatus, setWalletStatus] = useState<WalletStatus>(
+    () => (wallets.length > 0 ? 'ready' : user ? 'needs-create' : 'idle')
+  )
+  const [walletError, setWalletError] = useState('')
+
+  const signIn = useCallback(() => {
+    setUser(DEMO_USER)
+    localStorage.setItem(USER_KEY, JSON.stringify(DEMO_USER))
+    setWalletStatus(wallets.length > 0 ? 'ready' : 'needs-create')
+  }, [wallets.length])
+
+  const signOut = useCallback(() => {
+    setUser(null); setWallets([]); setWalletStatus('idle'); setWalletError('')
+    localStorage.removeItem(USER_KEY); localStorage.removeItem(WALLETS_KEY)
+  }, [])
+
+  const createWallet = useCallback(async (password: string) => {
+    setWalletStatus('provisioning')
+    setWalletError('')
+    try {
+      // In demo mode, try the real Tatum backend first, fall back to derived address
+      let provisioned: ProvisionedWallet[]
+      try {
+        const provRes = await fetch('/api/wallet/provision', { method: 'POST' })
+        const prov = await provRes.json() as { addresses?: Record<string, string>; error?: string }
+        if (!provRes.ok || prov.error) throw new Error(prov.error ?? 'Failed')
+        const evmAddress = prov.addresses?.['ethereum-mainnet'] ?? Object.values(prov.addresses ?? {})[0]
+        provisioned = buildWallets(evmAddress ?? demoAddress(password + 'demo'))
+      } catch {
+        // Fallback: derive a deterministic address from the password + user id
+        provisioned = buildWallets(demoAddress(password + DEMO_USER.sub))
+      }
+      // Encrypt a dummy payload to validate password on restore
+      const sentinel = await encrypt('tatum_demo_ok', password)
+      localStorage.setItem('tatum_demo_sentinel', JSON.stringify(sentinel))
+      setWallets(provisioned)
+      localStorage.setItem(WALLETS_KEY, JSON.stringify(provisioned))
+      setWalletStatus('ready')
+    } catch (err) {
+      setWalletError(err instanceof Error ? err.message : 'Creation failed')
+      setWalletStatus('needs-create')
+    }
+  }, [])
+
+  const restoreWallet = useCallback(async (password: string) => {
+    setWalletStatus('restoring')
+    setWalletError('')
+    try {
+      const raw = localStorage.getItem('tatum_demo_sentinel')
+      if (raw) {
+        await decrypt(JSON.parse(raw), password)
+      }
+      setWalletStatus('ready')
+    } catch {
+      setWalletError('Incorrect password')
+      setWalletStatus('needs-restore')
+    }
+  }, [])
+
+  return (
+    <AuthContext.Provider value={{
+      user, wallets, walletStatus, walletError, loading: false,
+      signIn, signOut, createWallet, restoreWallet, setWalletError,
+    }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+// ── Public provider ───────────────────────────────────────────────────────────
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  if (GOOGLE_CLIENT_ID) {
+    return (
+      <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+        <AuthProviderInner>{children}</AuthProviderInner>
+      </GoogleOAuthProvider>
+    )
+  }
+  return <DemoAuthProviderInner>{children}</DemoAuthProviderInner>
+}

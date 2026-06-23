@@ -2,8 +2,6 @@ import { useState, useRef, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import type { Page } from '../types'
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
-
 interface HeaderProps {
   page: Page
   setPage: (p: Page) => void
@@ -34,7 +32,7 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
           <div className="w-7 h-7 rounded-md bg-accent flex items-center justify-center">
             <span className="text-white text-xs font-black">T</span>
           </div>
-          <span className="font-bold text-ink-primary text-sm tracking-tight">Tatum</span>
+            <span className="font-bold text-ink-primary text-sm tracking-tight">Tatum Stocks</span>
           <span className="hidden sm:block text-ink-muted text-xs font-medium bg-surface-raised border border-surface-border px-1.5 py-0.5 rounded">
             BETA
           </span>
@@ -77,10 +75,7 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
               onClick={onDeposit}
               className="flex items-center gap-1.5 bg-gain hover:bg-gain/80 text-bg font-semibold text-sm px-4 py-1.5 rounded-lg transition-all"
             >
-              <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
-                <path d="M6.5 1v8M6.5 9l-3-3M6.5 9l3-3M1 12h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              Deposit
+              Add Money
             </button>
           )}
 
@@ -128,7 +123,7 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
               className="flex items-center gap-2 bg-surface-card hover:bg-surface-hover border border-surface-border text-ink-primary text-sm font-medium px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
             >
               <GoogleIcon />
-              {!GOOGLE_CLIENT_ID ? 'Demo Sign In' : 'Sign in with Google'}
+              Sign in with Google
             </button>
           )}
         </div>

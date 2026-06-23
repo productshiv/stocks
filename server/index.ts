@@ -3,7 +3,7 @@ import cors from 'cors'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TatumWalletsSdk, type ClientDetails } from '@tatumio/wallet-sdk'
+import { TatumWalletsSdk, WalletChain, type ClientDetails } from '@tatumio/wallet-sdk'
 import { z } from 'zod'
 import { walletStore } from './walletStore.js'
 
@@ -263,7 +263,7 @@ app.post('/api/wallet/provision', async (_req, res) => {
   try {
     // 1. Create custodial client
     const created = await tatumWallets.custodian.createClient({
-      body: { isAccountAbstracted: false },
+      body: { isAccountAbstracted: true },
     })
     if (!created.id || !created.clientApiKey) {
       throw new Error('Tatum did not return client id / clientApiKey')
@@ -324,6 +324,16 @@ app.post('/api/wallet/confirm', async (req, res) => {
       })
     }
     walletStore.confirm(parsed.data.clientId)
+
+    // Enable gas sponsorship so users can transact with USDC/USDT without holding ETH
+    try {
+      await tatumWallets.custodian.updateGasSponsorship({
+        path: { chain: WalletChain.ETHEREUM_MAINNET },
+        body: { value: '0.1' },
+      })
+    } catch {
+      // Non-fatal — AA wallet still works without explicit sponsorship config
+    }
 
     // Re-fetch details to get the confirmed addresses
     const confirmed = await client.getClientDetails()

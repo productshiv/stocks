@@ -98,7 +98,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
         <div>
           <h1 className="text-ink-primary font-bold text-xl">Portfolio</h1>
           <p className="text-ink-muted text-sm mt-0.5">
-            {user ? `Viewing wallet for ${user.name}` : 'Connect a wallet to view holdings'}
+            {user ? `Your holdings, ${user.name.split(' ')[0]}` : 'Your portfolio at a glance'}
           </p>
         </div>
         {user && (
@@ -109,7 +109,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
               <path d="M6.5 1v8M6.5 9l-3-3M6.5 9l3-3M1 12h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
-            Deposit
+            Add Money
           </button>
         )}
       </div>
@@ -134,7 +134,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
               }}
               className="flex items-center gap-2 bg-accent/10 hover:bg-accent/20 text-accent border border-accent/25 text-sm font-semibold px-3 py-1.5 rounded-lg transition-all"
             >
-              My Wallet
+              My Account
             </button>
           )}
 
@@ -188,7 +188,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
           {/* Stats */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="stat-card">
-              <p className="text-ink-muted text-xs uppercase tracking-wider mb-1">Wallet</p>
+              <p className="text-ink-muted text-xs uppercase tracking-wider mb-1">Account</p>
               <p className="text-ink-primary font-mono text-sm font-semibold">{shortAddress(address)}</p>
               <p className="text-ink-muted text-xs mt-0.5">{currentChain?.label}</p>
             </div>
@@ -288,13 +288,8 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
       ) : (
         <div className="card py-20 text-center">
           <div className="text-4xl mb-3">💼</div>
-          <p className="text-ink-primary font-semibold text-lg">No wallet connected</p>
-          <p className="text-ink-muted text-sm mt-1">Connect MetaMask or paste an address above to view your portfolio</p>
-          {!user && (
-            <p className="text-ink-muted text-xs mt-3">
-              Sign in with Google to get a provisioned wallet automatically
-            </p>
-          )}
+          <p className="text-ink-primary font-semibold text-lg">Nothing here yet</p>
+          <p className="text-ink-muted text-sm mt-1">Add money to start building your portfolio</p>
         </div>
       )}
     </div>

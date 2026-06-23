@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react'
 import { fetchStocks, uniswapBuyUrl, uniswapSellUrl, formatUsd } from '../lib/api'
+import AssetIcon from '../components/AssetIcon'
+import { getAssetLabel } from '../lib/logos'
 import type { Stock } from '../types'
 
-const SECTORS = ['All', 'xStocks', 'Crypto', 'Stablecoin']
+const SECTORS = ['All', 'Stocks', 'Crypto', 'Stablecoin']
+const SECTOR_MAP: Record<string, string> = { Stocks: 'xStocks' }
 
 // Seeded pseudo-random 24h change — consistent per symbol
 function mockChange(symbol: string): number {
@@ -73,7 +76,8 @@ export default function MarketsPage() {
   }, [])
 
   const filtered = stocks.filter(s => {
-    const matchSector = sector === 'All' || s.sector === sector
+    const sectorKey = SECTOR_MAP[sector] ?? sector
+    const matchSector = sector === 'All' || s.sector === sectorKey
     const matchSearch = !search || s.symbol.toLowerCase().includes(search.toLowerCase()) || s.name.toLowerCase().includes(search.toLowerCase())
     return matchSector && matchSearch
   })
@@ -231,15 +235,10 @@ function StockRow({ stock, flash, change, onSelect }: {
     >
       {/* Asset */}
       <div className="flex items-center gap-3 min-w-0">
-        <div
-          className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0"
-          style={{ backgroundColor: `${color}22`, border: `1px solid ${color}44`, color }}
-        >
-          {stock.symbol.slice(0, 2)}
-        </div>
+        <AssetIcon symbol={stock.symbol} size={36} fallbackColor={color} />
         <div className="min-w-0">
-          <p className="text-ink-primary font-semibold text-sm">{stock.symbol}</p>
-          <p className="text-ink-muted text-xs truncate">{stock.name}</p>
+          <p className="text-ink-primary font-semibold text-sm">{getAssetLabel(stock.symbol)}</p>
+          <p className="text-ink-muted text-xs truncate">{stock.symbol}</p>
         </div>
       </div>
 
@@ -264,7 +263,7 @@ function StockRow({ stock, flash, change, onSelect }: {
       {/* Sector */}
       <div className="items-center justify-end hidden sm:flex">
         <span className={`badge border ${sectorStyle(stock.sector)}`}>
-          {stock.sector}
+          {stock.sector === 'xStocks' ? 'Stocks' : stock.sector}
         </span>
       </div>
 
@@ -307,15 +306,10 @@ function TradeModal({ stock, change, onClose }: { stock: Stock; change: number; 
       >
         {/* Token header */}
         <div className="flex items-center gap-3">
-          <div
-            className="w-12 h-12 rounded-full flex items-center justify-center text-sm font-bold"
-            style={{ backgroundColor: `${color}22`, border: `1px solid ${color}44`, color }}
-          >
-            {stock.symbol.slice(0, 2)}
-          </div>
+          <AssetIcon symbol={stock.symbol} size={48} fallbackColor={color} />
           <div>
-            <h2 className="text-ink-primary text-xl font-bold">{stock.symbol}</h2>
-            <p className="text-ink-secondary text-sm">{stock.name}</p>
+            <h2 className="text-ink-primary text-xl font-bold">{getAssetLabel(stock.symbol)}</h2>
+            <p className="text-ink-secondary text-sm">{stock.symbol}</p>
           </div>
           <button
             onClick={onClose}

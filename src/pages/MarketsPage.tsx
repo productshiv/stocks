@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { fetchStocks, uniswapBuyUrl, uniswapSellUrl, formatUsd } from '../lib/api'
 import type { Stock } from '../types'
 
@@ -42,24 +42,22 @@ export default function MarketsPage() {
     setError('')
     try {
       const data = await fetchStocks()
-      setStocks(prev => {
-        const next = data.stocks
-        const flashes: Record<string, 'gain' | 'loss'> = {}
-        next.forEach(s => {
-          if (s.price !== null) {
-            const old = prevPrices[s.symbol]
-            if (old !== undefined && old !== s.price) {
-              flashes[s.symbol] = s.price > old ? 'gain' : 'loss'
-            }
+      const next = data.stocks
+      const flashes: Record<string, 'gain' | 'loss'> = {}
+      next.forEach(s => {
+        if (s.price !== null) {
+          const old = prevPrices[s.symbol]
+          if (old !== undefined && old !== s.price) {
+            flashes[s.symbol] = s.price > old ? 'gain' : 'loss'
           }
-        })
-        if (Object.keys(flashes).length > 0) {
-          setFlashMap(flashes)
-          setTimeout(() => setFlashMap({}), 700)
         }
-        setPrevPrices(Object.fromEntries(next.filter(s => s.price !== null).map(s => [s.symbol, s.price!])))
-        return next
       })
+      if (Object.keys(flashes).length > 0) {
+        setFlashMap(flashes)
+        setTimeout(() => setFlashMap({}), 700)
+      }
+      setPrevPrices(Object.fromEntries(next.filter(s => s.price !== null).map(s => [s.symbol, s.price!])))
+      setStocks(next)
       setLastRefresh(new Date())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load market data')
@@ -221,12 +219,6 @@ function StockRow({ stock, flash, change, onSelect }: {
   change: number
   onSelect: () => void
 }) {
-  const chainLabel = stock.chain
-    .replace('-mainnet', '')
-    .replace('arb-one', 'Arbitrum')
-    .replace('bsc', 'BNB')
-    .replace('ethereum', 'ETH')
-
   const color = tokenColor(stock.symbol)
   const isPositive = change >= 0
 

@@ -1,6 +1,6 @@
 import express from 'express'
 import cors from 'cors'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TatumWalletsSdk, type ClientDetails } from '@tatumio/wallet-sdk'
@@ -334,6 +334,17 @@ app.post('/api/wallet/confirm', async (req, res) => {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Confirm failed' })
   }
 })
+
+// ── Static file serving for production builds ────────────────────────────────
+const distPath = resolve(__dirname, '../dist')
+if (existsSync(distPath)) {
+  app.use(express.static(distPath))
+  // SPA fallback — serve index.html for any non-API route
+  app.get('*', (_req, res) => {
+    res.sendFile(resolve(distPath, 'index.html'))
+  })
+  console.log(`[server] Serving static build from ${distPath}`)
+}
 
 app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)

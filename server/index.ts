@@ -349,8 +349,12 @@ app.post('/api/wallet/confirm', async (req, res) => {
 const distPath = resolve(__dirname, '../dist')
 if (existsSync(distPath)) {
   app.use(express.static(distPath))
-  // SPA fallback — serve index.html for any non-API route (Express 5 named wildcard)
-  app.get('/{*path}', (_req, res) => {
+  // SPA fallback — never intercept /api routes
+  app.get('/{*path}', (req, res) => {
+    if (req.path.startsWith('/api')) {
+      res.status(404).json({ error: 'Not found' })
+      return
+    }
     res.sendFile(resolve(distPath, 'index.html'))
   })
   console.log(`[server] Serving static build from ${distPath}`)

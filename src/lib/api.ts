@@ -2,7 +2,13 @@ import type { PortfolioResponse, StocksResponse } from '../types'
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
-  const data = await res.json()
+  const text = await res.text()
+  let data: { error?: string }
+  try {
+    data = JSON.parse(text) as { error?: string }
+  } catch {
+    throw new Error(res.ok ? 'Invalid server response' : `Could not load data (${res.status})`)
+  }
   if (!res.ok) throw new Error(data?.error ?? `API error ${res.status}`)
   return data as T
 }

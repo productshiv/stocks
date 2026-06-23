@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { getAssetLogo } from '../lib/logos'
 
 interface AssetIconProps {
@@ -9,11 +9,23 @@ interface AssetIconProps {
 }
 
 export default function AssetIcon({ symbol, size = 36, className = '', fallbackColor }: AssetIconProps) {
+  const [srcIndex, setSrcIndex] = useState(0)
   const [failed, setFailed] = useState(false)
-  const logo = getAssetLogo(symbol)
-  const color = fallbackColor ?? '#3b82f6'
 
-  if (!logo || failed) {
+  const primary = getAssetLogo(symbol)
+  const sources = primary
+    ? [primary]
+    : []
+
+  const color = fallbackColor ?? '#3b82f6'
+  const currentSrc = sources[srcIndex]
+
+  useEffect(() => {
+    setSrcIndex(0)
+    setFailed(false)
+  }, [symbol])
+
+  if (!currentSrc || failed) {
     return (
       <div
         className={`rounded-full flex items-center justify-center font-bold flex-shrink-0 ${className}`}
@@ -26,19 +38,25 @@ export default function AssetIcon({ symbol, size = 36, className = '', fallbackC
           fontSize: size * 0.32,
         }}
       >
-        {symbol.slice(0, 2)}
+        {symbol.replace(/x$/, '').slice(0, 2)}
       </div>
     )
   }
 
   return (
     <img
-      src={logo}
+      src={currentSrc}
       alt={symbol}
       width={size}
       height={size}
-      className={`rounded-full object-cover flex-shrink-0 bg-surface-raised ${className}`}
-      onError={() => setFailed(true)}
+      className={`rounded-full object-cover flex-shrink-0 bg-white/5 ${className}`}
+      onError={() => {
+        if (srcIndex < sources.length - 1) {
+          setSrcIndex(i => i + 1)
+        } else {
+          setFailed(true)
+        }
+      }}
     />
   )
 }

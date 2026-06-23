@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { fetchStocks, uniswapBuyUrl, uniswapSellUrl, formatUsd } from '../lib/api'
 import AssetIcon from '../components/AssetIcon'
+import Sparkline from '../components/Sparkline'
+import PriceChart from '../components/PriceChart'
 import { getAssetLabel } from '../lib/logos'
 import type { Stock } from '../types'
 
@@ -163,8 +165,9 @@ export default function MarketsPage() {
       {/* Table */}
       <div className="card overflow-hidden">
         {/* Header row */}
-        <div className="grid grid-cols-[2fr_1fr_1fr_1fr_120px] px-5 py-2.5 border-b border-surface-border bg-surface-raised/50">
+        <div className="grid grid-cols-[2fr_88px_1fr_1fr_1fr_120px] px-5 py-2.5 border-b border-surface-border bg-surface-raised/50">
           <span className="text-ink-muted text-xs font-medium uppercase tracking-wider">Asset</span>
+          <span className="text-ink-muted text-xs font-medium uppercase tracking-wider hidden sm:block">Chart</span>
           <span className="text-ink-muted text-xs font-medium uppercase tracking-wider text-right">Price</span>
           <span className="text-ink-muted text-xs font-medium uppercase tracking-wider text-right">24h</span>
           <span className="text-ink-muted text-xs font-medium uppercase tracking-wider text-right hidden sm:block">Sector</span>
@@ -228,7 +231,7 @@ function StockRow({ stock, flash, change, onSelect }: {
 
   return (
     <div
-      className={`grid grid-cols-[2fr_1fr_1fr_1fr_120px] px-5 py-3.5 hover:bg-surface-hover/50 transition-all cursor-pointer ${
+      className={`grid grid-cols-[2fr_88px_1fr_1fr_1fr_120px] px-5 py-3.5 hover:bg-surface-hover/50 transition-all cursor-pointer ${
         flash === 'gain' ? 'animate-flash-gain' : flash === 'loss' ? 'animate-flash-loss' : ''
       }`}
       onClick={onSelect}
@@ -240,6 +243,11 @@ function StockRow({ stock, flash, change, onSelect }: {
           <p className="text-ink-primary font-semibold text-sm">{getAssetLabel(stock.symbol)}</p>
           <p className="text-ink-muted text-xs truncate">{stock.symbol}</p>
         </div>
+      </div>
+
+      {/* Chart */}
+      <div className="hidden sm:flex items-center">
+        <Sparkline symbol={stock.symbol} sector={stock.sector} />
       </div>
 
       {/* Price */}
@@ -321,6 +329,9 @@ function TradeModal({ stock, change, onClose }: { stock: Stock; change: number; 
           </button>
         </div>
 
+        {/* Price chart */}
+        <PriceChart symbol={stock.symbol} sector={stock.sector} />
+
         {/* Price block */}
         <div className="bg-surface-raised border border-surface-border rounded-xl p-4">
           <p className="text-ink-muted text-xs mb-1">Current Price</p>
@@ -379,13 +390,16 @@ function SkeletonRows() {
   return (
     <div className="divide-y divide-surface-border">
       {Array.from({ length: 8 }).map((_, i) => (
-        <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1fr_120px] px-5 py-3.5 gap-4">
+        <div key={i} className="grid grid-cols-[2fr_88px_1fr_1fr_1fr_120px] px-5 py-3.5 gap-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-surface-raised animate-pulse" />
             <div className="space-y-1.5">
               <div className="h-4 w-10 bg-surface-raised rounded animate-pulse" />
               <div className="h-3 w-20 bg-surface-raised rounded animate-pulse" />
             </div>
+          </div>
+          <div className="hidden sm:flex items-center">
+            <div className="w-[88px] h-9 bg-surface-raised rounded animate-pulse" />
           </div>
           <div className="flex items-center justify-end">
             <div className="h-4 w-20 bg-surface-raised rounded animate-pulse" />

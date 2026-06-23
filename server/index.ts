@@ -130,6 +130,83 @@ async function getNativePrice(symbol: string): Promise<number> {
   return value
 }
 
+// Tatum requires separate calls per token type — "native,fungible" is invalid
+async function fetchWalletPortfolio(chain: string, addresses: string): Promise<unknown[]> {
+  const fetchType = async (tokenTypes: string) => {
+    const data = await tatum(
+      `/v4/data/wallet/portfolio?chain=${chain}&addresses=${addresses}&tokenTypes=${tokenTypes}`
+    ) as { result?: unknown[] }
+    return Array.isArray(data?.result) ? data.result : []
+  }
+
+  const [nativeItems, fungibleItems] = await Promise.all([
+    fetchType('native'),
+    fetchType('fungible'),
+  ])
+  return [...nativeItems, ...fungibleItems]
+}
+
+const CONTRACT_SYMBOLS = Object.fromEntries(
+  STOCKS.map(s => [s.contract.toLowerCase(), s.symbol])
+)
+
+// ── Stock ticker mapping (xStocks → underlying) ────────────────────────────
+const STOCK_TICKERS: Record<string, string> = {
+  NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
+  GOOGLx: 'GOOGL', SPYx: 'SPY', QQQx: 'QQQ',
+}
+
+const CRYPTO_OHLCV: Record<string, string> = {
+  ETH: 'ETH', WBTC: 'WBTC', LINK: 'LINK', UNI: 'UNI', AAVE: 'AAVE',
+  USDT: 'USDT', USDC: 'USDC',
+}
+
+// ── Chart cache (10 min TTL) ────────────────────────────────────────────────
+const chartCache = new Map<string, { closes: number[]; ts: number }>()
+const CHART_TTL = 10 * 60_000
+
+async function fetchYahooCloses(ticker: string, candles: number): Promise<number[]> {
+  const range = candles <= 30 ? '1mo' : '3mo'
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=1d`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TatumStocks/1.0)' },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!res.ok) throw new Error(`Yahoo chart ${res.status}`)
+  const data = await res.json() as {
+    chart?: { result?: Array<{ indicators?: { quote?: Array<{ close?: Array<number | null> }> } }> }
+  }
+  const raw = data?.chart?.result?.[0]?.indicators?.quote?.[0]?.close ?? []
+  const closes = raw.filter((c): c is number => c !== null && c > 0)
+  return closes.slice(-candles)
+}
+
+async function fetchTatumCloses(symbol: string, candles: number): Promise<number[]> {
+  const unixFrom = Date.now() - candles * 24 * 60 * 60 * 1000
+  const data = await tatum(
+    `/v4/data/rate/symbol/OHLCV/batch?symbol=${symbol}&unixFrom=${unixFrom}&numberOfCandles=${Math.min(candles, 50)}&interval=1d`
+  ) as Array<{ close: string }>
+  return data.map(c => parseFloat(c.close)).filter(n => !isNaN(n) && n > 0)
+}
+
+async function getChartCloses(symbol: string, sector: string, candles: number): Promise<number[]> {
+  const key = `${symbol}:${candles}`
+  const cached = chartCache.get(key)
+  if (cached && Date.now() - cached.ts < CHART_TTL) return cached.closes
+
+  let closes: number[] = []
+  if (sector === 'xStocks') {
+    const ticker = STOCK_TICKERS[symbol]
+    if (ticker) closes = await fetchYahooCloses(ticker, candles)
+  } else {
+    const ohlcvSymbol = CRYPTO_OHLCV[symbol]
+    if (ohlcvSymbol) closes = await fetchTatumCloses(ohlcvSymbol, candles)
+  }
+
+  chartCache.set(key, { closes, ts: Date.now() })
+  return closes
+}
+
 // ── Express app ─────────────────────────────────────────────────────────────
 const app = express()
 app.use(cors())
@@ -161,6 +238,46 @@ app.get('/api/stocks', async (_req, res) => {
   }
 })
 
+// GET /api/logo/:ticker — proxy stock logos (avoids hotlink blocks)
+app.get('/api/logo/:ticker', async (req, res) => {
+  const ticker = String(req.params.ticker).toUpperCase().replace(/[^A-Z0-9.]/g, '')
+  if (!ticker) { res.status(400).end(); return }
+
+  const sources = [
+    `https://financialmodelingprep.com/image-stock/${ticker}.png`,
+    `https://assets.parqet.com/logos/symbol/${ticker}?format=png`,
+  ]
+
+  for (const url of sources) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(8_000) })
+      if (!r.ok) continue
+      const buf = Buffer.from(await r.arrayBuffer())
+      if (buf.length < 100) continue
+      res.setHeader('Content-Type', r.headers.get('content-type') ?? 'image/png')
+      res.setHeader('Cache-Control', 'public, max-age=86400')
+      res.send(buf)
+      return
+    } catch { /* try next source */ }
+  }
+  res.status(404).end()
+})
+
+// GET /api/chart?symbol=NVDAx&sector=xStocks&candles=30
+app.get('/api/chart', async (req, res) => {
+  const { symbol, sector = 'xStocks', candles: candlesRaw } = req.query as Record<string, string>
+  if (!symbol) {
+    res.status(400).json({ error: 'symbol is required' }); return
+  }
+  const candles = Math.min(Math.max(parseInt(candlesRaw ?? '30', 10) || 30, 5), 50)
+  try {
+    const closes = await getChartCloses(symbol, sector, candles)
+    res.json({ symbol, sector, closes })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Chart fetch failed' })
+  }
+})
+
 // GET /api/price?chain=ethereum-mainnet&contractAddress=0x...
 app.get('/api/price', async (req, res) => {
   const { chain, contractAddress } = req.query as Record<string, string>
@@ -182,28 +299,27 @@ app.get('/api/portfolio', async (req, res) => {
     res.status(400).json({ error: 'addresses query param is required' }); return
   }
   try {
-    // Native balance + all fungible tokens in one call
-    const data = await tatum(
-      `/v4/data/wallet/portfolio?chain=${chain}&addresses=${addresses}&tokenTypes=native,fungible`
-    ) as { result?: unknown[] }
-    const items = Array.isArray(data?.result) ? data.result : []
+    const items = await fetchWalletPortfolio(chain, addresses)
 
     // Enrich each token with a USD price where we can
     const enriched = await Promise.all(
       items.map(async (item: unknown) => {
         const t = item as Record<string, unknown>
+        const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
+        const symbol = tokenAddress
+          ? (CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? t.symbol ?? null)
+          : 'ETH'
         try {
           let price = 0
-          if (!t.tokenAddress) {
-            // Native ETH
+          if (!tokenAddress) {
             price = await getNativePrice('ETH')
           } else {
-            price = await getContractPrice(chain, String(t.tokenAddress))
+            price = await getContractPrice(chain, tokenAddress)
           }
           const balance = parseFloat(String(t.balance ?? '0'))
-          return { ...t, priceUsd: price, valueUsd: balance * price }
+          return { ...t, symbol, priceUsd: price, valueUsd: balance * price }
         } catch {
-          return { ...t, priceUsd: null, valueUsd: null }
+          return { ...t, symbol, priceUsd: null, valueUsd: null }
         }
       })
     )
@@ -233,10 +349,8 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
     const byChain = await Promise.all(
       SUPPORTED_CHAINS.map(async (chain) => {
         try {
-          const data = await tatum(
-            `/v4/data/wallet/portfolio?chain=${chain}&addresses=${addresses}&tokenTypes=native,fungible`
-          ) as { result?: unknown[] }
-          return { chain, items: Array.isArray(data?.result) ? data.result : [] }
+          const items = await fetchWalletPortfolio(chain, addresses)
+          return { chain, items }
         } catch {
           return { chain, items: [] }
         }

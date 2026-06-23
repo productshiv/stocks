@@ -27,6 +27,17 @@ export async function checkHealth(): Promise<{ ok: boolean; apiKeySet: boolean }
   return apiFetch('/api/health')
 }
 
+export interface ChartResponse {
+  symbol: string
+  sector: string
+  closes: number[]
+}
+
+export async function fetchChart(symbol: string, sector: string, candles = 30): Promise<ChartResponse> {
+  const params = new URLSearchParams({ symbol, sector, candles: String(candles) })
+  return apiFetch<ChartResponse>(`/api/chart?${params}`)
+}
+
 // Build a Uniswap swap URL for a given token contract
 export function uniswapBuyUrl(contractAddress: string, chain: string): string {
   const chainIds: Record<string, number> = {

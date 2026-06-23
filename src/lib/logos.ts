@@ -1,17 +1,17 @@
-// Logo URLs for assets and chains — no API keys required.
+// Logo URLs and symbol helpers
 
 const COINGECKO = 'https://assets.coingecko.com/coins/images'
 const CRYPTO_ICON = 'https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color'
 
-/** Stock / xStock symbol → company domain for Clearbit logos */
-const STOCK_DOMAINS: Record<string, string> = {
-  NVDAx: 'nvidia.com',
-  AAPLx: 'apple.com',
-  TSLAx: 'tesla.com',
-  MSFTx: 'microsoft.com',
-  GOOGLx: 'google.com',
-  SPYx: 'ssga.com',
-  QQQx: 'invesco.com',
+/** xStock symbol → underlying US ticker */
+export const STOCK_TICKERS: Record<string, string> = {
+  NVDAx: 'NVDA',
+  AAPLx: 'AAPL',
+  TSLAx: 'TSLA',
+  MSFTx: 'MSFT',
+  GOOGLx: 'GOOGL',
+  SPYx: 'SPY',
+  QQQx: 'QQQ',
 }
 
 const CRYPTO_LOGOS: Record<string, string> = {
@@ -25,6 +25,9 @@ const CRYPTO_LOGOS: Record<string, string> = {
   UNI: `${COINGECKO}/12504/small/uniswap-logo.png`,
   AAVE: `${COINGECKO}/12645/small/aave-token-round.png`,
 }
+
+/** Crypto symbols supported by Tatum OHLCV */
+export const CRYPTO_OHLCV_SYMBOLS = new Set(['ETH', 'WBTC', 'LINK', 'UNI', 'AAVE', 'USDT', 'USDC', 'BTC'])
 
 export const CHAIN_LOGOS: Record<string, string> = {
   'ethereum-mainnet': `${COINGECKO}/279/small/ethereum.png`,
@@ -40,10 +43,19 @@ export const DEPOSIT_ASSETS = [
   { symbol: 'WETH', name: 'Wrapped ETH', logo: CRYPTO_LOGOS.WETH },
 ] as const
 
+export function getStockTicker(symbol: string): string | null {
+  return STOCK_TICKERS[symbol] ?? null
+}
+
+export function isStockSymbol(symbol: string): boolean {
+  return symbol in STOCK_TICKERS
+}
+
+/** Logo URL — stocks proxied through our API for reliability */
 export function getAssetLogo(symbol: string): string | null {
-  const domain = STOCK_DOMAINS[symbol]
-  if (domain) return `https://logo.clearbit.com/${domain}`
-  return CRYPTO_LOGOS[symbol] ?? CRYPTO_LOGOS[symbol.replace(/x$/, '')] ?? null
+  const ticker = getStockTicker(symbol)
+  if (ticker) return `/api/logo/${ticker}`
+  return CRYPTO_LOGOS[symbol] ?? null
 }
 
 export function getAssetLabel(symbol: string): string {
@@ -52,4 +64,11 @@ export function getAssetLabel(symbol: string): string {
     GOOGLx: 'Alphabet', SPYx: 'S&P 500', QQQx: 'Nasdaq 100',
   }
   return labels[symbol] ?? symbol
+}
+
+/** Tatum OHLCV symbol for a crypto asset */
+export function getCryptoOhlcvSymbol(symbol: string): string | null {
+  if (symbol === 'WETH') return 'ETH'
+  if (CRYPTO_OHLCV_SYMBOLS.has(symbol)) return symbol
+  return null
 }

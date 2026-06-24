@@ -1,5 +1,6 @@
 import { useAuth } from '../contexts/AuthContext'
 import AssetIcon from '../components/AssetIcon'
+import ThemeToggle from '../components/ThemeToggle'
 
 const PREVIEW_TICKERS = [
   { symbol: 'NVDAx', name: 'NVIDIA', price: '$143.82', change: '+2.14%', pos: true },
@@ -42,7 +43,7 @@ export default function LandingPage() {
         <div className="absolute top-1/4 right-0 w-[500px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-glow-pulse" style={{ animationDelay: '1.5s' }} />
       </div>
 
-      <header className="relative z-10 border-b border-white/10 bg-white/[0.04] backdrop-blur-2xl">
+      <header className="relative z-10 border-b border-hairline bg-panel backdrop-blur-2xl">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
@@ -50,14 +51,17 @@ export default function LandingPage() {
             </div>
             <span className="font-semibold text-ink-primary text-sm font-display">Tatum Stocks</span>
           </div>
-          <button
-            onClick={signIn}
-            disabled={loading}
-            className="flex items-center gap-2 bg-surface-card hover:bg-surface-hover border border-white/10 text-ink-primary text-sm font-medium px-4 py-2 rounded-xl transition-all disabled:opacity-50"
-          >
-            <GoogleIcon />
-            Sign in
-          </button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <button
+              onClick={signIn}
+              disabled={loading}
+              className="flex items-center gap-2 bg-surface-card hover:bg-surface-hover border border-hairline text-ink-primary text-sm font-medium px-4 py-2 rounded-xl transition-all disabled:opacity-50"
+            >
+              <GoogleIcon />
+              Sign in
+            </button>
+          </div>
         </div>
       </header>
 
@@ -70,7 +74,7 @@ export default function LandingPage() {
             <span className="pointer-events-none absolute -bottom-24 right-1/4 w-72 h-72 rounded-full bg-secondary/20 blur-[100px]" />
 
             <div className="relative">
-              <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8 backdrop-blur-md">
+              <div className="inline-flex items-center gap-2 bg-panel-2 border border-hairline text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8 backdrop-blur-md">
                 <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
                 Live prices · Updated every 30s
               </div>
@@ -107,7 +111,7 @@ export default function LandingPage() {
             {FEATURES.map(f => (
               <div key={f.title} className="card-interactive p-6 space-y-3 relative overflow-hidden">
                 <span className={`pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-3xl ${f.glow}`} />
-                <div className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-xl">
+                <div className="relative w-11 h-11 rounded-xl bg-panel-2 border border-hairline flex items-center justify-center text-xl">
                   {f.icon}
                 </div>
                 <div className="relative">
@@ -128,14 +132,14 @@ export default function LandingPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-[2fr_1fr_1fr_80px] px-5 py-3 border-b border-white/10 bg-white/5">
+            <div className="grid grid-cols-[2fr_1fr_1fr_80px] px-5 py-3 border-b border-hairline bg-panel-2">
               {['Stock', 'Price', '24h', ''].map(h => (
                 <span key={h} className="text-ink-muted text-caption font-medium uppercase tracking-wider last:text-right">{h}</span>
               ))}
             </div>
 
             {PREVIEW_TICKERS.map(t => (
-              <div key={t.symbol} className="grid grid-cols-[2fr_1fr_1fr_80px] items-center px-5 py-3.5 border-b border-white/5 last:border-0">
+              <div key={t.symbol} className="grid grid-cols-[2fr_1fr_1fr_80px] items-center px-5 py-3.5 border-b border-hairline last:border-0">
                 <div className="flex items-center gap-3">
                   <AssetIcon symbol={t.symbol} size={32} />
                   <div>
@@ -154,7 +158,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="relative z-10 border-t border-white/10 bg-white/[0.03] backdrop-blur-xl px-6 py-5">
+      <footer className="relative z-10 border-t border-hairline bg-panel backdrop-blur-xl px-6 py-5">
         <div className="max-w-6xl mx-auto flex items-center justify-between text-ink-muted text-caption">
           <span>© Tatum Stocks</span>
           <span>Not investment advice</span>

@@ -44,7 +44,7 @@ export default function NotificationToasts({ toasts, onDismiss }: NotificationTo
             <button
               type="button"
               onClick={() => onDismiss(n.id)}
-              className="text-ink-muted hover:text-ink-primary flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10"
+              className="text-ink-muted hover:text-ink-primary flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-panel-2"
               aria-label="Dismiss"
             >
               ✕
@@ -90,8 +90,8 @@ interface NotificationPanelProps {
 
 export function NotificationPanel({ notifications, onClose, onMarkAllRead }: NotificationPanelProps) {
   return (
-    <div className="absolute right-0 top-full mt-2 w-80 bg-surface-card border border-white/10 rounded-xl shadow-card-hover overflow-hidden animate-fade-in z-50 backdrop-blur-xl">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+    <div className="absolute right-0 top-full mt-2 w-80 bg-surface-card border border-hairline rounded-xl shadow-card-hover overflow-hidden animate-fade-in z-50 backdrop-blur-xl">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-hairline">
         <p className="text-ink-primary text-sm font-semibold">Notifications</p>
         <div className="flex items-center gap-2">
           {notifications.some(n => !n.read) && (

@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
-import Header from './components/Header'
+import { ThemeProvider } from './contexts/ThemeContext'
+import { UIProvider } from './contexts/UIContext'
+import Sidebar from './components/Sidebar'
+import TopBar from './components/TopBar'
 import DepositModal from './components/DepositModal'
 import SetupModal from './components/SetupModal'
 import NotificationToasts from './components/NotificationToasts'
@@ -9,10 +12,10 @@ import StocksPage from './pages/StocksPage'
 import MarketsPage from './pages/MarketsPage'
 import WalletPage from './pages/WalletPage'
 import { useNotifications } from './hooks/useNotifications'
-import type { Page } from './types'
+import { pageForNav, type NavKey } from './lib/nav'
 
 function AppInner() {
-  const [page, setPage] = useState<Page>('stocks')
+  const [nav, setNav] = useState<NavKey>('home')
   const [depositOpen, setDepositOpen] = useState(false)
   const [setupActive, setSetupActive] = useState(false)
 
@@ -21,6 +24,7 @@ function AppInner() {
   const isSignedIn = user !== null
   const walletReady = walletStatus === 'ready'
   const walletAddress = wallets[0]?.address
+  const page = pageForNav(nav)
 
   const {
     notifications,
@@ -55,30 +59,36 @@ function AppInner() {
         <div className="absolute top-1/3 right-0 w-[500px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-glow-pulse" style={{ animationDelay: '1.5s' }} />
       </div>
 
-      <Header
-        page={page}
-        setPage={setPage}
-        onDeposit={() => setDepositOpen(true)}
-        notifications={notifications}
-        unreadCount={unreadCount}
-        onMarkAllRead={() => { void markAllRead() }}
-      />
+      <div className="relative z-10 flex">
+        <Sidebar nav={nav} onNavigate={setNav} />
 
-      {walletStatus === 'checking' && (
-        <div className="relative z-10 bg-primary-muted border-b border-primary/20 px-4 py-2 flex items-center justify-center gap-2">
-          <svg width="13" height="13" viewBox="0 0 13 13" fill="none" className="text-primary animate-spin">
-            <circle cx="6.5" cy="6.5" r="5.5" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.3"/>
-            <path d="M6.5 1A5.5 5.5 0 0 1 12 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
-          </svg>
-          <span className="text-primary text-caption font-medium">Loading your account…</span>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <TopBar
+            nav={nav}
+            onNavigate={setNav}
+            onDeposit={() => setDepositOpen(true)}
+            notifications={notifications}
+            unreadCount={unreadCount}
+            onMarkAllRead={() => { void markAllRead() }}
+          />
+
+          {walletStatus === 'checking' && (
+            <div className="bg-primary-muted border-b border-primary/20 px-4 py-2 flex items-center justify-center gap-2">
+              <svg width="13" height="13" viewBox="0 0 13 13" fill="none" className="text-primary animate-spin">
+                <circle cx="6.5" cy="6.5" r="5.5" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.3"/>
+                <path d="M6.5 1A5.5 5.5 0 0 1 12 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+              </svg>
+              <span className="text-primary text-caption font-medium">Loading your account…</span>
+            </div>
+          )}
+
+          <main>
+            {page === 'stocks'  && <StocksPage />}
+            {page === 'markets' && <MarketsPage />}
+            {page === 'wallet'  && <WalletPage onDeposit={() => setDepositOpen(true)} />}
+          </main>
         </div>
-      )}
-
-      <main className="relative z-10">
-        {page === 'stocks'  && <StocksPage />}
-        {page === 'markets' && <MarketsPage />}
-        {page === 'wallet'  && <WalletPage onDeposit={() => setDepositOpen(true)} />}
-      </main>
+      </div>
 
       {setupActive && (
         <SetupModal
@@ -113,8 +123,12 @@ function AppInner() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AppInner />
-    </AuthProvider>
+    <ThemeProvider>
+      <UIProvider>
+        <AuthProvider>
+          <AppInner />
+        </AuthProvider>
+      </UIProvider>
+    </ThemeProvider>
   )
 }

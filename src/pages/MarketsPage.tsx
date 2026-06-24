@@ -2,6 +2,7 @@ import { useState } from 'react'
 import AssetCard from '../components/AssetCard'
 import TradeModal from '../components/TradeModal'
 import { useStocks } from '../hooks/useStocks'
+import { useUI } from '../contexts/UIContext'
 import { formatChange } from '../lib/assets'
 import type { Stock } from '../types'
 
@@ -10,8 +11,8 @@ const SECTOR_MAP: Record<string, string> = { Stocks: 'xStocks' }
 
 export default function MarketsPage() {
   const { stocks, loading, error, lastRefresh, flashMap, reload } = useStocks()
+  const { search, setSearch } = useUI()
   const [sector, setSector] = useState('All')
-  const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Stock | null>(null)
 
   const filtered = stocks.filter(s => {
@@ -30,7 +31,7 @@ export default function MarketsPage() {
   const losers = [...withChange].sort((a, b) => (a.change24h ?? 0) - (b.change24h ?? 0))[0]
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Title */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
@@ -82,7 +83,7 @@ export default function MarketsPage() {
               className={`text-caption px-3 py-1.5 rounded-full border font-medium transition-all ${
                 sector === s
                   ? 'bg-primary-muted border-primary/40 text-primary shadow-glow'
-                  : 'border-white/10 text-ink-muted hover:border-white/25 hover:text-ink-secondary bg-surface-card/50'
+                  : 'border-hairline text-ink-muted hover:border-hairline-strong hover:text-ink-secondary bg-surface-card/50'
               }`}
             >
               {s}
@@ -143,7 +144,7 @@ function StatCard({ label, value, sub, subColor, loading }: {
 
 function SkeletonCard() {
   return (
-    <div className="rounded-2xl p-5 bg-surface-card/50 border border-white/10">
+    <div className="rounded-2xl p-5 bg-surface-card/50 border border-hairline">
       <div className="flex items-center gap-3 mb-4">
         <div className="w-11 h-11 rounded-2xl bg-surface-raised animate-pulse" />
         <div className="space-y-1.5">

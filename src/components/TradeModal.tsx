@@ -22,7 +22,7 @@ export default function TradeModal({ stock, onClose }: TradeModalProps) {
       onClick={onClose}
     >
       <div
-        className="relative bg-surface-card/90 border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-card-hover animate-slide-up space-y-5 overflow-hidden backdrop-blur-2xl"
+        className="relative bg-surface-card/90 border border-hairline rounded-2xl p-6 w-full max-w-sm shadow-card-hover animate-slide-up space-y-5 overflow-hidden backdrop-blur-2xl"
         onClick={e => e.stopPropagation()}
       >
         <span
@@ -55,7 +55,7 @@ export default function TradeModal({ stock, onClose }: TradeModalProps) {
         </div>
 
         {/* Price block */}
-        <div className="relative bg-surface-raised/70 border border-white/10 rounded-xl p-4">
+        <div className="relative bg-surface-raised/70 border border-hairline rounded-xl p-4">
           <p className="text-ink-muted text-xs mb-1">Current Price</p>
           <p className="text-ink-primary text-3xl font-bold font-display tabular-nums">
             {stock.price !== null ? formatUsd(stock.price) : '—'}

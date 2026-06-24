@@ -24,7 +24,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
         ${flash === 'gain' ? 'animate-flash-gain' : flash === 'loss' ? 'animate-flash-loss' : ''}`}
     >
       {/* Glass sheen sweep */}
-      <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-sheen to-transparent" />
       {/* Ambient glow tinted by token color — gives the backdrop blur something to refract */}
       <span
         className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full blur-2xl opacity-40 group-hover:opacity-70 transition-opacity"
@@ -112,5 +112,5 @@ function sectorStyle(sector: string): string {
     Crypto: 'border-secondary/30 text-secondary bg-secondary-muted',
     Stablecoin: 'border-gain/30 text-gain bg-gain-muted',
   }
-  return map[sector] ?? 'border-white/10 text-ink-secondary bg-surface-muted'
+  return map[sector] ?? 'border-hairline text-ink-secondary bg-surface-muted'
 }

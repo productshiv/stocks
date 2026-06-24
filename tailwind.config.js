@@ -1,57 +1,68 @@
 /** @type {import('tailwindcss').Config} */
+
+// Semantic color backed by a CSS variable holding "R G B" channels, so Tailwind
+// opacity modifiers (e.g. bg-primary/10) keep working across themes.
+const ch = (name) => `rgb(var(${name}) / <alpha-value>)`
+
 export default {
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        // ── Futuristic dark theme — neon cyan × violet on deep space navy ──
         primary: {
-          DEFAULT: '#22D3EE',
-          hover: '#06B6D4',
-          muted: 'rgba(34,211,238,0.10)',
+          DEFAULT: ch('--c-primary'),
+          hover: ch('--c-primary-hover'),
+          muted: 'rgb(var(--c-primary) / 0.12)',
         },
         secondary: {
-          DEFAULT: '#A855F7',
-          muted: 'rgba(168,85,247,0.10)',
+          DEFAULT: ch('--c-secondary'),
+          muted: 'rgb(var(--c-secondary) / 0.12)',
         },
-        bg: '#06070F',
+        bg: ch('--c-bg'),
         surface: {
-          DEFAULT: '#0C1020',
-          card: '#0E1326',
-          raised: '#141A30',
-          border: '#212A45',
-          hover: '#18203A',
-          muted: '#10162A',
+          DEFAULT: ch('--c-surface'),
+          card: ch('--c-surface-card'),
+          raised: ch('--c-surface-raised'),
+          border: ch('--c-surface-border'),
+          hover: ch('--c-surface-hover'),
+          muted: ch('--c-surface-muted'),
         },
         accent: {
-          DEFAULT: '#22D3EE',
-          hover: '#06B6D4',
-          muted: 'rgba(34,211,238,0.10)',
+          DEFAULT: ch('--c-primary'),
+          hover: ch('--c-primary-hover'),
+          muted: 'rgb(var(--c-primary) / 0.12)',
         },
         gain: {
-          DEFAULT: '#34D399',
-          muted: 'rgba(52,211,153,0.12)',
-          text: '#34D399',
+          DEFAULT: ch('--c-gain'),
+          muted: 'rgb(var(--c-gain) / 0.12)',
+          text: ch('--c-gain'),
         },
         loss: {
-          DEFAULT: '#FB7185',
-          muted: 'rgba(251,113,133,0.12)',
-          text: '#FB7185',
+          DEFAULT: ch('--c-loss'),
+          muted: 'rgb(var(--c-loss) / 0.12)',
+          text: ch('--c-loss'),
         },
         warning: {
-          DEFAULT: '#FBBF24',
-          muted: 'rgba(251,191,36,0.12)',
+          DEFAULT: ch('--c-warning'),
+          muted: 'rgb(var(--c-warning) / 0.12)',
         },
         ink: {
-          primary: '#F8FAFC',
-          secondary: '#9FB0CC',
-          muted: '#64748B',
-          dim: '#3A4466',
+          primary: ch('--c-ink-primary'),
+          secondary: ch('--c-ink-secondary'),
+          muted: ch('--c-ink-muted'),
+          dim: ch('--c-ink-dim'),
         },
         cyan: {
-          DEFAULT: '#A855F7',
-          muted: 'rgba(168,85,247,0.10)',
+          DEFAULT: ch('--c-secondary'),
+          muted: 'rgb(var(--c-secondary) / 0.12)',
         },
+        // Theme-aware translucent helpers (flip between light/dark)
+        hairline: 'var(--hairline)',
+        'hairline-strong': 'var(--hairline-strong)',
+        panel: 'var(--panel)',
+        'panel-2': 'var(--panel-2)',
+        sheen: 'var(--sheen)',
       },
       fontFamily: {
         sans: ['"Google Sans Flex"', 'system-ui', 'sans-serif'],
@@ -105,14 +116,8 @@ export default {
         float: { '0%,100%': { transform: 'translateY(0)' }, '50%': { transform: 'translateY(-6px)' } },
         successPop: { '0%': { transform: 'scale(0.5)', opacity: 0 }, '100%': { transform: 'scale(1)', opacity: 1 } },
         successDraw: { to: { strokeDashoffset: 0 } },
-        glowPulse: {
-          '0%,100%': { opacity: 0.6 },
-          '50%': { opacity: 1 },
-        },
-        shimmer: {
-          '0%': { backgroundPosition: '-200% 0' },
-          '100%': { backgroundPosition: '200% 0' },
-        },
+        glowPulse: { '0%,100%': { opacity: 0.6 }, '50%': { opacity: 1 } },
+        shimmer: { '0%': { backgroundPosition: '-200% 0' }, '100%': { backgroundPosition: '200% 0' } },
       },
     },
   },

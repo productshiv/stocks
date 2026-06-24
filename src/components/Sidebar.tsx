@@ -1,0 +1,133 @@
+import { useState, useEffect, type ReactNode } from 'react'
+import { NAV_TO_PAGE, type NavKey } from '../lib/nav'
+
+interface SidebarProps {
+  nav: NavKey
+  onNavigate: (key: NavKey) => void
+}
+
+interface Item {
+  key: NavKey
+  label: string
+  icon: ReactNode
+}
+
+export default function Sidebar({ nav, onNavigate }: SidebarProps) {
+  const overview: Item[] = [
+    { key: 'home', label: 'Home', icon: <HomeIcon /> },
+    { key: 'watchlist', label: 'Watchlist', icon: <StarIcon /> },
+    { key: 'portfolio', label: 'Portfolio', icon: <WalletIcon /> },
+    { key: 'activity', label: 'Activity', icon: <ActivityIcon /> },
+  ]
+  const markets: Item[] = [
+    { key: 'stocks', label: 'Stocks', icon: <ChartIcon /> },
+    { key: 'etfs', label: 'ETFs', icon: <LayersIcon /> },
+    { key: 'indices', label: 'Indices', icon: <TrendIcon /> },
+    { key: 'commodities', label: 'Commodities', icon: <DiamondIcon /> },
+    { key: 'crypto', label: 'Crypto', icon: <CoinIcon /> },
+  ]
+
+  return (
+    <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-hairline bg-panel backdrop-blur-2xl">
+      {/* Logo */}
+      <div className="h-14 flex items-center gap-2.5 px-5 border-b border-hairline shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
+          <span className="text-[#04121A] text-sm font-bold font-display">T</span>
+        </div>
+        <span className="font-semibold text-ink-primary text-sm tracking-tight font-display">Tatum Stocks</span>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
+        <Section title="Overview" items={overview} nav={nav} onNavigate={onNavigate} />
+        <Section title="Markets" items={markets} nav={nav} onNavigate={onNavigate} />
+      </nav>
+
+      {/* Bottom cards */}
+      <div className="p-3 space-y-3 shrink-0">
+        <MarketStatus />
+        <div className="relative overflow-hidden rounded-xl p-4 bg-neon-violet text-white">
+          <span className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/20 blur-2xl" />
+          <p className="relative font-semibold text-sm font-display">Invite friends</p>
+          <p className="relative text-white/80 text-xs mt-0.5">Earn rewards</p>
+          <span className="absolute bottom-4 right-4 text-lg">→</span>
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+function Section({ title, items, nav, onNavigate }: { title: string; items: Item[]; nav: NavKey; onNavigate: (k: NavKey) => void }) {
+  return (
+    <div>
+      <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">{title}</p>
+      <div className="space-y-0.5">
+        {items.map(item => {
+          const soon = NAV_TO_PAGE[item.key] === null
+          const active = nav === item.key
+          return (
+            <button
+              key={item.key}
+              type="button"
+              disabled={soon}
+              onClick={() => !soon && onNavigate(item.key)}
+              className={`group w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+                active
+                  ? 'bg-primary-muted text-primary border border-primary/30'
+                  : soon
+                    ? 'text-ink-dim cursor-not-allowed border border-transparent'
+                    : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover border border-transparent'
+              }`}
+            >
+              <span className={active ? 'text-primary' : 'text-ink-muted group-hover:text-ink-secondary'}>{item.icon}</span>
+              <span className="flex-1 text-left">{item.label}</span>
+              {soon && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-surface-muted text-ink-muted">Soon</span>}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function MarketStatus() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  // US market hours: 9:30–16:00 ET, Mon–Fri. Approximate using UTC-4 (ET).
+  const et = new Date(now.getTime() - 4 * 3600_000)
+  const day = et.getUTCDay()
+  const mins = et.getUTCHours() * 60 + et.getUTCMinutes()
+  const open = day >= 1 && day <= 5 && mins >= 570 && mins < 960
+  const closeMins = 960
+  const remaining = open ? closeMins - mins : 0
+  const hh = String(Math.floor(remaining / 60)).padStart(2, '0')
+  const mm = String(remaining % 60).padStart(2, '0')
+  const ss = String(59 - et.getUTCSeconds()).padStart(2, '0')
+
+  return (
+    <div className="rounded-xl p-3 border border-hairline bg-panel-2">
+      <div className="flex items-center gap-1.5">
+        <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-gain animate-pulse-dot shadow-glow-gain' : 'bg-ink-muted'}`} />
+        <span className="text-xs font-medium text-ink-primary">{open ? 'Market is Open' : 'Market Closed'}</span>
+      </div>
+      <p className="text-[11px] text-ink-muted mt-1 font-mono">
+        {open ? `Closes in ${hh}:${mm}:${ss}` : 'Opens 9:30 AM ET'}
+      </p>
+    </div>
+  )
+}
+
+/* ── Icons (1.4 stroke, 18px) ─────────────────────────────────────────────── */
+const ico = { width: 18, height: 18, viewBox: '0 0 18 18', fill: 'none' } as const
+function HomeIcon() { return <svg {...ico}><path d="M3 7.5L9 2.5l6 5V15a1 1 0 0 1-1 1h-3v-4H7v4H4a1 1 0 0 1-1-1V7.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
+function StarIcon() { return <svg {...ico}><path d="M9 2.5l1.9 3.9 4.3.6-3.1 3 .7 4.2L9 12.2l-3.8 2 .7-4.2-3.1-3 4.3-.6L9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
+function WalletIcon() { return <svg {...ico}><rect x="2.5" y="4.5" width="13" height="9" rx="2" stroke="currentColor" strokeWidth="1.4"/><path d="M12 9h2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg> }
+function ActivityIcon() { return <svg {...ico}><path d="M2.5 9h2.5l1.5-4 3 8 1.5-4h2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg> }
+function ChartIcon() { return <svg {...ico}><path d="M3 15V8M7 15V4M11 15v-5M15 15V6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg> }
+function LayersIcon() { return <svg {...ico}><path d="M9 2.5l6 3-6 3-6-3 6-3z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M3 9l6 3 6-3M3 12.5l6 3 6-3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
+function TrendIcon() { return <svg {...ico}><path d="M2.5 12l3.5-3.5 2.5 2.5L14 5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/><path d="M11 5.5h3v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg> }
+function DiamondIcon() { return <svg {...ico}><path d="M9 2.5L15.5 9 9 15.5 2.5 9 9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
+function CoinIcon() { return <svg {...ico}><circle cx="9" cy="9" r="6.5" stroke="currentColor" strokeWidth="1.4"/><path d="M9 5.5v7M7 7.5h2.5a1.5 1.5 0 0 1 0 3H7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> }

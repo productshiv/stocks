@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import AssetCard from '../components/AssetCard'
 import TradeModal from '../components/TradeModal'
+import Sparkline from '../components/Sparkline'
+import Globe from '../components/Globe'
 import { useStocks } from '../hooks/useStocks'
+import { useUI } from '../contexts/UIContext'
 import { formatChange } from '../lib/assets'
 import type { Stock } from '../types'
 
 export default function StocksPage() {
   const { stocks, loading, error, lastRefresh, flashMap, reload } = useStocks()
-  const [search, setSearch] = useState('')
+  const { search, setSearch } = useUI()
   const [selected, setSelected] = useState<Stock | null>(null)
 
   const allStocks = stocks.filter(s => s.sector === 'xStocks')
@@ -23,33 +26,53 @@ export default function StocksPage() {
   const losers = [...withChange].sort((a, b) => (a.change24h ?? 0) - (b.change24h ?? 0))[0]
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 space-y-8">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Hero */}
       <div className="relative overflow-hidden rounded-3xl glass p-8 sm:p-10">
         <div className="absolute inset-0 bg-grid opacity-60" />
-        <span className="pointer-events-none absolute -top-24 right-10 w-72 h-72 rounded-full bg-primary/20 blur-[100px]" />
         <span className="pointer-events-none absolute -bottom-24 left-10 w-72 h-72 rounded-full bg-secondary/20 blur-[100px]" />
 
-        <div className="relative">
-          <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-5">
-            <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
-            Tokenized equities · Live prices
+        <div className="relative flex items-center justify-between gap-6">
+          <div className="max-w-xl">
+            <div className="inline-flex items-center gap-2 bg-panel-2 border border-hairline text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-5">
+              <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
+              Tokenized equities · Live prices
+            </div>
+            <h1 className="text-h1 sm:text-[44px] font-bold font-display leading-[1.08]">
+              Trade the world&apos;s <span className="text-gradient">biggest stocks</span>, from anywhere
+            </h1>
+            <p className="text-lead text-ink-secondary mt-3">
+              NVIDIA, Apple, Tesla and the S&amp;P 500 — fully backed xStocks, traded 24/7 from your wallet.
+            </p>
           </div>
-          <h1 className="text-h1 sm:text-[44px] font-bold font-display leading-tight max-w-2xl">
-            Trade the world&apos;s <span className="text-gradient">biggest stocks</span>, from anywhere
-          </h1>
-          <p className="text-lead text-ink-secondary max-w-xl mt-3">
-            NVIDIA, Apple, Tesla and the S&amp;P 500 — fully backed xStocks, traded 24/7 from your wallet.
-          </p>
+
+          {/* Globe (desktop only) */}
+          <div className="hidden xl:block shrink-0 -my-4 -mr-4">
+            <Globe />
+          </div>
         </div>
       </div>
 
-      {/* Stat strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard label="Listed Stocks" value={allStocks.length > 0 ? String(allStocks.length) : '—'} loading={loading} />
-        <StatCard label="Live Prices" value={priced.length > 0 ? String(priced.length) : '—'} loading={loading} />
-        <StatCard label="Top Gainer" value={gainers?.symbol ?? '—'} sub={gainers?.change24h != null ? formatChange(gainers.change24h) : ''} subColor="text-gain" loading={loading} />
-        <StatCard label="Top Loser" value={losers?.symbol ?? '—'} sub={losers?.change24h != null ? formatChange(losers.change24h) : ''} subColor="text-loss" loading={loading} />
+      {/* Stat strip with sparklines */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatCard label="Listed Stocks" value={allStocks.length > 0 ? String(allStocks.length) : '—'} loading={loading} glyph="chart" />
+        <StatCard label="Live Prices" value={priced.length > 0 ? String(priced.length) : '—'} loading={loading} glyph="pulse" />
+        <StatCard
+          label="Top Gainer"
+          value={gainers?.symbol ?? '—'}
+          sub={gainers?.change24h != null ? formatChange(gainers.change24h) : ''}
+          subColor="text-gain"
+          spark={gainers}
+          loading={loading}
+        />
+        <StatCard
+          label="Top Loser"
+          value={losers?.symbol ?? '—'}
+          sub={losers?.change24h != null ? formatChange(losers.change24h) : ''}
+          subColor="text-loss"
+          spark={losers}
+          loading={loading}
+        />
       </div>
 
       {/* Controls */}
@@ -112,27 +135,48 @@ export default function StocksPage() {
   )
 }
 
-function StatCard({ label, value, sub, subColor, loading }: {
-  label: string; value: string; sub?: string; subColor?: string; loading: boolean
+function StatCard({ label, value, sub, subColor, loading, spark, glyph }: {
+  label: string
+  value: string
+  sub?: string
+  subColor?: string
+  loading: boolean
+  spark?: Stock
+  glyph?: 'chart' | 'pulse'
 }) {
   return (
-    <div className="stat-card">
-      <p className="text-ink-muted text-xs mb-1">{label}</p>
-      {loading && value === '—' ? (
-        <div className="h-5 w-16 bg-surface-raised rounded animate-pulse" />
-      ) : (
-        <div className="flex items-baseline gap-2">
-          <p className="text-ink-primary font-bold text-base font-display">{value}</p>
-          {sub && <span className={`text-xs font-mono ${subColor}`}>{sub}</span>}
-        </div>
-      )}
+    <div className="stat-card flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-ink-muted text-xs mb-1">{label}</p>
+        {loading && value === '—' ? (
+          <div className="h-5 w-16 bg-surface-raised rounded animate-pulse" />
+        ) : (
+          <div className="flex items-baseline gap-2">
+            <p className="text-ink-primary font-bold text-base font-display">{value}</p>
+            {sub && <span className={`text-xs font-mono ${subColor}`}>{sub}</span>}
+          </div>
+        )}
+      </div>
+      <div className="w-16 h-9 flex items-center justify-end shrink-0 text-primary/60">
+        {spark ? (
+          <Sparkline symbol={spark.symbol} sector={spark.sector} change24h={spark.change24h} width={64} height={32} />
+        ) : glyph === 'pulse' ? (
+          <svg width="56" height="28" viewBox="0 0 56 28" fill="none" className="text-primary/50">
+            <path d="M2 14h10l4-9 6 18 4-9h8l4 6 4-6h8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : (
+          <svg width="56" height="28" viewBox="0 0 56 28" fill="none" className="text-primary/50">
+            <path d="M2 22l12-8 10 5L54 4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </div>
     </div>
   )
 }
 
 function SkeletonCard() {
   return (
-    <div className="rounded-2xl p-5 bg-surface-card/50 border border-white/10">
+    <div className="rounded-2xl p-5 bg-surface-card/50 border border-hairline">
       <div className="flex items-center gap-3 mb-4">
         <div className="w-11 h-11 rounded-2xl bg-surface-raised animate-pulse" />
         <div className="space-y-1.5">

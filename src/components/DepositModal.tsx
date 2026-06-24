@@ -31,10 +31,10 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
       onClick={onClose}
     >
       <div
-        className="bg-surface-card/90 border border-white/10 rounded-2xl w-full max-w-md shadow-card-hover animate-slide-up backdrop-blur-2xl"
+        className="bg-surface-card/90 border border-hairline rounded-2xl w-full max-w-md shadow-card-hover animate-slide-up backdrop-blur-2xl"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-hairline">
           <div>
             <h2 className="text-ink-primary font-bold text-lg font-display">Add Money</h2>
             <p className="text-ink-muted text-xs mt-0.5">Send funds to your account</p>

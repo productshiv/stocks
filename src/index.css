@@ -3,44 +3,121 @@
 @tailwind utilities;
 
 @layer base {
+  /* ── Dark theme (default) ───────────────────────────────────────────────── */
+  :root {
+    --c-primary: 34 211 238;
+    --c-primary-hover: 6 182 212;
+    --c-secondary: 168 85 247;
+    --c-bg: 6 7 15;
+    --c-surface: 12 16 32;
+    --c-surface-card: 14 19 38;
+    --c-surface-raised: 20 26 48;
+    --c-surface-border: 33 42 69;
+    --c-surface-hover: 24 32 58;
+    --c-surface-muted: 16 22 42;
+    --c-gain: 52 211 153;
+    --c-loss: 251 113 133;
+    --c-warning: 251 191 36;
+    --c-ink-primary: 248 250 252;
+    --c-ink-secondary: 159 176 204;
+    --c-ink-muted: 100 116 139;
+    --c-ink-dim: 58 68 102;
+
+    --hairline: rgba(255, 255, 255, 0.10);
+    --hairline-strong: rgba(255, 255, 255, 0.14);
+    --panel: rgba(255, 255, 255, 0.04);
+    --panel-2: rgba(255, 255, 255, 0.06);
+    --sheen: rgba(255, 255, 255, 0.30);
+
+    --glass-grad-1: rgba(255, 255, 255, 0.07);
+    --glass-grad-2: rgba(255, 255, 255, 0.02);
+    --glass-highlight: rgba(255, 255, 255, 0.10);
+    --glass-shadow: rgba(0, 0, 0, 0.35);
+
+    --space-bg: #06070F;
+    --space-glow-1: rgba(34, 211, 238, 0.10);
+    --space-glow-2: rgba(168, 85, 247, 0.10);
+    --grid-line: rgba(255, 255, 255, 0.025);
+    --scrollbar: #212a45;
+    --scrollbar-hover: #2e3a5c;
+  }
+
+  /* ── Light theme ────────────────────────────────────────────────────────── */
+  .light {
+    --c-primary: 8 145 178;
+    --c-primary-hover: 14 116 144;
+    --c-secondary: 124 58 237;
+    --c-bg: 239 242 248;
+    --c-surface: 255 255 255;
+    --c-surface-card: 255 255 255;
+    --c-surface-raised: 248 250 252;
+    --c-surface-border: 226 232 240;
+    --c-surface-hover: 241 245 249;
+    --c-surface-muted: 241 245 249;
+    --c-gain: 22 163 74;
+    --c-loss: 220 38 38;
+    --c-warning: 217 119 6;
+    --c-ink-primary: 17 24 39;
+    --c-ink-secondary: 71 85 105;
+    --c-ink-muted: 100 116 139;
+    --c-ink-dim: 148 163 184;
+
+    --hairline: rgba(15, 23, 42, 0.10);
+    --hairline-strong: rgba(15, 23, 42, 0.14);
+    --panel: rgba(15, 23, 42, 0.03);
+    --panel-2: rgba(15, 23, 42, 0.05);
+    --sheen: rgba(255, 255, 255, 0.75);
+
+    --glass-grad-1: rgba(255, 255, 255, 0.80);
+    --glass-grad-2: rgba(255, 255, 255, 0.45);
+    --glass-highlight: rgba(255, 255, 255, 0.90);
+    --glass-shadow: rgba(15, 23, 42, 0.10);
+
+    --space-bg: #EEF2F8;
+    --space-glow-1: rgba(8, 145, 178, 0.10);
+    --space-glow-2: rgba(124, 58, 237, 0.10);
+    --grid-line: rgba(15, 23, 42, 0.04);
+    --scrollbar: #cbd5e1;
+    --scrollbar-hover: #94a3b8;
+  }
+
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   body {
-    background-color: #06070F;
-    color: #F8FAFC;
+    background-color: rgb(var(--c-bg));
+    color: rgb(var(--c-ink-primary));
     font-family: 'Google Sans Flex', system-ui, sans-serif;
     font-size: 16px;
     line-height: 1.6;
+    transition: background-color 0.3s ease, color 0.3s ease;
   }
 
   * { box-sizing: border-box; }
 
   :focus-visible {
-    outline: 2px solid #22D3EE;
+    outline: 2px solid rgb(var(--c-primary));
     outline-offset: 2px;
   }
 
   ::-webkit-scrollbar { width: 8px; height: 8px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #212A45; border-radius: 4px; }
-  ::-webkit-scrollbar-thumb:hover { background: #2E3A5C; }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
 
-  ::selection { background: rgba(34,211,238,0.3); color: #fff; }
+  ::selection { background: rgb(var(--c-primary) / 0.3); color: rgb(var(--c-ink-primary)); }
 }
 
 @layer components {
-  /* ── Frosted glass surfaces ──────────────────────────────────────────────
-     Translucent white-tinted gradient + bright hairline + real backdrop blur
-     + an inset top highlight to catch light like real glass. */
+  /* ── Frosted glass surfaces (theme-aware via CSS variables) ─────────────── */
   .glass {
-    background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background-image: linear-gradient(135deg, var(--glass-grad-1), var(--glass-grad-2));
+    border: 1px solid var(--hairline-strong);
     backdrop-filter: blur(22px) saturate(140%);
     -webkit-backdrop-filter: blur(22px) saturate(140%);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    box-shadow: 0 8px 32px var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
   }
 
   .card {
@@ -55,13 +132,12 @@
     @apply glass rounded-xl px-4 py-3;
   }
 
-  /* Interactive glass — lifts and lights up on hover */
   .card-interactive {
     @apply card transition-all duration-300;
   }
   .card-interactive:hover {
-    border-color: rgba(34, 211, 238, 0.40);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 0 28px rgba(34, 211, 238, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    border-color: rgb(var(--c-primary) / 0.40);
+    box-shadow: 0 12px 40px var(--glass-shadow), 0 0 28px rgb(var(--c-primary) / 0.18), inset 0 1px 0 var(--glass-highlight);
     transform: translateY(-4px);
   }
 
@@ -82,29 +158,27 @@
   }
 
   .input-elegant {
-    @apply w-full bg-surface-raised/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20 transition-colors;
+    @apply w-full bg-surface-raised/80 border border-hairline rounded-xl px-4 py-2.5 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20 transition-colors;
   }
 
-  /* Neon text gradient for hero headings */
   .text-gradient {
     @apply bg-clip-text text-transparent;
-    background-image: linear-gradient(120deg, #F8FAFC 0%, #22D3EE 55%, #A855F7 100%);
+    background-image: linear-gradient(120deg, rgb(var(--c-ink-primary)) 0%, rgb(var(--c-primary)) 55%, rgb(var(--c-secondary)) 100%);
   }
 }
 
 @layer utilities {
-  /* Animated space-grid + radial glow backdrop */
   .bg-space {
-    background-color: #06070F;
+    background-color: var(--space-bg);
     background-image:
-      radial-gradient(900px 500px at 75% -8%, rgba(34,211,238,0.10), transparent 60%),
-      radial-gradient(800px 500px at 10% 0%, rgba(168,85,247,0.10), transparent 55%);
+      radial-gradient(900px 500px at 75% -8%, var(--space-glow-1), transparent 60%),
+      radial-gradient(800px 500px at 10% 0%, var(--space-glow-2), transparent 55%);
   }
 
   .bg-grid {
     background-image:
-      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
     background-size: 48px 48px;
     -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
     mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);

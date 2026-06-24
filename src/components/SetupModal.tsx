@@ -71,7 +71,7 @@ export default function SetupModal({
 
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-md flex items-center justify-center z-[60] p-4 animate-fade-in">
-      <div className="bg-surface-card/95 border border-white/10 rounded-2xl w-full max-w-sm shadow-card-hover animate-slide-up overflow-hidden backdrop-blur-2xl">
+      <div className="bg-surface-card/95 border border-hairline rounded-2xl w-full max-w-sm shadow-card-hover animate-slide-up overflow-hidden backdrop-blur-2xl">
 
         {showSuccess ? (
           <SuccessScreen userName={userName} />

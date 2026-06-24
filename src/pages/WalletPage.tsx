@@ -51,7 +51,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   const isEmpty = !loading && !nativeToken && tokens.length === 0
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Header + total */}
       <div className="card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -73,7 +73,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
           <button
             onClick={() => void loadPortfolio()}
             disabled={loading}
-            className="btn-ghost border border-white/10 disabled:opacity-40"
+            className="btn-ghost border border-hairline disabled:opacity-40"
           >
             {loading ? 'Refreshing…' : '↻ Refresh'}
           </button>

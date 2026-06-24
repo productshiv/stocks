@@ -20,14 +20,14 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
     <button
       type="button"
       onClick={onSelect}
-      className={`group relative w-full text-left rounded-2xl p-5 overflow-hidden transition-all duration-300
-        bg-surface-card/70 border border-white/10 backdrop-blur-xl shadow-card
-        hover:-translate-y-1 hover:border-primary/40 hover:shadow-glow
+      className={`group card-interactive relative w-full text-left p-5 overflow-hidden
         ${flash === 'gain' ? 'animate-flash-gain' : flash === 'loss' ? 'animate-flash-loss' : ''}`}
     >
-      {/* Ambient glow tinted by token color */}
+      {/* Glass sheen sweep */}
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+      {/* Ambient glow tinted by token color — gives the backdrop blur something to refract */}
       <span
-        className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full blur-3xl opacity-30 group-hover:opacity-60 transition-opacity"
+        className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full blur-2xl opacity-40 group-hover:opacity-70 transition-opacity"
         style={{ backgroundColor: color }}
       />
 

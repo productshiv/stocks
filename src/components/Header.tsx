@@ -37,7 +37,7 @@ export default function Header({
   }, [])
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-bg/70 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 border-b border-white/10 bg-white/[0.04] backdrop-blur-2xl supports-[backdrop-filter]:bg-white/[0.04]">
       <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-4">
 
         {/* Logo */}

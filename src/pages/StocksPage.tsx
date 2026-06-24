@@ -25,7 +25,7 @@ export default function StocksPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-8">
       {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-surface-card/50 backdrop-blur-xl p-8 sm:p-10">
+      <div className="relative overflow-hidden rounded-3xl glass p-8 sm:p-10">
         <div className="absolute inset-0 bg-grid opacity-60" />
         <span className="pointer-events-none absolute -top-24 right-10 w-72 h-72 rounded-full bg-primary/20 blur-[100px]" />
         <span className="pointer-events-none absolute -bottom-24 left-10 w-72 h-72 rounded-full bg-secondary/20 blur-[100px]" />
@@ -33,10 +33,10 @@ export default function StocksPage() {
         <div className="relative">
           <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-5">
             <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
-            Tokenized equities · Live on-chain
+            Tokenized equities · Live prices
           </div>
           <h1 className="text-h1 sm:text-[44px] font-bold font-display leading-tight max-w-2xl">
-            Trade the world&apos;s <span className="text-gradient">biggest stocks</span>, on-chain
+            Trade the world&apos;s <span className="text-gradient">biggest stocks</span>, from anywhere
           </h1>
           <p className="text-lead text-ink-secondary max-w-xl mt-3">
             NVIDIA, Apple, Tesla and the S&amp;P 500 — fully backed xStocks, traded 24/7 from your wallet.

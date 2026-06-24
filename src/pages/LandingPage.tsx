@@ -26,7 +26,7 @@ const FEATURES = [
   {
     icon: '🌙',
     title: 'Trade 24/7',
-    desc: 'Markets never close on-chain. Buy and sell around the clock, whenever it suits you.',
+    desc: 'Markets never sleep here. Buy and sell around the clock, whenever it suits you.',
     glow: 'bg-gain/20',
   },
 ]
@@ -42,7 +42,7 @@ export default function LandingPage() {
         <div className="absolute top-1/4 right-0 w-[500px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-glow-pulse" style={{ animationDelay: '1.5s' }} />
       </div>
 
-      <header className="relative z-10 border-b border-white/10 bg-bg/60 backdrop-blur-xl">
+      <header className="relative z-10 border-b border-white/10 bg-white/[0.04] backdrop-blur-2xl">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
@@ -62,35 +62,44 @@ export default function LandingPage() {
       </header>
 
       <main className="relative z-10 flex-1">
-        <section className="max-w-6xl mx-auto px-6 py-20 sm:py-28 text-center">
-          <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8 backdrop-blur-md">
-            <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
-            Live prices · Updated every 30s
+        <section className="max-w-6xl mx-auto px-6 pt-12 pb-16 sm:pt-16">
+          {/* Hero glass panel — mirrors the dashboard hero */}
+          <div className="relative overflow-hidden rounded-3xl glass p-10 sm:p-16 text-center">
+            <div className="absolute inset-0 bg-grid opacity-60" />
+            <span className="pointer-events-none absolute -top-24 left-1/4 w-72 h-72 rounded-full bg-primary/20 blur-[100px]" />
+            <span className="pointer-events-none absolute -bottom-24 right-1/4 w-72 h-72 rounded-full bg-secondary/20 blur-[100px]" />
+
+            <div className="relative">
+              <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8 backdrop-blur-md">
+                <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
+                Live prices · Updated every 30s
+              </div>
+
+              <h1 className="text-h1 sm:text-[56px] font-bold font-display leading-[1.05] max-w-3xl mx-auto mb-6">
+                Invest in the <span className="text-gradient">stocks you believe in</span>
+              </h1>
+
+              <p className="text-lead text-ink-secondary max-w-xl mx-auto mb-10">
+                Trade NVIDIA, Apple, Tesla and the S&amp;P 500 from anywhere. Sign in with Google — no brokerage forms, no waiting.
+              </p>
+
+              <button
+                onClick={signIn}
+                disabled={loading}
+                className="inline-flex items-center gap-3 bg-neon-cyan text-[#04121A] disabled:opacity-50 font-semibold px-8 py-3.5 rounded-xl transition-all shadow-glow hover:brightness-110 text-body"
+              >
+                {loading ? (
+                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" className="animate-spin">
+                    <circle cx="9" cy="9" r="7" stroke="#04121A" strokeWidth="2" strokeOpacity="0.3" />
+                    <path d="M9 2a7 7 0 0 1 7 7" stroke="#04121A" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <GoogleIcon size={18} />
+                )}
+                Get started — it&apos;s free
+              </button>
+            </div>
           </div>
-
-          <h1 className="text-h1 sm:text-[56px] font-bold font-display leading-[1.05] max-w-3xl mx-auto mb-6">
-            Invest in the <span className="text-gradient">stocks you believe in</span>
-          </h1>
-
-          <p className="text-lead text-ink-secondary max-w-xl mx-auto mb-10">
-            Trade NVIDIA, Apple, Tesla and the S&amp;P 500 on-chain. Sign in with Google — no brokerage forms, no waiting.
-          </p>
-
-          <button
-            onClick={signIn}
-            disabled={loading}
-            className="inline-flex items-center gap-3 bg-neon-cyan text-[#04121A] disabled:opacity-50 font-semibold px-8 py-3.5 rounded-xl transition-all shadow-glow hover:brightness-110 text-body"
-          >
-            {loading ? (
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" className="animate-spin">
-                <circle cx="9" cy="9" r="7" stroke="#04121A" strokeWidth="2" strokeOpacity="0.3" />
-                <path d="M9 2a7 7 0 0 1 7 7" stroke="#04121A" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            ) : (
-              <GoogleIcon size={18} />
-            )}
-            Get started — it&apos;s free
-          </button>
         </section>
 
         <section className="max-w-6xl mx-auto px-6 pb-16">
@@ -145,7 +154,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="relative z-10 border-t border-white/10 bg-bg/60 backdrop-blur-xl px-6 py-5">
+      <footer className="relative z-10 border-t border-white/10 bg-white/[0.03] backdrop-blur-xl px-6 py-5">
         <div className="max-w-6xl mx-auto flex items-center justify-between text-ink-muted text-caption">
           <span>© Tatum Stocks</span>
           <span>Not investment advice</span>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
-import { fetchPortfolioAllChains, fetchStocks, formatUsd, formatBalance, uniswapBuyUrl } from '../lib/api'
+import { fetchPortfolioAllChains, fetchStocks, formatUsd, formatBalance } from '../lib/api'
 import { useAuth } from '../contexts/AuthContext'
+import { useUI } from '../contexts/UIContext'
 import { getEvmAddress } from '../lib/wallets'
 import { chainLabel } from '../lib/chains'
 import { CHAIN_LOGOS } from '../lib/logos'
@@ -8,10 +9,12 @@ import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
 import { useDepositActions } from '../hooks/useDepositActions'
 import { getAssetLabel } from '../lib/logos'
+import { DEPOSIT_REFRESH_EVENT } from '../lib/depositEvents'
 import type { PortfolioItem, Stock } from '../types'
 
 export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   const { user, wallets } = useAuth()
+  const { openStock } = useUI()
   const evmAddress = getEvmAddress(wallets)
 
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([])
@@ -20,6 +23,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   const [error, setError] = useState('')
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
   const [picks, setPicks] = useState<Stock[]>([])
+  const [allStocks, setAllStocks] = useState<Stock[]>([])
   const { actions: pendingDeposits } = useDepositActions(evmAddress)
 
   const loadPortfolio = useCallback(async () => {
@@ -46,10 +50,24 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   }, [evmAddress, loadPortfolio])
 
   useEffect(() => {
+    const onDeposit = () => { void loadPortfolio() }
+    window.addEventListener(DEPOSIT_REFRESH_EVENT, onDeposit)
+    return () => window.removeEventListener(DEPOSIT_REFRESH_EVENT, onDeposit)
+  }, [loadPortfolio])
+
+  useEffect(() => {
     fetchStocks()
-      .then(data => setPicks(data.stocks.filter(s => s.sector === 'xStocks').slice(0, 6)))
+      .then(data => {
+        setAllStocks(data.stocks)
+        setPicks(data.stocks.filter(s => s.sector === 'xStocks').slice(0, 6))
+      })
       .catch(() => {})
   }, [])
+
+  const openTrade = useCallback((symbol: string) => {
+    const stock = allStocks.find(s => s.symbol === symbol)
+    if (stock) openStock(stock)
+  }, [allStocks, openStock])
 
   const sorted = [...portfolio].sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
   const isEmpty = !loading && sorted.length === 0
@@ -127,6 +145,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
                   valueUsd={token.valueUsd}
                   chain={String(token.chain ?? 'base-mainnet')}
                   contractAddress={token.tokenAddress ? String(token.tokenAddress) : undefined}
+                  onTrade={() => openTrade(String(token.symbol ?? ''))}
                 />
               ))}
             </div>
@@ -156,7 +175,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {picks.map(stock => (
-                <QuickBuyCard key={stock.contract} stock={stock} />
+                <QuickBuyCard key={stock.contract} stock={stock} onOpen={() => openStock(stock)} />
               ))}
             </div>
           </div>
@@ -167,7 +186,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
 }
 
 function HoldingRow({
-  symbol, balance, priceUsd, valueUsd, chain, contractAddress,
+  symbol, balance, priceUsd, valueUsd, chain, contractAddress, onTrade,
 }: {
   symbol: string
   balance: string | number
@@ -175,6 +194,7 @@ function HoldingRow({
   valueUsd: number | null
   chain: string
   contractAddress?: string
+  onTrade?: () => void
 }) {
   const chainLogo = CHAIN_LOGOS[chain]
 
@@ -199,23 +219,26 @@ function HoldingRow({
           {valueUsd !== null ? formatUsd(valueUsd) : '—'}
         </p>
       </div>
-      {contractAddress && (
-        <a
-          href={uniswapBuyUrl(contractAddress, chain)}
-          target="_blank"
-          rel="noopener noreferrer"
+      {contractAddress && onTrade && (
+        <button
+          type="button"
+          onClick={onTrade}
           className="text-xs text-accent hover:text-accent-hover transition-colors flex-shrink-0"
         >
-          Trade ↗
-        </a>
+          Trade
+        </button>
       )}
     </div>
   )
 }
 
-function QuickBuyCard({ stock }: { stock: Stock }) {
+function QuickBuyCard({ stock, onOpen }: { stock: Stock; onOpen: () => void }) {
   return (
-    <div className="card p-4 flex items-center gap-3 hover:border-accent/30 transition-all group">
+    <button
+      type="button"
+      onClick={onOpen}
+      className="card p-4 flex items-center gap-3 hover:border-accent/30 transition-all group text-left w-full"
+    >
       <AssetIcon symbol={stock.symbol} size={44} />
       <div className="flex-1 min-w-0">
         <p className="text-ink-primary font-semibold text-sm">{getAssetLabel(stock.symbol)}</p>
@@ -224,14 +247,9 @@ function QuickBuyCard({ stock }: { stock: Stock }) {
           <p className="text-ink-secondary text-sm font-mono mt-0.5">{formatUsd(stock.price)}</p>
         )}
       </div>
-      <a
-        href={uniswapBuyUrl(stock.contract, stock.chain)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-xs bg-gain-muted hover:bg-gain/10 text-gain border border-gain/20 px-3 py-1.5 rounded-lg font-medium transition-all flex-shrink-0"
-      >
-        Buy
-      </a>
-    </div>
+      <span className="text-xs bg-gain-muted text-gain border border-gain/20 px-3 py-1.5 rounded-lg font-medium flex-shrink-0">
+        View
+      </span>
+    </button>
   )
 }

@@ -12,7 +12,9 @@ import LandingPage from './pages/LandingPage'
 import MarketsPage from './pages/MarketsPage'
 import WatchlistPage from './pages/WatchlistPage'
 import WalletPage from './pages/WalletPage'
+import StockDetailPage from './pages/StockDetailPage'
 import { useNotifications } from './hooks/useNotifications'
+import { useUI } from './contexts/UIContext'
 import { pageForNav, type NavKey } from './lib/nav'
 import { getEvmAddress, getSolanaAddress } from './lib/wallets'
 
@@ -28,6 +30,7 @@ function AppInner() {
   const evmAddress = getEvmAddress(wallets)
   const solanaAddress = getSolanaAddress(wallets)
   const page = pageForNav(nav)
+  const { selectedStock } = useUI()
 
   const {
     notifications,
@@ -86,9 +89,15 @@ function AppInner() {
           )}
 
           <main>
-            {page === 'markets'   && <MarketsPage />}
-            {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => setNav('crypto')} />}
-            {page === 'wallet'    && <WalletPage onDeposit={() => setDepositOpen(true)} />}
+            {selectedStock ? (
+              <StockDetailPage stock={selectedStock} />
+            ) : (
+              <>
+                {page === 'markets'   && <MarketsPage />}
+                {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => setNav('crypto')} />}
+                {page === 'wallet'    && <WalletPage onDeposit={() => setDepositOpen(true)} />}
+              </>
+            )}
           </main>
         </div>
       </div>

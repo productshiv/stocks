@@ -1,7 +1,32 @@
 import { notificationStore, type NotificationKind, type StoredNotification } from './notificationStore.js'
-import { EVM_DEPOSIT_CHAIN_IDS, TARGET_TRADE_CHAIN } from './chains.js'
+import { EVM_DEPOSIT_CHAIN_IDS, TARGET_TRADE_CHAIN, USDC_BY_CHAIN } from './chains.js'
 
 const DEPOSIT_TYPES = ['INCOMING_NATIVE_TX', 'INCOMING_FUNGIBLE_TX', 'ADDRESS_EVENT'] as const
+
+const CHAIN_ALIASES: Record<string, string> = {
+  'ethereum': 'ethereum-mainnet',
+  'ethereum-mainnet': 'ethereum-mainnet',
+  'eip155:1': 'ethereum-mainnet',
+  'base': 'base-mainnet',
+  'base-mainnet': 'base-mainnet',
+  'eip155:8453': 'base-mainnet',
+  'arbitrum': 'arb-one-mainnet',
+  'arb-one': 'arb-one-mainnet',
+  'arb-one-mainnet': 'arb-one-mainnet',
+  'eip155:42161': 'arb-one-mainnet',
+  'polygon': 'polygon-mainnet',
+  'polygon-mainnet': 'polygon-mainnet',
+  'eip155:137': 'polygon-mainnet',
+  'monad': 'monad-mainnet',
+  'monad-mainnet': 'monad-mainnet',
+  'eip155:143': 'monad-mainnet',
+  'solana': 'solana-mainnet',
+  'solana-mainnet': 'solana-mainnet',
+}
+
+const TOKEN_CONTRACT_CHAIN: Record<string, string> = Object.fromEntries(
+  Object.entries(USDC_BY_CHAIN).map(([chain, addr]) => [addr.toLowerCase(), chain]),
+)
 
 export interface EnrichedWebhookData {
   kind?: string
@@ -27,11 +52,33 @@ export interface WebhookPayload {
   chain?: string
 }
 
+/** Tatum v4 enriched webhooks may be flat (fields at root) or nested under `data`. */
+export function normalizeWebhookPayload(body: unknown): WebhookPayload {
+  const raw = body as Record<string, unknown>
+  if (raw?.data && typeof raw.data === 'object') {
+    return raw as WebhookPayload
+  }
+  const flat = raw as EnrichedWebhookData
+  return {
+    data: flat,
+    subscriptionType: typeof raw.subscriptionType === 'string' ? raw.subscriptionType : flat.subscriptionType,
+    chain: typeof raw.chain === 'string' ? raw.chain : flat.chain,
+  }
+}
+
 function formatAmount(value: string | undefined, decimals: number): string {
   if (!value) return '0'
   try {
     const raw = BigInt(value)
     if (raw === 0n) return '0'
+    // Enriched webhooks sometimes send display units (e.g. "2" USDC instead of 2000000)
+    const smallUnitThreshold = 10n ** BigInt(Math.max(0, decimals - 3))
+    if (raw < smallUnitThreshold) {
+      const n = Number(value)
+      if (!Number.isNaN(n)) {
+        return n.toLocaleString('en-US', { maximumFractionDigits: Math.min(6, decimals) })
+      }
+    }
     const base = 10n ** BigInt(decimals)
     const whole = raw / base
     const frac = raw % base
@@ -48,18 +95,39 @@ function isDepositType(type: string | undefined): boolean {
   return DEPOSIT_TYPES.some(t => type.includes(t) || type === t)
 }
 
+function isIncomingDeposit(data: EnrichedWebhookData, subType: string): boolean {
+  const kind = (data.kind ?? '').toLowerCase()
+  if (subType.includes('OUTGOING') || kind.includes('outgoing')) return false
+  if (kind === 'token_transfer' || kind === 'native_transfer' || kind === 'transfer') return true
+  if (isDepositType(subType)) return true
+  return Boolean(data.to && data.value)
+}
+
 export function extractChainFromPayload(payload: WebhookPayload): string {
-  return (
-    payload.data?.chain
-    ?? payload.chain
-    ?? 'ethereum-mainnet'
-  )
+  const candidates = [
+    payload.data?.chain,
+    payload.chain,
+  ].filter((c): c is string => Boolean(c))
+
+  for (const c of candidates) {
+    const key = c.toLowerCase().trim()
+    if (CHAIN_ALIASES[key]) return CHAIN_ALIASES[key]
+    if (EVM_DEPOSIT_CHAIN_IDS.includes(c)) return c
+    if (c === 'solana-mainnet') return c
+  }
+
+  const contract = payload.data?.contractAddress?.toLowerCase()
+  if (contract && TOKEN_CONTRACT_CHAIN[contract]) {
+    return TOKEN_CONTRACT_CHAIN[contract]
+  }
+
+  return TARGET_TRADE_CHAIN
 }
 
 export function parseWebhookNotification(
   payload: WebhookPayload,
   watchedAddress: string,
-  chain = 'ethereum-mainnet',
+  chain = TARGET_TRADE_CHAIN,
 ): Omit<StoredNotification, 'id' | 'read' | 'createdAt'> | null {
   const data = payload.data
   if (!data?.to) return null
@@ -69,21 +137,19 @@ export function parseWebhookNotification(
   const watched = isEvm ? watchedAddress.toLowerCase() : watchedAddress
   if (to !== watched) return null
 
-  const subType = data.subscriptionType ?? payload.subscriptionType ?? ''
+  const subType = (data.subscriptionType ?? payload.subscriptionType ?? '').toUpperCase()
   const symbol = data.tokenMetadata?.symbol ?? data.currency ?? (chain === 'solana-mainnet' ? 'SOL' : 'ETH')
   const decimals = data.tokenMetadata?.decimals ?? (
     data.currency === 'ETH' || !data.contractAddress ? 18 : 6
   )
   const amount = formatAmount(data.value, decimals)
 
-  let kind: NotificationKind = 'activity'
-  let title = 'Activity tracked'
-  let message = `Transaction of ${amount} ${symbol} detected`
+  let kind: NotificationKind = 'deposit'
+  let title = 'Deposit received'
+  let message: string
+  const chainLabel = chain.replace('-mainnet', '').replace('arb-one', 'Arbitrum')
 
-  if (isDepositType(subType) || data.kind === 'transfer') {
-    kind = 'deposit'
-    title = 'Deposit tracked'
-    const chainLabel = chain.replace('-mainnet', '').replace('arb-one', 'Arbitrum')
+  if (isIncomingDeposit(data, subType)) {
     message = chain === TARGET_TRADE_CHAIN
       ? `You received ${amount} ${symbol}`
       : `You received ${amount} ${symbol} on ${chainLabel}`
@@ -91,6 +157,10 @@ export function parseWebhookNotification(
     kind = 'withdrawal'
     title = 'Transfer sent'
     message = `${amount} ${symbol} sent from your account`
+  } else {
+    kind = 'activity'
+    title = 'Activity tracked'
+    message = `Transaction of ${amount} ${symbol} detected`
   }
 
   return {
@@ -108,8 +178,7 @@ export function parseWebhookNotification(
 }
 
 export function extractWatchedAddress(payload: WebhookPayload): string | null {
-  const to = payload.data?.to
-  return to ?? null
+  return payload.data?.to ?? null
 }
 
 export async function createDepositSubscriptions(

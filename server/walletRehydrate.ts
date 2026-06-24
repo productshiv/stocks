@@ -1,0 +1,110 @@
+import { type ClientDetails, type TatumWalletsSdk } from '@tatumio/wallet-sdk'
+import { upsertWalletClient } from './walletClients.js'
+import { extractAddresses, isSharesConfirmed } from './walletAddresses.js'
+import { walletStore, type ClientRecord } from './walletStore.js'
+
+export async function mintClientSigningToken(
+  sdk: TatumWalletsSdk,
+  clientId: string,
+): Promise<string> {
+  const session = await sdk.custodian.createClientSession({
+    path: { clientId },
+    body: { isAccountAbstracted: true },
+  })
+  if (!session.clientSessionToken) {
+    throw new Error('Tatum did not return a client session token')
+  }
+  return session.clientSessionToken
+}
+
+export async function resolveClientSigningToken(
+  sdk: TatumWalletsSdk,
+  record: ClientRecord,
+): Promise<string> {
+  if (record.clientApiKey) return record.clientApiKey
+  return mintClientSigningToken(sdk, record.id)
+}
+
+/** Pull client metadata from Tatum custodian API and persist to Postgres (no MPC shares). */
+export async function rehydrateClientFromTatum(
+  sdk: TatumWalletsSdk,
+  clientId: string,
+  meta?: {
+    userId?: string | null
+    addresses?: Record<string, string>
+    details?: ClientDetails
+  },
+): Promise<ClientRecord | null> {
+  try {
+    const details = meta?.details ?? await sdk.custodian.getClient({ path: { clientId } })
+    if (!details.id) return null
+
+    const fromTatum = extractAddresses(details)
+    const addresses = Object.keys(fromTatum).length > 0
+      ? { ...fromTatum, ...meta?.addresses }
+      : (meta?.addresses ?? {})
+    const sharesConfirmed = isSharesConfirmed(details)
+
+    const record: ClientRecord = {
+      id: clientId,
+      clientApiKey: null,
+      sharesConfirmed,
+      createdAt: details.createdAt ?? new Date().toISOString(),
+      userId: meta?.userId ?? null,
+      addresses,
+    }
+
+    await upsertWalletClient({
+      id: clientId,
+      clientApiKey: null,
+      userId: meta?.userId,
+      addresses,
+      sharesConfirmed,
+    })
+    walletStore.cache(record)
+    return record
+  } catch (err) {
+    console.warn(
+      `[wallet] Rehydrate failed for ${clientId}:`,
+      err instanceof Error ? err.message : err,
+    )
+    return null
+  }
+}
+
+/** Load from DB, or re-fetch from Tatum custodian when missing (post-restart / pre-persistence wallets). */
+export async function ensureWalletRecord(
+  sdk: TatumWalletsSdk,
+  clientId: string,
+  meta?: {
+    userId?: string | null
+    addresses?: Record<string, string>
+  },
+): Promise<ClientRecord | undefined> {
+  const existing = await walletStore.get(clientId)
+  if (existing) return existing
+  return (await rehydrateClientFromTatum(sdk, clientId, meta)) ?? undefined
+}
+
+/** One-time custodian backfill: list every Tatum client and upsert metadata to Postgres. */
+export async function backfillAllClientsFromTatum(sdk: TatumWalletsSdk): Promise<number> {
+  let cursor: string | undefined
+  let count = 0
+
+  do {
+    const page = await sdk.custodian.listClients({
+      query: { take: 100, ...(cursor ? { cursor } : {}) },
+    })
+
+    for (const client of page.results ?? []) {
+      if (!client.id) continue
+      const ok = await rehydrateClientFromTatum(sdk, client.id, { details: client })
+      if (ok) count++
+    }
+
+    const next = page.metadata?.cursor
+    cursor = next && next !== cursor ? next : undefined
+  } while (cursor)
+
+  return count
+}

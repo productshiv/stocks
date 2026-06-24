@@ -49,7 +49,7 @@ export default function TopBar({
       <div className="px-4 h-14 flex items-center gap-4">
         {/* Mobile logo (sidebar hidden on small screens) */}
         <div className="flex lg:hidden items-center flex-shrink-0">
-          <StonksLogo height={30} />
+          <StonksLogo variant="compact" />
         </div>
 
         {/* Top nav */}

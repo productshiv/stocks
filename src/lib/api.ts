@@ -1,4 +1,4 @@
-import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse } from '../types'
+import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse, StockDetail, SwapQuoteResponse, SwapExecuteResponse } from '../types'
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
@@ -141,7 +141,45 @@ export async function removeFromWatchlist(userId: string, symbol: string): Promi
   return data
 }
 
-// Build a Uniswap swap URL for a given token contract
+export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
+  return apiFetch<StockDetail>(`/api/stock/${encodeURIComponent(symbol)}`)
+}
+
+export async function fetchSwapQuote(opts: {
+  side: 'buy' | 'sell'
+  chain: string
+  tokenContract: string
+  amount: string
+  walletAddress: string
+}): Promise<SwapQuoteResponse> {
+  const res = await fetch('/api/swap/quote', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  const data = await res.json() as SwapQuoteResponse & { error?: string }
+  if (!res.ok) throw new Error(data?.error ?? `Quote failed (${res.status})`)
+  return data
+}
+
+export async function executeSwap(opts: {
+  clientId: string
+  share: string
+  chain: string
+  walletAddress: string
+  transactionRequest: NonNullable<SwapQuoteResponse['transactionRequest']>
+}): Promise<SwapExecuteResponse> {
+  const res = await fetch('/api/swap/execute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  const data = await res.json() as SwapExecuteResponse & { error?: string }
+  if (!res.ok) throw new Error(data?.error ?? `Swap failed (${res.status})`)
+  return data
+}
+
+// Legacy external Uniswap links (prefer in-app SwapModal)
 export function uniswapBuyUrl(contractAddress: string, chain: string): string {
   const chainIds: Record<string, number> = {
     'ethereum-mainnet': 1,

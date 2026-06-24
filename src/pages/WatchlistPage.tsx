@@ -1,10 +1,7 @@
-import { useState } from 'react'
 import AssetCard from '../components/AssetCard'
-import TradeModal from '../components/TradeModal'
 import { useStocks } from '../hooks/useStocks'
 import { useWatchlist } from '../contexts/WatchlistContext'
 import { useUI } from '../contexts/UIContext'
-import type { Stock } from '../types'
 
 interface WatchlistPageProps {
   onBrowseMarkets: () => void
@@ -13,8 +10,7 @@ interface WatchlistPageProps {
 export default function WatchlistPage({ onBrowseMarkets }: WatchlistPageProps) {
   const { stocks, loading: stocksLoading, error: stocksError, flashMap, reload } = useStocks()
   const { symbols, loading: watchlistLoading, error: watchlistError } = useWatchlist()
-  const { search } = useUI()
-  const [selected, setSelected] = useState<Stock | null>(null)
+  const { search, openStock } = useUI()
 
   const loading = stocksLoading || watchlistLoading
   const error = stocksError || watchlistError
@@ -77,13 +73,12 @@ export default function WatchlistPage({ onBrowseMarkets }: WatchlistPageProps) {
               key={stock.contract}
               stock={stock}
               flash={flashMap[stock.symbol]}
-              onSelect={() => setSelected(stock)}
+              onSelect={() => openStock(stock)}
             />
           ))}
         </div>
       )}
 
-      {selected && <TradeModal stock={selected} onClose={() => setSelected(null)} />}
     </div>
   )
 }

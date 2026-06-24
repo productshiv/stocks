@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { fetchNotifications, subscribeDepositAlerts, markNotificationsRead } from '../lib/api'
+import { dispatchDepositRefresh } from '../lib/depositEvents'
 import type { AppNotification } from '../types'
 
-const POLL_MS = 8_000
+const POLL_MS = 5_000
 
 export function useNotifications(
   evmAddress: string | undefined,
@@ -41,6 +42,9 @@ export function useNotifications(
       const newToasts = fresh.filter(n => n.createdAt >= sessionStart.current)
       if (newToasts.length > 0) {
         setToasts(prev => [...newToasts, ...prev].slice(0, 5))
+        if (newToasts.some(n => n.kind === 'deposit')) {
+          dispatchDepositRefresh()
+        }
       }
     } catch {
       // Ignore transient poll errors

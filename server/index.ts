@@ -3,11 +3,18 @@ import cors from 'cors'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TatumWalletsSdk, WalletChain, type ClientDetails } from '@tatumio/wallet-sdk'
+import { TatumWalletsSdk, WalletChain } from '@tatumio/wallet-sdk'
 import { z } from 'zod'
 import { walletStore } from './walletStore.js'
+import { extractAddresses } from './walletAddresses.js'
+import {
+  backfillAllClientsFromTatum,
+  ensureWalletRecord,
+  resolveClientSigningToken,
+  rehydrateClientFromTatum,
+} from './walletRehydrate.js'
 import { notificationStore } from './notificationStore.js'
-import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, type WebhookPayload } from './tatumNotifications.js'
+import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
 import { createBridgeAction, listDepositActions } from './depositActions.js'
 import { linkSolanaToEvm, evmForSolana, loadWalletLinks } from './walletLinks.js'
 import { enableTatumWebhookHmac, verifyWebhookDigest } from './webhookHmac.js'
@@ -22,6 +29,8 @@ import { STOCKS } from './stocks.js'
 import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from './chains.js'
+import { fetchStockProfile } from './yahooProfile.js'
+import { fetchSwapQuote } from './swap.js'
 
 const STOCK_TICKERS: Record<string, string> = {
   NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
@@ -55,38 +64,6 @@ const WEBHOOK_HMAC_SECRET = process.env.WEBHOOK_HMAC_SECRET ?? ''
 
 // Tatum Wallet SDK (MPC custodial wallets)
 const tatumWallets = TATUM_API_KEY ? new TatumWalletsSdk({ apiKey: TATUM_API_KEY }) : null
-
-const EVM_CHAINS = EVM_DEPOSIT_CHAIN_IDS
-
-function extractAddresses(details: ClientDetails): Record<string, string> {
-  const namespaces = details.metadata?.namespaces ?? {}
-  const out: Record<string, string> = {}
-
-  // Find any EVM-compatible address (SECP256K1 curve)
-  let evmAddress: string | undefined
-  for (const [, value] of Object.entries(namespaces)) {
-    if (value?.address && (value?.curve === 'SECP256K1' || value?.curve === 'secp256k1' || !value?.curve)) {
-      evmAddress = value.address
-      break
-    }
-  }
-  if (!evmAddress) {
-    // Fall back to any address present
-    for (const [, value] of Object.entries(namespaces)) {
-      if (value?.address) { evmAddress = value.address; break }
-    }
-  }
-
-  if (evmAddress) {
-    for (const chain of EVM_CHAINS) out[chain] = evmAddress
-  }
-
-  // Solana
-  const solNs = namespaces['Solana'] ?? namespaces['solana'] ?? namespaces['ED25519']
-  if (solNs?.address) out['solana-mainnet'] = solNs.address
-
-  return out
-}
 
 if (!TATUM_API_KEY) {
   console.warn('[server] ⚠️  TATUM_API_KEY not set — copy .env.example to .env.local and add your key')
@@ -363,9 +340,10 @@ app.post('/api/webhooks/tatum', async (req, res) => {
       console.warn('[webhook] received signed payload but WEBHOOK_HMAC_SECRET is not set')
     }
 
-    const payload = req.body as WebhookPayload
+    const payload = normalizeWebhookPayload(req.body)
     const to = payload.data?.to
     if (!to) {
+      console.log('[webhook] ignored — no recipient in payload')
       res.status(200).json({ ok: true, ignored: true })
       return
     }
@@ -392,6 +370,8 @@ app.post('/api/webhooks/tatum', async (req, res) => {
           }).catch(err => console.warn('[bridge] action failed:', err instanceof Error ? err.message : err))
         }
       }
+    } else {
+      console.log('[webhook] ignored — could not parse notification for', to)
     }
 
     res.status(200).json({ ok: true })
@@ -446,23 +426,27 @@ app.post('/api/notifications/subscribe', async (req, res) => {
 })
 
 // GET /api/notifications?address=0x...&solanaAddress=...&since=ISO
-app.get('/api/notifications', (req, res) => {
+app.get('/api/notifications', async (req, res) => {
   const { address, solanaAddress, since } = req.query as Record<string, string>
   if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
     res.status(400).json({ error: 'address query param is required' }); return
   }
 
-  const watch = [address, ...(solanaAddress ? [solanaAddress] : [])]
-  const items = notificationStore.listForAddresses(watch, since)
-  res.json({
-    notifications: items,
-    unreadCount: notificationStore.unreadCount(watch),
-    subscribed: notificationStore.isSubscribedAny(address, solanaAddress),
-  })
+  try {
+    const watch = [address, ...(solanaAddress ? [solanaAddress] : [])]
+    const items = await notificationStore.listForAddresses(watch, since)
+    res.json({
+      notifications: items,
+      unreadCount: await notificationStore.unreadCount(watch),
+      subscribed: notificationStore.isSubscribedAny(address, solanaAddress),
+    })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Notifications failed' })
+  }
 })
 
 // POST /api/notifications/read — mark notifications as read
-app.post('/api/notifications/read', (req, res) => {
+app.post('/api/notifications/read', async (req, res) => {
   const schema = z.object({
     address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
     solanaAddress: z.string().optional(),
@@ -473,8 +457,8 @@ app.post('/api/notifications/read', (req, res) => {
     res.status(400).json({ error: 'address required' }); return
   }
   const watch = [parsed.data.address, ...(parsed.data.solanaAddress ? [parsed.data.solanaAddress] : [])]
-  notificationStore.markRead(watch, parsed.data.ids)
-  res.json({ ok: true, unreadCount: notificationStore.unreadCount(watch) })
+  await notificationStore.markRead(watch, parsed.data.ids)
+  res.json({ ok: true, unreadCount: await notificationStore.unreadCount(watch) })
 })
 
 // GET /api/deposits/actions?address=0x...
@@ -488,6 +472,115 @@ app.get('/api/deposits/actions', async (req, res) => {
     res.json({ actions })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load deposit actions' })
+  }
+})
+
+// GET /api/stock/:symbol — profile, about, and news
+app.get('/api/stock/:symbol', async (req, res) => {
+  const symbol = String(req.params.symbol ?? '').toUpperCase()
+  const stock = STOCKS.find(s => s.symbol.toUpperCase() === symbol)
+  if (!stock) {
+    res.status(404).json({ error: 'Unknown symbol' }); return
+  }
+  try {
+    const ticker = STOCK_TICKERS[symbol] ?? symbol.replace(/x$/i, '')
+    const profile = await fetchStockProfile(symbol, ticker, stock.name)
+    res.json(profile)
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Stock profile failed' })
+  }
+})
+
+// POST /api/swap/quote — Li.Fi same-chain swap quote
+app.post('/api/swap/quote', async (req, res) => {
+  const schema = z.object({
+    side: z.enum(['buy', 'sell']),
+    chain: z.string(),
+    tokenContract: z.string(),
+    amount: z.string(),
+    walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid swap quote request' }); return
+  }
+  try {
+    const quote = await fetchSwapQuote(tatum, parsed.data)
+    if (!quote) {
+      res.status(404).json({ error: 'No swap route found for this pair' }); return
+    }
+    res.json(quote)
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Quote failed' })
+  }
+})
+
+// POST /api/swap/execute — sign & broadcast via Tatum MPC wallet
+app.post('/api/swap/execute', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({
+    clientId: z.string().min(1),
+    share: z.string().min(1),
+    chain: z.string(),
+    walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    transactionRequest: z.object({
+      to: z.string(),
+      data: z.string(),
+      value: z.string(),
+      gasLimit: z.string().optional(),
+      chainId: z.number().optional(),
+    }),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid swap execute request' }); return
+  }
+
+  const record = tatumWallets
+    ? await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+      ?? await walletStore.getByEvmAddress(parsed.data.walletAddress)
+    : await walletStore.get(parsed.data.clientId)
+      ?? await walletStore.getByEvmAddress(parsed.data.walletAddress)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found — check clientId or contact support' }); return
+  }
+
+  const chainMap: Record<string, WalletChain> = {
+    'base-mainnet': WalletChain.BASE_MAINNET,
+    'ethereum-mainnet': WalletChain.ETHEREUM_MAINNET,
+    'arb-one-mainnet': WalletChain.ARBITRUM_MAINNET,
+    'polygon-mainnet': WalletChain.POLYGON_MAINNET,
+    'monad-mainnet': WalletChain.MONAD_MAINNET,
+  }
+  const walletChain = chainMap[parsed.data.chain] ?? WalletChain.BASE_MAINNET
+  const tx = parsed.data.transactionRequest
+
+  try {
+    const signingToken = await resolveClientSigningToken(tatumWallets, record)
+    const client = tatumWallets.initClient({ token: signingToken })
+    const result = await client.sign({
+      body: {
+        method: 'eth_sendTransaction',
+        params: [{
+          from: parsed.data.walletAddress,
+          to: tx.to,
+          data: tx.data,
+          value: tx.value,
+          ...(tx.gasLimit ? { gas: tx.gasLimit } : {}),
+        }],
+        share: parsed.data.share,
+        chainId: walletChain,
+        to: parsed.data.walletAddress,
+        sponsorGas: true,
+      },
+    })
+
+    const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
+    res.json({ transactionHash: hash.replace(/^"(.*)"$/, '$1') })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Swap execution failed' })
   }
 })
 
@@ -706,10 +799,14 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
 // POST /api/wallet/provision
 // Creates a Tatum MPC client + generates wallet. Returns shares (to be encrypted
 // and stored by the client) plus the derived wallet addresses.
-app.post('/api/wallet/provision', async (_req, res) => {
+app.post('/api/wallet/provision', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Tatum Wallet SDK not configured (missing API key)' }); return
   }
+  const bodySchema = z.object({ userId: z.string().optional() })
+  const body = bodySchema.safeParse(req.body ?? {})
+  const userId = body.success ? body.data.userId : undefined
+
   try {
     // 1. Create custodial client
     const created = await tatumWallets.custodian.createClient({
@@ -719,21 +816,21 @@ app.post('/api/wallet/provision', async (_req, res) => {
       throw new Error('Tatum did not return client id / clientApiKey')
     }
 
-    // 2. Persist to in-memory store
-    walletStore.set({
+    // 2. Fetch addresses from client details (before confirm)
+    const client = tatumWallets.initClient({ token: created.clientApiKey })
+    const shares = await client.generateWallet()
+    const details = await client.getClientDetails()
+    const addresses = extractAddresses(details)
+
+    // 3. Persist client metadata (never MPC shares)
+    await walletStore.set({
       id: created.id,
       clientApiKey: created.clientApiKey,
       sharesConfirmed: false,
       createdAt: new Date().toISOString(),
+      userId: userId ?? null,
+      addresses,
     })
-
-    // 3. Generate MPC wallet shares
-    const client = tatumWallets.initClient({ token: created.clientApiKey })
-    const shares = await client.generateWallet()
-
-    // 4. Fetch addresses from client details
-    const details = await client.getClientDetails()
-    const addresses = extractAddresses(details)
 
     res.json({
       clientId: created.id,
@@ -753,16 +850,22 @@ app.post('/api/wallet/confirm', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Tatum Wallet SDK not configured' }); return
   }
-  const schema = z.object({ clientId: z.string().min(1) })
+  const schema = z.object({
+    clientId: z.string().min(1),
+    userId: z.string().optional(),
+  })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) { res.status(400).json({ error: 'clientId is required' }); return }
 
-  const record = walletStore.get(parsed.data.clientId)
+  const record = tatumWallets
+    ? await ensureWalletRecord(tatumWallets, parsed.data.clientId, { userId: parsed.data.userId })
+    : await walletStore.get(parsed.data.clientId)
   if (!record) {
-    res.status(404).json({ error: 'Client not found — server may have restarted' }); return
+    res.status(404).json({ error: 'Client not found in Tatum custodian' }); return
   }
   try {
-    const client = tatumWallets.initClient({ token: record.clientApiKey })
+    const signingToken = await resolveClientSigningToken(tatumWallets, record)
+    const client = tatumWallets.initClient({ token: signingToken })
     const details = await client.getClientDetails()
 
     const pairIds = (details.wallets ?? []).flatMap(w =>
@@ -773,12 +876,11 @@ app.post('/api/wallet/confirm', async (req, res) => {
         body: { signingSharePairIds: pairIds, status: 'STORED_CLIENT' },
       })
     }
-    walletStore.confirm(parsed.data.clientId)
 
     // Enable gas sponsorship so users can transact with USDC/USDT without holding ETH
     try {
       await tatumWallets.custodian.updateGasSponsorship({
-        path: { chain: WalletChain.ETHEREUM_MAINNET },
+        path: { chain: WalletChain.BASE_MAINNET },
         body: { value: '0.1' },
       })
     } catch {
@@ -789,10 +891,78 @@ app.post('/api/wallet/confirm', async (req, res) => {
     const confirmed = await client.getClientDetails()
     const addresses = extractAddresses(confirmed)
 
+    await walletStore.confirm(parsed.data.clientId, {
+      userId: parsed.data.userId ?? record.userId,
+      addresses,
+    })
+
     res.json({ ok: true, addresses })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Confirm failed' })
   }
+})
+
+// POST /api/wallet/sync — link restored wallet to user + refresh addresses (no secrets)
+app.post('/api/wallet/sync', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({
+    clientId: z.string().min(1),
+    userId: z.string().optional(),
+    addresses: z.record(z.string()).optional(),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId is required' }); return
+  }
+
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId, {
+    userId: parsed.data.userId,
+    addresses: parsed.data.addresses,
+  })
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found in Tatum custodian' }); return
+  }
+
+  await walletStore.syncMeta(parsed.data.clientId, {
+    userId: parsed.data.userId,
+    addresses: parsed.data.addresses,
+  })
+  res.json({ ok: true, rehydrated: !record.clientApiKey })
+})
+
+// POST /api/wallet/rehydrate — explicit Tatum custodian backfill for a clientId
+app.post('/api/wallet/rehydrate', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({
+    clientId: z.string().min(1),
+    userId: z.string().optional(),
+    addresses: z.record(z.string()).optional(),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId is required' }); return
+  }
+
+  const record = await rehydrateClientFromTatum(tatumWallets, parsed.data.clientId, {
+    userId: parsed.data.userId,
+    addresses: parsed.data.addresses,
+  })
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found in Tatum custodian' }); return
+  }
+
+  if (parsed.data.userId || parsed.data.addresses) {
+    await walletStore.syncMeta(parsed.data.clientId, {
+      userId: parsed.data.userId,
+      addresses: parsed.data.addresses,
+    })
+  }
+
+  res.json({ ok: true, sharesConfirmed: record.sharesConfirmed })
 })
 
 // ── Static file serving for production builds ────────────────────────────────
@@ -813,7 +983,16 @@ if (existsSync(distPath)) {
 app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)
   void initDb().then(ok => {
-    if (ok) void loadWalletLinks()
+    if (ok) {
+      void loadWalletLinks()
+      if (tatumWallets) {
+        void backfillAllClientsFromTatum(tatumWallets).then(count => {
+          if (count > 0) console.log(`[wallet] Backfilled ${count} client(s) from Tatum custodian`)
+        }).catch(err => {
+          console.warn('[wallet] Custodian backfill failed:', err instanceof Error ? err.message : err)
+        })
+      }
+    }
   })
   if (!TATUM_API_KEY) {
     console.warn('[server] Set TATUM_API_KEY in .env.local to enable live data')

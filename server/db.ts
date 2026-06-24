@@ -58,8 +58,52 @@ export async function initDb(): Promise<boolean> {
         evm_address TEXT NOT NULL
       )
     `)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS wallet_notifications (
+        id TEXT PRIMARY KEY,
+        address TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'deposit',
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        amount_raw TEXT,
+        tx_id TEXT,
+        chain TEXT NOT NULL,
+        contract_address TEXT,
+        read BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS wallet_notifications_address_idx
+      ON wallet_notifications (LOWER(address), created_at DESC)
+    `)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS wallet_clients (
+        client_id TEXT PRIMARY KEY,
+        client_api_key TEXT NOT NULL,
+        user_id TEXT,
+        evm_address TEXT,
+        solana_address TEXT,
+        addresses JSONB NOT NULL DEFAULT '{}'::jsonb,
+        shares_confirmed BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS wallet_clients_user_id_idx ON wallet_clients (user_id)
+    `)
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS wallet_clients_evm_address_idx
+      ON wallet_clients (LOWER(evm_address))
+    `)
+    await pool.query(`
+      ALTER TABLE wallet_clients ALTER COLUMN client_api_key DROP NOT NULL
+    `).catch(() => { /* column may already be nullable */ })
     ready = true
-    console.log('[db] Postgres connected — watchlist & deposit actions ready')
+    console.log('[db] Postgres connected — watchlist, deposits, notifications & wallet clients ready')
     return true
   } catch (err) {
     console.error('[db] Failed to initialize:', err instanceof Error ? err.message : err)

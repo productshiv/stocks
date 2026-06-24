@@ -1,3 +1,6 @@
+import { persistNotification, listNotifications, markNotificationsReadDb, unreadCountDb } from './notificationsDb.js'
+import { isDbReady } from './db.js'
+
 export type NotificationKind = 'deposit' | 'withdrawal' | 'activity'
 
 export interface StoredNotification {
@@ -24,6 +27,20 @@ function subscriptionKey(address: string, chain: string): string {
   const isEvm = address.startsWith('0x')
   const addr = isEvm ? address.toLowerCase() : address
   return `${chain}:${addr}`
+}
+
+function normalizeAddr(address: string): string {
+  return address.startsWith('0x') ? address.toLowerCase() : address
+}
+
+function memoryList(addresses: string[], since?: string): StoredNotification[] {
+  const normalized = addresses.map(normalizeAddr)
+  return notifications.filter(n => {
+    const nAddr = normalizeAddr(n.address)
+    if (!normalized.includes(nAddr)) return false
+    if (since && n.createdAt <= since) return false
+    return true
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
 export const notificationStore = {
@@ -54,12 +71,8 @@ export const notificationStore = {
     }
     notifications.unshift(item)
 
-    const isEvm = notification.address.startsWith('0x')
-    const addr = isEvm ? notification.address.toLowerCase() : notification.address
-    const forAddress = notifications.filter(n => {
-      const nAddr = n.address.startsWith('0x') ? n.address.toLowerCase() : n.address
-      return nAddr === addr
-    })
+    const addr = normalizeAddr(notification.address)
+    const forAddress = notifications.filter(n => normalizeAddr(n.address) === addr)
     if (forAddress.length > MAX_PER_ADDRESS) {
       const drop = forAddress.slice(MAX_PER_ADDRESS)
       for (const d of drop) {
@@ -68,33 +81,43 @@ export const notificationStore = {
       }
     }
 
+    if (isDbReady()) {
+      void persistNotification(item).catch(err =>
+        console.warn('[notifications] persist failed:', err instanceof Error ? err.message : err),
+      )
+    }
+
     return item
   },
 
-  listForAddresses(addresses: string[], since?: string): StoredNotification[] {
-    const normalized = addresses.map(a => (a.startsWith('0x') ? a.toLowerCase() : a))
-    return notifications.filter(n => {
-      const nAddr = n.address.startsWith('0x') ? n.address.toLowerCase() : n.address
-      if (!normalized.includes(nAddr)) return false
-      if (since && n.createdAt <= since) return false
-      return true
-    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  async listForAddresses(addresses: string[], since?: string): Promise<StoredNotification[]> {
+    if (isDbReady()) {
+      const fromDb = await listNotifications(addresses, since)
+      if (fromDb.length > 0) return fromDb
+    }
+    return memoryList(addresses, since)
   },
 
-  listForAddress(address: string, since?: string): StoredNotification[] {
+  listForAddress(address: string, since?: string): Promise<StoredNotification[]> {
     return this.listForAddresses([address], since)
   },
 
-  markRead(addresses: string[], ids?: string[]) {
-    const normalized = addresses.map(a => (a.startsWith('0x') ? a.toLowerCase() : a))
+  async markRead(addresses: string[], ids?: string[]) {
+    if (isDbReady()) {
+      await markNotificationsReadDb(addresses, ids)
+    }
+    const normalized = addresses.map(normalizeAddr)
     for (const n of notifications) {
-      const nAddr = n.address.startsWith('0x') ? n.address.toLowerCase() : n.address
-      if (!normalized.includes(nAddr)) continue
+      if (!normalized.includes(normalizeAddr(n.address))) continue
       if (!ids || ids.includes(n.id)) n.read = true
     }
   },
 
-  unreadCount(addresses: string[]): number {
-    return this.listForAddresses(addresses).filter(n => !n.read).length
+  async unreadCount(addresses: string[]): Promise<number> {
+    if (isDbReady()) {
+      const count = await unreadCountDb(addresses)
+      if (count > 0) return count
+    }
+    return memoryList(addresses).filter(n => !n.read).length
   },
 }

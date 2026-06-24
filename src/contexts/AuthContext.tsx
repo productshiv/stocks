@@ -1,5 +1,5 @@
 import {
-  createContext, useContext, useState, useCallback,
+  createContext, useContext, useState, useCallback, useEffect,
   type ReactNode, type Dispatch, type SetStateAction,
 } from 'react'
 import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google'
@@ -47,6 +47,7 @@ export type WalletStatus =
 export interface AuthState {
   user: GoogleUser | null
   wallets: ProvisionedWallet[]
+  walletBackup: WalletBackupRef | null
   walletStatus: WalletStatus
   walletError: string
   loading: boolean
@@ -61,7 +62,7 @@ export interface AuthState {
 // ── Context ───────────────────────────────────────────────────────────────────
 
 const AuthContext = createContext<AuthState>({
-  user: null, wallets: [], walletStatus: 'idle', walletError: '',
+  user: null, wallets: [], walletBackup: null, walletStatus: 'idle', walletError: '',
   loading: false,
   signIn: () => {}, signOut: () => {},
   createWallet: async () => {}, restoreWallet: async () => {},
@@ -72,6 +73,12 @@ export const useAuth = () => useContext(AuthContext)
 
 const USER_KEY = 'tatum_auth_user'
 const WALLETS_KEY = 'tatum_wallets_unlocked'
+const BACKUP_KEY = 'tatum_wallet_backup'
+
+export interface WalletBackupRef {
+  clientId: string
+  encryptedShares: DriveBackup['encryptedShares']
+}
 
 // ── EVM chain list provisioned per wallet ─────────────────────────────────────
 
@@ -82,6 +89,18 @@ const PROVISIONED_EVM: Pick<ProvisionedWallet, 'chain' | 'label' | 'symbol'>[] =
   { chain: 'arb-one-mainnet',  label: 'Arbitrum', symbol: 'ETH' },
   { chain: 'monad-mainnet',    label: 'Monad',    symbol: 'MON' },
 ]
+
+function loadWalletBackup(): WalletBackupRef | null {
+  try {
+    return JSON.parse(localStorage.getItem(BACKUP_KEY) ?? 'null') as WalletBackupRef | null
+  } catch {
+    return null
+  }
+}
+
+function saveWalletBackup(backup: WalletBackupRef) {
+  localStorage.setItem(BACKUP_KEY, JSON.stringify(backup))
+}
 
 function buildWalletsFromAddresses(addresses: Record<string, string>): ProvisionedWallet[] {
   const evmAddress =
@@ -99,6 +118,12 @@ function buildWalletsFromAddresses(addresses: Record<string, string>): Provision
   return wallets
 }
 
+function walletsToAddresses(wallets: ProvisionedWallet[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const w of wallets) out[w.chain] = w.address
+  return out
+}
+
 // ── Inner provider (with Google OAuth token available) ────────────────────────
 
 function AuthProviderInner({ children }: { children: ReactNode }) {
@@ -114,12 +139,27 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     () => (wallets.length > 0 ? 'ready' : user ? 'checking' : 'idle')
   )
   const [walletError, setWalletError] = useState('')
+  const [walletBackup, setWalletBackup] = useState<WalletBackupRef | null>(loadWalletBackup)
   const [loading, setLoading] = useState(false)
 
   // Stored across the sign-in session — needed to hit Drive API later
   const [accessToken, setAccessToken] = useState<string | null>(null)
   // Raw Drive backup (loaded during checking phase)
   const [pendingBackup, setPendingBackup] = useState<DriveBackup | null>(null)
+
+  // Re-link existing local wallets to Tatum custodian after server restart / deploy
+  useEffect(() => {
+    if (walletStatus !== 'ready' || !walletBackup?.clientId) return
+    void fetch('/api/wallet/rehydrate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: walletBackup.clientId,
+        userId: user?.sub,
+        addresses: wallets.length > 0 ? walletsToAddresses(wallets) : undefined,
+      }),
+    }).catch(() => {})
+  }, [walletStatus, walletBackup?.clientId, user?.sub, wallets])
 
   // ── Google sign-in callback ────────────────────────────────────────────────
   const handleGoogleSuccess = useCallback(async (tokenResponse: { access_token: string }) => {
@@ -180,8 +220,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     setWalletError('')
     setAccessToken(null)
     setPendingBackup(null)
+    setWalletBackup(null)
     localStorage.removeItem(USER_KEY)
     localStorage.removeItem(WALLETS_KEY)
+    localStorage.removeItem(BACKUP_KEY)
   }, [])
 
   // ── Create new wallet (new user) ──────────────────────────────────────────
@@ -190,7 +232,11 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     setWalletError('')
     try {
       // 1. Call backend to provision Tatum MPC wallet
-      const provRes = await fetch('/api/wallet/provision', { method: 'POST' })
+      const provRes = await fetch('/api/wallet/provision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user?.sub }),
+      })
       const prov = await provRes.json() as {
         clientId: string
         secp256k1Share: string | null
@@ -231,7 +277,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         const confirmRes = await fetch('/api/wallet/confirm', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clientId: prov.clientId }),
+          body: JSON.stringify({ clientId: prov.clientId, userId: user?.sub }),
         })
         const confirmData = await confirmRes.json() as { addresses?: Record<string, string> }
         if (confirmData.addresses && Object.keys(confirmData.addresses).length > 0) {
@@ -249,12 +295,18 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       // 6. Update local state
       setWallets(finalWallets)
       localStorage.setItem(WALLETS_KEY, JSON.stringify(finalWallets))
+      const backupRef: WalletBackupRef = {
+        clientId: prov.clientId,
+        encryptedShares: backup.encryptedShares,
+      }
+      saveWalletBackup(backupRef)
+      setWalletBackup(backupRef)
       setWalletStatus('ready')
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : 'Wallet creation failed')
       setWalletStatus('needs-create')
     }
-  }, [accessToken])
+  }, [accessToken, user?.sub])
 
   // ── Restore existing wallet (returning user) ──────────────────────────────
   const restoreWallet = useCallback(async (password: string) => {
@@ -272,16 +324,36 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       const provisioned = pendingBackup.wallets
       setWallets(provisioned)
       localStorage.setItem(WALLETS_KEY, JSON.stringify(provisioned))
+      const backupRef: WalletBackupRef = {
+        clientId: pendingBackup.clientId,
+        encryptedShares: pendingBackup.encryptedShares,
+      }
+      saveWalletBackup(backupRef)
+      setWalletBackup(backupRef)
       setWalletStatus('ready')
+
+      try {
+        await fetch('/api/wallet/rehydrate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clientId: pendingBackup.clientId,
+            userId: user?.sub,
+            addresses: walletsToAddresses(provisioned),
+          }),
+        })
+      } catch {
+        // Non-fatal
+      }
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : 'Incorrect password')
       setWalletStatus('needs-restore')
     }
-  }, [pendingBackup])
+  }, [pendingBackup, user?.sub])
 
   return (
     <AuthContext.Provider value={{
-      user, wallets, walletStatus, walletError, loading,
+      user, wallets, walletBackup, walletStatus, walletError, loading,
       signIn, signOut, createWallet, restoreWallet, setWalletError,
     }}>
       {children}
@@ -375,7 +447,7 @@ function DemoAuthProviderInner({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, wallets, walletStatus, walletError, loading: false,
+      user, wallets, walletBackup: null, walletStatus, walletError, loading: false,
       signIn, signOut, createWallet, restoreWallet, setWalletError,
     }}>
       {children}

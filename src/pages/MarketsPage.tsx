@@ -1,19 +1,16 @@
 import { useState } from 'react'
 import AssetCard from '../components/AssetCard'
-import TradeModal from '../components/TradeModal'
 import { useStocks } from '../hooks/useStocks'
 import { useUI } from '../contexts/UIContext'
 import { formatChange } from '../lib/assets'
-import type { Stock } from '../types'
 
 const SECTORS = ['All', 'Stocks', 'Crypto', 'Stablecoin']
 const SECTOR_MAP: Record<string, string> = { Stocks: 'xStocks' }
 
 export default function MarketsPage() {
   const { stocks, loading, error, lastRefresh, flashMap, reload } = useStocks()
-  const { search, setSearch } = useUI()
+  const { search, setSearch, openStock } = useUI()
   const [sector, setSector] = useState('All')
-  const [selected, setSelected] = useState<Stock | null>(null)
 
   const filtered = stocks.filter(s => {
     const sectorKey = SECTOR_MAP[sector] ?? sector
@@ -113,13 +110,12 @@ export default function MarketsPage() {
               key={stock.contract}
               stock={stock}
               flash={flashMap[stock.symbol]}
-              onSelect={() => setSelected(stock)}
+              onSelect={() => openStock(stock)}
             />
           ))}
         </div>
       )}
 
-      {selected && <TradeModal stock={selected} onClose={() => setSelected(null)} />}
     </div>
   )
 }

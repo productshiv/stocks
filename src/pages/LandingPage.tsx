@@ -46,8 +46,8 @@ export default function LandingPage() {
       </div>
 
       <header className="relative z-10 border-b border-hairline bg-panel backdrop-blur-2xl">
-        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-          <StonksLogo height={36} />
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          <StonksLogo variant="compact" size="md" />
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <button

@@ -35,7 +35,7 @@ export interface StocksResponse {
   stocks: Stock[]
 }
 
-export type Page = 'wallet' | 'markets' | 'watchlist'
+export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock'
 
 export type NotificationKind = 'deposit' | 'withdrawal' | 'activity'
 
@@ -84,4 +84,44 @@ export interface AllChainsPortfolioResponse {
   portfolio: PortfolioItem[]
   chains: string[]
   totalUsd: number
+}
+
+export interface StockNewsItem {
+  title: string
+  publisher: string
+  link: string
+  publishedAt: string | null
+}
+
+export interface StockDetail {
+  symbol: string
+  ticker: string
+  name: string
+  sector: string | null
+  industry: string | null
+  website: string | null
+  summary: string | null
+  employees: number | null
+  news: StockNewsItem[]
+}
+
+export interface SwapQuoteResponse {
+  fromAmount: string
+  toAmount: string
+  toAmountUsd: string | null
+  tool: string | null
+  expiresAt?: number | null
+  executionModel?: string | null
+  mevProtected?: boolean
+  transactionRequest: {
+    to: string
+    data: string
+    value: string
+    gasLimit?: string
+    chainId?: number
+  } | null
+}
+
+export interface SwapExecuteResponse {
+  transactionHash: string
 }

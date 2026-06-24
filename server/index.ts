@@ -7,7 +7,9 @@ import { TatumWalletsSdk, WalletChain, type ClientDetails } from '@tatumio/walle
 import { z } from 'zod'
 import { walletStore } from './walletStore.js'
 import { notificationStore } from './notificationStore.js'
-import { createDepositSubscriptions, parseWebhookNotification, type WebhookPayload } from './tatumNotifications.js'
+import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, type WebhookPayload } from './tatumNotifications.js'
+import { createBridgeAction, listDepositActions } from './depositActions.js'
+import { linkSolanaToEvm, evmForSolana, loadWalletLinks } from './walletLinks.js'
 import { enableTatumWebhookHmac, verifyWebhookDigest } from './webhookHmac.js'
 import {
   fetchContractRatesBatch,
@@ -19,6 +21,7 @@ import { fetchYahooChange24h, fetchYahooStockChart } from './yahooStocks.js'
 import { STOCKS } from './stocks.js'
 import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
+import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from './chains.js'
 
 const STOCK_TICKERS: Record<string, string> = {
   NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
@@ -53,7 +56,7 @@ const WEBHOOK_HMAC_SECRET = process.env.WEBHOOK_HMAC_SECRET ?? ''
 // Tatum Wallet SDK (MPC custodial wallets)
 const tatumWallets = TATUM_API_KEY ? new TatumWalletsSdk({ apiKey: TATUM_API_KEY }) : null
 
-const EVM_CHAINS = ['ethereum-mainnet', 'base-mainnet', 'polygon-mainnet', 'arb-one-mainnet']
+const EVM_CHAINS = EVM_DEPOSIT_CHAIN_IDS
 
 function extractAddresses(details: ClientDetails): Record<string, string> {
   const namespaces = details.metadata?.namespaces ?? {}
@@ -346,7 +349,7 @@ app.get('/api/health', (_req, res) => {
 })
 
 // POST /api/webhooks/tatum — Tatum notification webhook (deposits, transfers)
-app.post('/api/webhooks/tatum', (req, res) => {
+app.post('/api/webhooks/tatum', async (req, res) => {
   try {
     const payloadHash = req.headers['x-payload-hash'] as string | undefined
 
@@ -367,10 +370,28 @@ app.post('/api/webhooks/tatum', (req, res) => {
       return
     }
 
-    const parsed = parseWebhookNotification(payload, to)
+    const chain = extractChainFromPayload(payload)
+    const parsed = parseWebhookNotification(payload, to, chain)
     if (parsed) {
       const stored = notificationStore.add(parsed)
-      console.log(`[webhook] ${stored.title}: ${stored.message} (${stored.txId ?? 'no tx'})`)
+      console.log(`[webhook] ${stored.title} [${chain}]: ${stored.message} (${stored.txId ?? 'no tx'})`)
+
+      if (stored.kind === 'deposit' && chain !== TARGET_TRADE_CHAIN && stored.amountRaw) {
+        const evmAddr = to.startsWith('0x')
+          ? to
+          : await evmForSolana(to)
+        if (evmAddr) {
+          void createBridgeAction({
+            evmAddress: evmAddr,
+            sourceChain: chain,
+            symbol: stored.symbol,
+            amount: stored.amount,
+            amountRaw: stored.amountRaw,
+            txId: stored.txId,
+            contractAddress: stored.contractAddress,
+          }).catch(err => console.warn('[bridge] action failed:', err instanceof Error ? err.message : err))
+        }
+      }
     }
 
     res.status(200).json({ ok: true })
@@ -388,14 +409,15 @@ app.post('/api/notifications/subscribe', async (req, res) => {
 
   const schema = z.object({
     address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-    chain: z.string().default('ethereum-mainnet'),
+    solanaAddress: z.string().min(32).max(64).optional(),
+    chain: z.string().optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Valid EVM address required' }); return
   }
 
-  const { address, chain } = parsed.data
+  const { address, solanaAddress, chain } = parsed.data
   const url = webhookUrl()
 
   if (!WEBHOOK_PUBLIC_URL && process.env.NODE_ENV === 'production') {
@@ -403,16 +425,19 @@ app.post('/api/notifications/subscribe', async (req, res) => {
   }
 
   try {
-    const result = await createDepositSubscriptions(
-      tatumPost,
-      url,
-      address,
-      chain,
-    )
+    if (solanaAddress) {
+      await linkSolanaToEvm(solanaAddress, address)
+    }
+
+    const result = chain
+      ? await createDepositSubscriptions(tatumPost, url, address, chain)
+      : await createAllDepositSubscriptions(tatumPost, url, address, solanaAddress)
+
     res.json({
       ok: true,
       webhookUrl: url,
-      subscribed: notificationStore.isSubscribed(address),
+      subscribed: notificationStore.isSubscribedAny(address, solanaAddress),
+      chains: chain ? [chain] : [...EVM_DEPOSIT_CHAIN_IDS, ...(solanaAddress ? ['solana-mainnet'] : [])],
       ...result,
     })
   } catch (err) {
@@ -420,18 +445,19 @@ app.post('/api/notifications/subscribe', async (req, res) => {
   }
 })
 
-// GET /api/notifications?address=0x...&since=ISO
+// GET /api/notifications?address=0x...&solanaAddress=...&since=ISO
 app.get('/api/notifications', (req, res) => {
-  const { address, since } = req.query as Record<string, string>
+  const { address, solanaAddress, since } = req.query as Record<string, string>
   if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
     res.status(400).json({ error: 'address query param is required' }); return
   }
 
-  const items = notificationStore.listForAddress(address, since)
+  const watch = [address, ...(solanaAddress ? [solanaAddress] : [])]
+  const items = notificationStore.listForAddresses(watch, since)
   res.json({
     notifications: items,
-    unreadCount: notificationStore.unreadCount(address),
-    subscribed: notificationStore.isSubscribed(address),
+    unreadCount: notificationStore.unreadCount(watch),
+    subscribed: notificationStore.isSubscribedAny(address, solanaAddress),
   })
 })
 
@@ -439,14 +465,30 @@ app.get('/api/notifications', (req, res) => {
 app.post('/api/notifications/read', (req, res) => {
   const schema = z.object({
     address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    solanaAddress: z.string().optional(),
     ids: z.array(z.string()).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'address required' }); return
   }
-  notificationStore.markRead(parsed.data.address, parsed.data.ids)
-  res.json({ ok: true, unreadCount: notificationStore.unreadCount(parsed.data.address) })
+  const watch = [parsed.data.address, ...(parsed.data.solanaAddress ? [parsed.data.solanaAddress] : [])]
+  notificationStore.markRead(watch, parsed.data.ids)
+  res.json({ ok: true, unreadCount: notificationStore.unreadCount(watch) })
+})
+
+// GET /api/deposits/actions?address=0x...
+app.get('/api/deposits/actions', async (req, res) => {
+  const { address } = req.query as Record<string, string>
+  if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
+    res.status(400).json({ error: 'address query param is required' }); return
+  }
+  try {
+    const actions = await listDepositActions(address)
+    res.json({ actions })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load deposit actions' })
+  }
 })
 
 function userIdFromHeader(req: express.Request): string | null {
@@ -555,7 +597,7 @@ app.get('/api/chart', async (req, res) => {
   }
 })
 
-// GET /api/price?chain=ethereum-mainnet&contractAddress=0x...
+// GET /api/price?chain=base-mainnet&contractAddress=0x...
 app.get('/api/price', async (req, res) => {
   const { chain, contractAddress } = req.query as Record<string, string>
   if (!chain || !contractAddress) {
@@ -569,9 +611,9 @@ app.get('/api/price', async (req, res) => {
   }
 })
 
-// GET /api/portfolio?addresses=0x...&chain=ethereum-mainnet
+// GET /api/portfolio?addresses=0x...&chain=base-mainnet
 app.get('/api/portfolio', async (req, res) => {
-  const { addresses, chain = 'ethereum-mainnet' } = req.query as Record<string, string>
+  const { addresses, chain = TARGET_TRADE_CHAIN } = req.query as Record<string, string>
   if (!addresses) {
     res.status(400).json({ error: 'addresses query param is required' }); return
   }
@@ -609,13 +651,7 @@ app.get('/api/portfolio', async (req, res) => {
 })
 
 // GET /api/portfolio/all-chains?addresses=0x... — fetch across all supported chains
-const SUPPORTED_CHAINS = [
-  'ethereum-mainnet',
-  'base-mainnet',
-  'polygon-mainnet',
-  'arb-one-mainnet',
-  'bsc-mainnet',
-]
+const SUPPORTED_CHAINS = PORTFOLIO_EVM_CHAINS
 
 app.get('/api/portfolio/all-chains', async (req, res) => {
   const { addresses } = req.query as Record<string, string>
@@ -633,10 +669,33 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
         }
       })
     )
-    const allItems = byChain.flatMap(({ chain, items }) =>
-      items.map((item) => ({ ...(item as Record<string, unknown>), chain }))
+    const allItems = (
+      await Promise.all(
+        byChain.flatMap(({ chain, items }) =>
+          items.map(async (item) => {
+            const t = item as Record<string, unknown>
+            const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
+            const symbol = tokenAddress
+              ? (CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? t.symbol ?? null)
+              : chain === 'polygon-mainnet' ? 'POL' : 'ETH'
+            try {
+              let price = 0
+              if (!tokenAddress) {
+                price = await getNativePrice(chain === 'polygon-mainnet' ? 'POL' : 'ETH')
+              } else {
+                price = await getContractPrice(chain, tokenAddress)
+              }
+              const balance = parseFloat(String(t.balance ?? '0'))
+              return { ...t, chain, symbol, priceUsd: price, valueUsd: balance * price }
+            } catch {
+              return { ...t, chain, symbol, priceUsd: null, valueUsd: null }
+            }
+          }),
+        ),
+      )
     )
-    res.json({ portfolio: allItems, chains: SUPPORTED_CHAINS })
+    const totalUsd = allItems.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
+    res.json({ portfolio: allItems, chains: SUPPORTED_CHAINS, totalUsd })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Multi-chain portfolio fetch failed' })
   }
@@ -753,7 +812,9 @@ if (existsSync(distPath)) {
 
 app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)
-  void initDb()
+  void initDb().then(ok => {
+    if (ok) void loadWalletLinks()
+  })
   if (!TATUM_API_KEY) {
     console.warn('[server] Set TATUM_API_KEY in .env.local to enable live data')
   }

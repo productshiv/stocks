@@ -75,16 +75,28 @@ const WALLETS_KEY = 'tatum_wallets_unlocked'
 
 // ── EVM chain list provisioned per wallet ─────────────────────────────────────
 
-const PROVISIONED_CHAINS: Pick<ProvisionedWallet, 'chain' | 'label' | 'symbol'>[] = [
+const PROVISIONED_EVM: Pick<ProvisionedWallet, 'chain' | 'label' | 'symbol'>[] = [
   { chain: 'ethereum-mainnet', label: 'Ethereum', symbol: 'ETH' },
   { chain: 'base-mainnet',     label: 'Base',     symbol: 'ETH' },
-  { chain: 'polygon-mainnet',  label: 'Polygon',  symbol: 'MATIC' },
+  { chain: 'polygon-mainnet',  label: 'Polygon',  symbol: 'POL' },
   { chain: 'arb-one-mainnet',  label: 'Arbitrum', symbol: 'ETH' },
+  { chain: 'monad-mainnet',    label: 'Monad',    symbol: 'MON' },
 ]
 
-// EVM chains all share the same address derived from the SECP256K1 share.
-function buildWallets(evmAddress: string): ProvisionedWallet[] {
-  return PROVISIONED_CHAINS.map(c => ({ ...c, address: evmAddress }))
+function buildWalletsFromAddresses(addresses: Record<string, string>): ProvisionedWallet[] {
+  const evmAddress =
+    addresses['ethereum-mainnet']
+    ?? Object.entries(addresses).find(([k, v]) => k !== 'solana-mainnet' && v.startsWith('0x'))?.[1]
+    ?? '0x0'
+
+  const wallets: ProvisionedWallet[] = PROVISIONED_EVM.map(c => ({ ...c, address: evmAddress }))
+
+  const sol = addresses['solana-mainnet']
+  if (sol) {
+    wallets.push({ chain: 'solana-mainnet', label: 'Solana', symbol: 'SOL', address: sol })
+  }
+
+  return wallets
 }
 
 // ── Inner provider (with Google OAuth token available) ────────────────────────
@@ -187,9 +199,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       }
       if (!provRes.ok) throw new Error((prov as { error?: string }).error ?? 'Provisioning failed')
 
-      // Derive EVM address (all EVM chains share one address)
-      const evmAddress = prov.addresses['ethereum-mainnet'] ?? Object.values(prov.addresses)[0] ?? '0x0'
-      const provisioned = buildWallets(evmAddress)
+      // Derive wallet list from all provisioned addresses (EVM + Solana)
+      const provisioned = buildWalletsFromAddresses(prov.addresses ?? {})
 
       // 2. Encrypt the MPC shares with the user's password
       const [encSecp, encEd] = await Promise.all([
@@ -224,8 +235,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         })
         const confirmData = await confirmRes.json() as { addresses?: Record<string, string> }
         if (confirmData.addresses && Object.keys(confirmData.addresses).length > 0) {
-          const realAddr = confirmData.addresses['ethereum-mainnet'] ?? Object.values(confirmData.addresses)[0]
-          finalWallets = buildWallets(realAddr)
+          finalWallets = buildWalletsFromAddresses(confirmData.addresses)
           // Update backup in Drive with real addresses
           if (accessToken) {
             backup.wallets = finalWallets
@@ -328,11 +338,13 @@ function DemoAuthProviderInner({ children }: { children: ReactNode }) {
         const provRes = await fetch('/api/wallet/provision', { method: 'POST' })
         const prov = await provRes.json() as { addresses?: Record<string, string>; error?: string }
         if (!provRes.ok || prov.error) throw new Error(prov.error ?? 'Failed')
-        const evmAddress = prov.addresses?.['ethereum-mainnet'] ?? Object.values(prov.addresses ?? {})[0]
-        provisioned = buildWallets(evmAddress ?? demoAddress(password + 'demo'))
+        const evmAddress = prov.addresses?.['ethereum-mainnet'] ?? Object.values(prov.addresses ?? {}).find(a => a.startsWith('0x'))
+        provisioned = buildWalletsFromAddresses(
+          prov.addresses ?? { 'ethereum-mainnet': evmAddress ?? demoAddress(password + 'demo') },
+        )
       } catch {
         // Fallback: derive a deterministic address from the password + user id
-        provisioned = buildWallets(demoAddress(password + DEMO_USER.sub))
+        provisioned = buildWalletsFromAddresses({ 'ethereum-mainnet': demoAddress(password + DEMO_USER.sub) })
       }
       // Encrypt a dummy payload to validate password on restore
       const sentinel = await encrypt('tatum_demo_ok', password)

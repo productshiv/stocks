@@ -4,7 +4,11 @@ import type { AppNotification } from '../types'
 
 const POLL_MS = 8_000
 
-export function useNotifications(address: string | undefined, enabled: boolean) {
+export function useNotifications(
+  evmAddress: string | undefined,
+  solanaAddress: string | undefined,
+  enabled: boolean,
+) {
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [toasts, setToasts] = useState<AppNotification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -13,23 +17,22 @@ export function useNotifications(address: string | undefined, enabled: boolean) 
   const sessionStart = useRef(new Date().toISOString())
 
   const subscribe = useCallback(async () => {
-    if (!address || !enabled) return
+    if (!evmAddress || !enabled) return
     try {
-      const result = await subscribeDepositAlerts(address)
+      const result = await subscribeDepositAlerts(evmAddress, solanaAddress || undefined)
       setSubscribed(result.subscribed)
       return result
     } catch {
       return null
     }
-  }, [address, enabled])
+  }, [evmAddress, solanaAddress, enabled])
 
   const poll = useCallback(async () => {
-    if (!address || !enabled) return
+    if (!evmAddress || !enabled) return
     try {
-      const data = await fetchNotifications(address)
+      const data = await fetchNotifications(evmAddress, solanaAddress || undefined)
       setSubscribed(data.subscribed)
       setUnreadCount(data.unreadCount)
-
       setNotifications(data.notifications)
 
       const fresh = data.notifications.filter(n => !seenIds.current.has(n.id))
@@ -42,27 +45,29 @@ export function useNotifications(address: string | undefined, enabled: boolean) 
     } catch {
       // Ignore transient poll errors
     }
-  }, [address, enabled])
+  }, [evmAddress, solanaAddress, enabled])
 
   const dismissToast = useCallback((id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id))
-    void markNotificationsRead(address!, [id]).catch(() => {})
+    if (evmAddress) {
+      void markNotificationsRead(evmAddress, [id], solanaAddress || undefined).catch(() => {})
+    }
     setUnreadCount(c => Math.max(0, c - 1))
-  }, [address])
+  }, [evmAddress, solanaAddress])
 
   const markAllRead = useCallback(async () => {
-    if (!address) return
+    if (!evmAddress) return
     try {
-      await markNotificationsRead(address)
+      await markNotificationsRead(evmAddress, undefined, solanaAddress || undefined)
       setUnreadCount(0)
       setNotifications(prev => prev.map(n => ({ ...n, read: true })))
     } catch {
       // ignore
     }
-  }, [address])
+  }, [evmAddress, solanaAddress])
 
   useEffect(() => {
-    if (!address || !enabled) return
+    if (!evmAddress || !enabled) return
     seenIds.current.clear()
     sessionStart.current = new Date().toISOString()
     setNotifications([])
@@ -71,7 +76,7 @@ export function useNotifications(address: string | undefined, enabled: boolean) 
     void poll()
     const id = setInterval(() => { void poll() }, POLL_MS)
     return () => clearInterval(id)
-  }, [address, enabled, subscribe, poll])
+  }, [evmAddress, solanaAddress, enabled, subscribe, poll])
 
   return {
     notifications,

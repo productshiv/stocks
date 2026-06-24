@@ -1,6 +1,8 @@
 import { useAuth } from '../contexts/AuthContext'
 import AssetIcon from '../components/AssetIcon'
 import ThemeToggle from '../components/ThemeToggle'
+import StonksLogo from '../components/StonksLogo'
+import { BRAND_NAME } from '../lib/brand'
 
 const PREVIEW_TICKERS = [
   { symbol: 'NVDAx', name: 'NVIDIA', price: '$143.82', change: '+2.14%', pos: true },
@@ -45,12 +47,7 @@ export default function LandingPage() {
 
       <header className="relative z-10 border-b border-hairline bg-panel backdrop-blur-2xl">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
-              <span className="text-[#04121A] text-sm font-bold font-display">T</span>
-            </div>
-            <span className="font-semibold text-ink-primary text-sm font-display">Tatum Stocks</span>
-          </div>
+          <StonksLogo height={36} />
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <button
@@ -160,7 +157,7 @@ export default function LandingPage() {
 
       <footer className="relative z-10 border-t border-hairline bg-panel backdrop-blur-xl px-6 py-5">
         <div className="max-w-6xl mx-auto flex items-center justify-between text-ink-muted text-caption">
-          <span>© Tatum Stocks</span>
+          <span>© {BRAND_NAME}</span>
           <span>Not investment advice</span>
         </div>
       </footer>

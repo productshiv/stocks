@@ -58,3 +58,30 @@ export interface NotificationsResponse {
   unreadCount: number
   subscribed: boolean
 }
+
+export interface DepositAction {
+  id: number
+  evmAddress: string
+  sourceChain: string
+  destChain: string
+  symbol: string
+  amount: string
+  amountRaw: string | null
+  txId: string | null
+  actionType: 'bridge' | 'swap'
+  status: 'pending' | 'quoted' | 'ready' | 'completed' | 'failed'
+  bridgeUrl: string | null
+  message: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DepositActionsResponse {
+  actions: DepositAction[]
+}
+
+export interface AllChainsPortfolioResponse {
+  portfolio: PortfolioItem[]
+  chains: string[]
+  totalUsd: number
+}

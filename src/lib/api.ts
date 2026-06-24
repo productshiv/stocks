@@ -1,4 +1,4 @@
-import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification } from '../types'
+import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse } from '../types'
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
@@ -17,7 +17,7 @@ export async function fetchStocks(): Promise<StocksResponse> {
   return apiFetch<StocksResponse>('/api/stocks')
 }
 
-export async function fetchPortfolio(addresses: string, chain = 'ethereum-mainnet'): Promise<PortfolioResponse> {
+export async function fetchPortfolio(addresses: string, chain = 'base-mainnet'): Promise<PortfolioResponse> {
   return apiFetch<PortfolioResponse>(
     `/api/portfolio?addresses=${encodeURIComponent(addresses)}&chain=${encodeURIComponent(chain)}`
   )
@@ -40,37 +40,67 @@ export async function fetchChart(symbol: string, sector: string, candles = 30): 
   return apiFetch<ChartResponse>(`/api/chart?${params}`)
 }
 
-export async function subscribeDepositAlerts(address: string, chain = 'ethereum-mainnet'): Promise<{
+export async function fetchPortfolioAllChains(addresses: string): Promise<AllChainsPortfolioResponse> {
+  return apiFetch<AllChainsPortfolioResponse>(
+    `/api/portfolio/all-chains?addresses=${encodeURIComponent(addresses)}`,
+  )
+}
+
+export async function subscribeDepositAlerts(
+  address: string,
+  solanaAddress?: string,
+  chain?: string,
+): Promise<{
   ok: boolean
   subscribed: boolean
   webhookUrl: string
+  chains?: string[]
 }> {
   const res = await fetch('/api/notifications/subscribe', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ address, chain }),
+    body: JSON.stringify({
+      address,
+      ...(solanaAddress ? { solanaAddress } : {}),
+      ...(chain ? { chain } : {}),
+    }),
   })
-  const data = await res.json() as { error?: string; ok?: boolean; subscribed?: boolean; webhookUrl?: string }
+  const data = await res.json() as { error?: string; ok?: boolean; subscribed?: boolean; webhookUrl?: string; chains?: string[] }
   if (!res.ok) throw new Error(data?.error ?? `Subscribe failed (${res.status})`)
-  return { ok: true, subscribed: Boolean(data.subscribed), webhookUrl: data.webhookUrl ?? '' }
+  return { ok: true, subscribed: Boolean(data.subscribed), webhookUrl: data.webhookUrl ?? '', chains: data.chains }
 }
 
-export async function fetchNotifications(address: string, since?: string): Promise<NotificationsResponse> {
+export async function fetchNotifications(
+  address: string,
+  solanaAddress?: string,
+  since?: string,
+): Promise<NotificationsResponse> {
   const params = new URLSearchParams({ address })
+  if (solanaAddress) params.set('solanaAddress', solanaAddress)
   if (since) params.set('since', since)
   return apiFetch<NotificationsResponse>(`/api/notifications?${params}`)
 }
 
-export async function markNotificationsRead(address: string, ids?: string[]): Promise<void> {
+export async function markNotificationsRead(
+  address: string,
+  ids?: string[],
+  solanaAddress?: string,
+): Promise<void> {
   const res = await fetch('/api/notifications/read', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ address, ids }),
+    body: JSON.stringify({ address, ids, ...(solanaAddress ? { solanaAddress } : {}) }),
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({})) as { error?: string }
     throw new Error(data?.error ?? 'Failed to mark read')
   }
+}
+
+export async function fetchDepositActions(address: string): Promise<DepositActionsResponse> {
+  return apiFetch<DepositActionsResponse>(
+    `/api/deposits/actions?address=${encodeURIComponent(address)}`,
+  )
 }
 
 export type { AppNotification }
@@ -118,6 +148,7 @@ export function uniswapBuyUrl(contractAddress: string, chain: string): string {
     'base-mainnet': 8453,
     'polygon-mainnet': 137,
     'arb-one-mainnet': 42161,
+    'monad-mainnet': 143,
     'bsc-mainnet': 56,
     'optimism-mainnet': 10,
   }
@@ -131,6 +162,7 @@ export function uniswapSellUrl(contractAddress: string, chain: string): string {
     'base-mainnet': 8453,
     'polygon-mainnet': 137,
     'arb-one-mainnet': 42161,
+    'monad-mainnet': 143,
     'bsc-mainnet': 56,
     'optimism-mainnet': 10,
   }

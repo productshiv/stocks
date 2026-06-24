@@ -14,7 +14,7 @@ export const STOCK_TICKERS: Record<string, string> = {
   QQQx: 'QQQ',
 }
 
-const CRYPTO_LOGOS: Record<string, string> = {
+export const CRYPTO_LOGOS: Record<string, string> = {
   ETH: `${COINGECKO}/279/small/ethereum.png`,
   WETH: `${COINGECKO}/279/small/ethereum.png`,
   WBTC: `${COINGECKO}/7598/small/wrapped_bitcoin_wbtc.png`,
@@ -24,6 +24,7 @@ const CRYPTO_LOGOS: Record<string, string> = {
   LINK: `${COINGECKO}/877/small/chainlink-new-logo.png`,
   UNI: `${COINGECKO}/12504/small/uniswap-logo.png`,
   AAVE: `${COINGECKO}/12645/small/aave-token-round.png`,
+  SOL: `${COINGECKO}/4128/small/solana.png`,
 }
 
 /** Crypto symbols supported by Tatum OHLCV */
@@ -34,6 +35,8 @@ export const CHAIN_LOGOS: Record<string, string> = {
   'base-mainnet': `${COINGECKO}/27508/small/Base.png`,
   'polygon-mainnet': `${COINGECKO}/4713/small/polygon.png`,
   'arb-one-mainnet': `${COINGECKO}/16547/small/arb.jpg`,
+  'monad-mainnet': `${COINGECKO}/38927/small/monad.jpg`,
+  'solana-mainnet': `${COINGECKO}/4128/small/solana.png`,
 }
 
 export const DEPOSIT_ASSETS = [

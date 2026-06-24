@@ -1,13 +1,18 @@
 import { useState, useEffect, useCallback } from 'react'
-import { fetchPortfolio, fetchStocks, formatUsd, formatBalance, uniswapBuyUrl } from '../lib/api'
+import { fetchPortfolioAllChains, fetchStocks, formatUsd, formatBalance, uniswapBuyUrl } from '../lib/api'
 import { useAuth } from '../contexts/AuthContext'
+import { getEvmAddress } from '../lib/wallets'
+import { chainLabel } from '../lib/chains'
+import { CHAIN_LOGOS } from '../lib/logos'
 import AssetIcon from '../components/AssetIcon'
+import PendingDeposits from '../components/PendingDeposits'
+import { useDepositActions } from '../hooks/useDepositActions'
 import { getAssetLabel } from '../lib/logos'
 import type { PortfolioItem, Stock } from '../types'
 
 export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   const { user, wallets } = useAuth()
-  const address = wallets[0]?.address ?? ''
+  const evmAddress = getEvmAddress(wallets)
 
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([])
   const [totalUsd, setTotalUsd] = useState(0)
@@ -15,14 +20,18 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   const [error, setError] = useState('')
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
   const [picks, setPicks] = useState<Stock[]>([])
+  const { actions: pendingDeposits } = useDepositActions(evmAddress)
 
   const loadPortfolio = useCallback(async () => {
-    if (!address) return
+    if (!evmAddress) return
     setLoading(true)
     setError('')
     try {
-      const data = await fetchPortfolio(address, 'ethereum-mainnet')
-      setPortfolio(data.portfolio)
+      const data = await fetchPortfolioAllChains(evmAddress)
+      const withBalance = data.portfolio.filter(
+        t => parseFloat(String(t.balance ?? 0)) > 0,
+      )
+      setPortfolio(withBalance)
       setTotalUsd(data.totalUsd)
       setLastRefresh(new Date())
     } catch (err) {
@@ -30,34 +39,29 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
     } finally {
       setLoading(false)
     }
-  }, [address])
+  }, [evmAddress])
 
   useEffect(() => {
-    if (address) void loadPortfolio()
-  }, [address, loadPortfolio])
+    if (evmAddress) void loadPortfolio()
+  }, [evmAddress, loadPortfolio])
 
-  // Load stock picks for empty-state quick buy
   useEffect(() => {
     fetchStocks()
       .then(data => setPicks(data.stocks.filter(s => s.sector === 'xStocks').slice(0, 6)))
       .catch(() => {})
   }, [])
 
-  const nativeToken = portfolio.find(t => !t.tokenAddress && parseFloat(String(t.balance ?? 0)) > 0)
-  const tokens = portfolio
-    .filter(t => t.tokenAddress && parseFloat(String(t.balance ?? 0)) > 0)
-    .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
-
-  const isEmpty = !loading && !nativeToken && tokens.length === 0
+  const sorted = [...portfolio].sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
+  const isEmpty = !loading && sorted.length === 0
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
-      {/* Header + total */}
       <div className="card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-ink-muted text-sm">
             {user ? `${user.name.split(' ')[0]}'s portfolio` : 'Your portfolio'}
           </p>
+          <p className="text-ink-muted text-xs mt-0.5">All chains · normalized to USD</p>
           {loading ? (
             <div className="h-10 w-40 bg-surface-raised rounded animate-pulse mt-1" />
           ) : (
@@ -92,7 +96,8 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
         </div>
       )}
 
-      {/* Holdings */}
+      <PendingDeposits actions={pendingDeposits} />
+
       {!isEmpty && (
         <div className="card overflow-hidden">
           <div className="px-5 py-3 border-b border-surface-border bg-surface-raised/40">
@@ -113,22 +118,15 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             </div>
           ) : (
             <div className="divide-y divide-surface-border">
-              {nativeToken && parseFloat(String(nativeToken.balance)) > 0 && (
+              {sorted.map((token, i) => (
                 <HoldingRow
-                  symbol="ETH"
-                  balance={nativeToken.balance}
-                  priceUsd={nativeToken.priceUsd}
-                  valueUsd={nativeToken.valueUsd}
-                />
-              )}
-              {tokens.map((token, i) => (
-                <HoldingRow
-                  key={String(token.tokenAddress ?? i)}
+                  key={`${token.chain}-${token.tokenAddress ?? 'native'}-${i}`}
                   symbol={String(token.symbol ?? '???')}
                   balance={token.balance}
                   priceUsd={token.priceUsd}
                   valueUsd={token.valueUsd}
-                  contractAddress={String(token.tokenAddress ?? '')}
+                  chain={String(token.chain ?? 'base-mainnet')}
+                  contractAddress={token.tokenAddress ? String(token.tokenAddress) : undefined}
                 />
               ))}
             </div>
@@ -136,14 +134,13 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
         </div>
       )}
 
-      {/* Empty state — quick buy picks */}
       {isEmpty && (
         <div className="space-y-4">
           <div className="text-center py-6">
             <div className="text-4xl mb-3">📊</div>
             <h2 className="text-ink-primary font-bold text-lg">Your portfolio is empty</h2>
             <p className="text-ink-secondary text-sm mt-1 max-w-sm mx-auto">
-              Add money to get started, or jump straight into a stock below.
+              Deposit on Base, Ethereum, Arbitrum, Polygon, Monad, or Solana — we track it all. Trading settles on Base.
             </p>
             <button
               onClick={onDeposit}
@@ -170,19 +167,28 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
 }
 
 function HoldingRow({
-  symbol, balance, priceUsd, valueUsd, contractAddress,
+  symbol, balance, priceUsd, valueUsd, chain, contractAddress,
 }: {
   symbol: string
   balance: string | number
   priceUsd: number | null
   valueUsd: number | null
+  chain: string
   contractAddress?: string
 }) {
+  const chainLogo = CHAIN_LOGOS[chain]
+
   return (
     <div className="flex items-center gap-4 px-5 py-4 hover:bg-surface-hover/40 transition-all">
       <AssetIcon symbol={symbol} size={40} />
       <div className="flex-1 min-w-0">
-        <p className="text-ink-primary font-semibold text-sm">{getAssetLabel(symbol) || symbol}</p>
+        <div className="flex items-center gap-2 flex-wrap">
+          <p className="text-ink-primary font-semibold text-sm">{getAssetLabel(symbol) || symbol}</p>
+          <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-surface-muted text-ink-muted border border-hairline">
+            {chainLogo && <img src={chainLogo} alt="" className="w-3 h-3 rounded-full" />}
+            {chainLabel(chain)}
+          </span>
+        </div>
         <p className="text-ink-muted text-xs">{formatBalance(balance, 4)} {symbol}</p>
       </div>
       <div className="text-right hidden sm:block">
@@ -195,7 +201,7 @@ function HoldingRow({
       </div>
       {contractAddress && (
         <a
-          href={uniswapBuyUrl(contractAddress, 'ethereum-mainnet')}
+          href={uniswapBuyUrl(contractAddress, chain)}
           target="_blank"
           rel="noopener noreferrer"
           className="text-xs text-accent hover:text-accent-hover transition-colors flex-shrink-0"

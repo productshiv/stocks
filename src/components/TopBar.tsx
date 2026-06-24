@@ -5,6 +5,7 @@ import { pageForNav, type NavKey } from '../lib/nav'
 import type { AppNotification } from '../types'
 import { NotificationBell, NotificationPanel } from './NotificationToasts'
 import ThemeToggle from './ThemeToggle'
+import StonksLogo from './StonksLogo'
 
 interface TopBarProps {
   nav: NavKey
@@ -47,10 +48,8 @@ export default function TopBar({
     <header className="sticky top-0 z-40 border-b border-hairline bg-panel backdrop-blur-2xl">
       <div className="px-4 h-14 flex items-center gap-4">
         {/* Mobile logo (sidebar hidden on small screens) */}
-        <div className="flex lg:hidden items-center gap-2.5 flex-shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
-            <span className="text-[#04121A] text-sm font-bold font-display">T</span>
-          </div>
+        <div className="flex lg:hidden items-center flex-shrink-0">
+          <StonksLogo height={30} />
         </div>
 
         {/* Top nav */}

@@ -14,6 +14,7 @@ import WatchlistPage from './pages/WatchlistPage'
 import WalletPage from './pages/WalletPage'
 import { useNotifications } from './hooks/useNotifications'
 import { pageForNav, type NavKey } from './lib/nav'
+import { getEvmAddress, getSolanaAddress } from './lib/wallets'
 
 function AppInner() {
   const [nav, setNav] = useState<NavKey>('crypto')
@@ -24,7 +25,8 @@ function AppInner() {
 
   const isSignedIn = user !== null
   const walletReady = walletStatus === 'ready'
-  const walletAddress = wallets[0]?.address
+  const evmAddress = getEvmAddress(wallets)
+  const solanaAddress = getSolanaAddress(wallets)
   const page = pageForNav(nav)
 
   const {
@@ -35,7 +37,7 @@ function AppInner() {
     dismissToast,
     markAllRead,
     subscribe,
-  } = useNotifications(walletAddress, walletReady)
+  } = useNotifications(evmAddress, solanaAddress, walletReady)
 
   useEffect(() => {
     if (

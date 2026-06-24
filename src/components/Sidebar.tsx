@@ -1,5 +1,6 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { NAV_TO_PAGE, type NavKey } from '../lib/nav'
+import StonksLogo from './StonksLogo'
 
 interface SidebarProps {
   nav: NavKey
@@ -29,11 +30,8 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
   return (
     <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-hairline bg-panel backdrop-blur-2xl">
       {/* Logo */}
-      <div className="h-14 flex items-center gap-2.5 px-5 border-b border-hairline shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
-          <span className="text-[#04121A] text-sm font-bold font-display">T</span>
-        </div>
-        <span className="font-semibold text-ink-primary text-sm tracking-tight font-display">Tatum Stocks</span>
+      <div className="h-14 flex items-center px-5 border-b border-hairline shrink-0">
+        <StonksLogo height={34} />
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-6">

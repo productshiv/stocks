@@ -1,6 +1,13 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import { DEPOSIT_ASSETS } from '../lib/logos'
+import {
+  ALL_DEPOSIT_CHAINS,
+  EVM_DEPOSIT_CHAINS,
+  SOLANA_CHAIN,
+  DEPOSIT_ASSETS,
+} from '../lib/chains'
+import { getEvmAddress, getSolanaAddress } from '../lib/wallets'
+import { CHAIN_LOGOS, CRYPTO_LOGOS } from '../lib/logos'
 
 interface DepositModalProps {
   onClose: () => void
@@ -10,17 +17,21 @@ interface DepositModalProps {
 
 export default function DepositModal({ onClose, trackingEnabled, onEnableTracking }: DepositModalProps) {
   const { wallets } = useAuth()
+  const [selectedChain, setSelectedChain] = useState(EVM_DEPOSIT_CHAINS[0].id)
   const [copied, setCopied] = useState(false)
 
-  const address = wallets[0]?.address ?? ''
+  const evmAddress = getEvmAddress(wallets)
+  const solanaAddress = getSolanaAddress(wallets)
+  const isSolana = selectedChain === SOLANA_CHAIN.id
+  const depositAddress = isSolana ? solanaAddress : evmAddress
 
   useEffect(() => {
     onEnableTracking?.()
   }, [onEnableTracking])
 
   async function copyAddress() {
-    if (!address) return
-    await navigator.clipboard.writeText(address)
+    if (!depositAddress) return
+    await navigator.clipboard.writeText(depositAddress)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -31,13 +42,13 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
       onClick={onClose}
     >
       <div
-        className="bg-surface-card/90 border border-hairline rounded-2xl w-full max-w-md shadow-card-hover animate-slide-up backdrop-blur-2xl"
+        className="bg-surface-card/90 border border-hairline rounded-2xl w-full max-w-lg shadow-card-hover animate-slide-up backdrop-blur-2xl max-h-[90vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-hairline">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-hairline sticky top-0 bg-surface-card/95 backdrop-blur-xl z-10">
           <div>
             <h2 className="text-ink-primary font-bold text-lg font-display">Add Money</h2>
-            <p className="text-ink-muted text-xs mt-0.5">Send funds to your account</p>
+            <p className="text-ink-muted text-xs mt-0.5">Deposit on any supported chain</p>
           </div>
           <button
             onClick={onClose}
@@ -48,16 +59,54 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
         </div>
 
         <div className="p-6 space-y-5">
+          {/* Chain picker */}
+          <div>
+            <p className="text-ink-secondary text-xs font-medium mb-2">Supported networks</p>
+            <div className="flex flex-wrap gap-1.5">
+              {ALL_DEPOSIT_CHAINS.map(chain => (
+                <button
+                  key={chain.id}
+                  type="button"
+                  onClick={() => setSelectedChain(chain.id)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                    selectedChain === chain.id
+                      ? 'bg-primary-muted border-primary/40 text-primary'
+                      : 'border-hairline text-ink-muted hover:border-hairline-strong hover:text-ink-secondary'
+                  }`}
+                >
+                  {CHAIN_LOGOS[chain.id] && (
+                    <img src={CHAIN_LOGOS[chain.id]} alt="" className="w-4 h-4 rounded-full" />
+                  )}
+                  {chain.shortLabel}
+                </button>
+              ))}
+            </div>
+            {!isSolana && (
+              <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
+                Same address on all EVM chains. Deposits on other networks are auto-queued to bridge to Base for xStock trading.
+              </p>
+            )}
+            {isSolana && !solanaAddress && (
+              <p className="text-amber-500/90 text-[11px] mt-2">
+                Solana address not available yet — recreate your wallet or sign in again to provision Solana.
+              </p>
+            )}
+          </div>
+
           {/* Supported assets */}
           <div>
-            <p className="text-ink-secondary text-xs font-medium mb-3">You can send any of these</p>
+            <p className="text-ink-secondary text-xs font-medium mb-3">Accepted assets</p>
             <div className="grid grid-cols-2 gap-2">
-              {DEPOSIT_ASSETS.map(asset => (
+              {DEPOSIT_ASSETS.filter(a => isSolana ? a.symbol === 'USDC' || a.symbol === 'SOL' : a.symbol !== 'SOL').map(asset => (
                 <div
                   key={asset.symbol}
                   className="flex items-center gap-2.5 bg-surface-raised border border-surface-border rounded-xl px-3 py-2.5"
                 >
-                  <img src={asset.logo} alt={asset.symbol} className="w-7 h-7 rounded-full object-cover" />
+                  <img
+                    src={asset.symbol === 'SOL' ? CHAIN_LOGOS['solana-mainnet'] : (CRYPTO_LOGOS[asset.symbol] ?? '')}
+                    alt={asset.symbol}
+                    className="w-7 h-7 rounded-full object-cover"
+                  />
                   <div>
                     <p className="text-ink-primary text-sm font-semibold">{asset.symbol}</p>
                     <p className="text-ink-muted text-xs">{asset.name}</p>
@@ -69,13 +118,20 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
 
           {/* Address */}
           <div className="bg-surface-raised border border-surface-border rounded-xl p-4 space-y-3">
-            <p className="text-ink-secondary text-xs">Your deposit address</p>
-            <div className="bg-surface-muted rounded-lg px-3 py-2.5 border border-surface-border">
-              <p className="font-mono text-ink-secondary text-xs break-all leading-relaxed">{address}</p>
+            <p className="text-ink-secondary text-xs">
+              Your {ALL_DEPOSIT_CHAINS.find(c => c.id === selectedChain)?.label} deposit address
+            </p>
+            <div className="bg-surface-muted rounded-lg px-3 py-2.5 border border-surface-border min-h-[3rem] flex items-center">
+              {depositAddress ? (
+                <p className="font-mono text-ink-secondary text-xs break-all leading-relaxed">{depositAddress}</p>
+              ) : (
+                <p className="text-ink-muted text-xs">No address available</p>
+              )}
             </div>
             <button
               onClick={copyAddress}
-              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+              disabled={!depositAddress}
+              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 ${
                 copied
                   ? 'bg-gain-muted text-gain border border-gain/30'
                   : 'bg-primary-muted text-primary border border-primary/30 hover:bg-primary/10'
@@ -86,7 +142,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
           </div>
 
           <p className="text-ink-muted text-xs text-center leading-relaxed">
-            Funds appear in your portfolio once confirmed. No extra steps needed on your end.
+            Funds appear in your portfolio once confirmed. Cross-chain deposits are bridged to Base automatically.
           </p>
 
           <div className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-caption border ${
@@ -97,8 +153,8 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
             <span>{trackingEnabled ? '✓' : '◌'}</span>
             <span>
               {trackingEnabled
-                ? 'Deposit tracking is on — we\'ll notify you when funds arrive'
-                : 'Setting up deposit tracking…'}
+                ? 'Deposit tracking on all networks — we\'ll notify you when funds arrive'
+                : 'Setting up multi-chain deposit tracking…'}
             </span>
           </div>
 
@@ -108,8 +164,8 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
             <div className="grid grid-cols-3 gap-2">
               {[
                 { label: 'Coinbase', url: 'https://www.coinbase.com/buy-crypto' },
-                { label: 'Transak', url: `https://global.transak.com/?walletAddress=${address}` },
-                { label: 'MoonPay', url: 'https://www.moonpay.com/buy' },
+                { label: 'Transak', url: `https://global.transak.com/?walletAddress=${evmAddress}` },
+                { label: 'MoonPay', url: `https://www.moonpay.com/buy?walletAddress=${evmAddress}` },
               ].map(({ label, url }) => (
                 <a
                   key={label}

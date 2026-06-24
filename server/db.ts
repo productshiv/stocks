@@ -30,8 +30,36 @@ export async function initDb(): Promise<boolean> {
     await pool.query(`
       CREATE INDEX IF NOT EXISTS watchlist_items_user_id_idx ON watchlist_items (user_id)
     `)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS deposit_actions (
+        id SERIAL PRIMARY KEY,
+        evm_address TEXT NOT NULL,
+        source_chain TEXT NOT NULL,
+        dest_chain TEXT NOT NULL DEFAULT 'base-mainnet',
+        symbol TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        amount_raw TEXT,
+        tx_id TEXT,
+        action_type TEXT NOT NULL DEFAULT 'bridge',
+        status TEXT NOT NULL DEFAULT 'pending',
+        bridge_url TEXT,
+        message TEXT,
+        quote_json JSONB,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS deposit_actions_evm_address_idx ON deposit_actions (evm_address)
+    `)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS wallet_links (
+        solana_address TEXT PRIMARY KEY,
+        evm_address TEXT NOT NULL
+      )
+    `)
     ready = true
-    console.log('[db] Postgres connected — watchlist ready')
+    console.log('[db] Postgres connected — watchlist & deposit actions ready')
     return true
   } catch (err) {
     console.error('[db] Failed to initialize:', err instanceof Error ? err.message : err)

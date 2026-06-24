@@ -1,5 +1,6 @@
 import { persistNotification, listNotifications, markNotificationsReadDb, unreadCountDb } from './notificationsDb.js'
 import { isDbReady } from './db.js'
+import { broadcastNotification } from './notificationHub.js'
 
 export type NotificationKind = 'deposit' | 'withdrawal' | 'activity'
 
@@ -87,6 +88,7 @@ export const notificationStore = {
       )
     }
 
+    broadcastNotification(item)
     return item
   },
 

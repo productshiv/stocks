@@ -106,6 +106,7 @@ export interface StockDetail {
 }
 
 export interface SwapQuoteResponse {
+  provider?: 'tatum' | 'lifi'
   fromAmount: string
   toAmount: string
   toAmountUsd: string | null

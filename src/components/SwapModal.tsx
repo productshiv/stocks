@@ -37,7 +37,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         amount,
         walletAddress: evmAddress,
       })
-      if (!q?.transactionRequest) throw new Error('No swap route found — try a different amount')
+      if (!q?.transactionRequest) throw new Error('No swap route found — tried Tatum DeFi and Li.Fi')
       setQuote(q)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Quote failed')
@@ -98,7 +98,11 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
             <h2 className="text-ink-primary font-semibold font-display">
               {side === 'buy' ? 'Buy' : 'Sell'} {label}
             </h2>
-            <p className="text-ink-muted text-xs">Best rate on Base via Tatum DeFi · gas sponsored</p>
+            <p className="text-ink-muted text-xs">
+              Best rate on Base
+              {quote?.provider ? ` via ${quote.provider === 'lifi' ? 'Li.Fi' : 'Tatum DeFi'}` : ' · Tatum DeFi + Li.Fi'}
+              {' · gas sponsored'}
+            </p>
           </div>
           <button type="button" onClick={onClose} className="text-ink-muted hover:text-ink-primary">✕</button>
         </div>
@@ -147,6 +151,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                 {quote.tool && (
                   <p className="text-ink-muted text-xs">
                     Route: {quote.tool}
+                    {quote.provider ? ` (${quote.provider === 'lifi' ? 'Li.Fi' : 'Tatum'})` : ''}
                     {quote.expiresAt && Date.now() / 1000 > quote.expiresAt - 10
                       ? ' · refreshing quote…'
                       : ''}

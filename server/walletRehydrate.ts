@@ -1,5 +1,5 @@
 import { type ClientDetails, type TatumWalletsSdk } from '@tatumio/wallet-sdk'
-import { upsertWalletClient } from './walletClients.js'
+import { upsertWalletClient, listTrackedWalletClientIds, pruneInactiveWalletClients } from './walletClients.js'
 import { extractAddresses, isSharesConfirmed } from './walletAddresses.js'
 import { walletStore, type ClientRecord } from './walletStore.js'
 
@@ -107,4 +107,34 @@ export async function backfillAllClientsFromTatum(sdk: TatumWalletsSdk): Promise
   } while (cursor)
 
   return count
+}
+
+/** Refresh only wallets we already track — not the full custodian history. */
+export async function refreshTrackedWalletClients(sdk: TatumWalletsSdk): Promise<number> {
+  const ids = await listTrackedWalletClientIds()
+  let count = 0
+  for (const id of ids) {
+    const ok = await rehydrateClientFromTatum(sdk, id)
+    if (ok) count++
+  }
+  return count
+}
+
+/** Default startup: prune bulk-imported orphans, then refresh tracked wallets only. */
+export async function syncWalletClientsOnStartup(sdk: TatumWalletsSdk): Promise<void> {
+  if (process.env.WALLET_BACKFILL_ALL === '1') {
+    const count = await backfillAllClientsFromTatum(sdk)
+    console.log(`[wallet] Full custodian backfill imported ${count} client(s) (WALLET_BACKFILL_ALL=1)`)
+    return
+  }
+
+  const pruned = await pruneInactiveWalletClients()
+  if (pruned > 0) {
+    console.log(`[wallet] Pruned ${pruned} inactive custodian client(s) (no user / deposits)`)
+  }
+
+  const refreshed = await refreshTrackedWalletClients(sdk)
+  if (refreshed > 0) {
+    console.log(`[wallet] Refreshed ${refreshed} tracked wallet client(s) from Tatum`)
+  }
 }

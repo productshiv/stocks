@@ -3,8 +3,6 @@ import { fetchNotifications, subscribeDepositAlerts, markNotificationsRead } fro
 import { dispatchDepositRefresh } from '../lib/depositEvents'
 import type { AppNotification } from '../types'
 
-const POLL_MS = 5_000
-
 export function useNotifications(
   evmAddress: string | undefined,
   solanaAddress: string | undefined,
@@ -28,28 +26,33 @@ export function useNotifications(
     }
   }, [evmAddress, solanaAddress, enabled])
 
-  const poll = useCallback(async () => {
+  const hydrate = useCallback(async () => {
     if (!evmAddress || !enabled) return
     try {
       const data = await fetchNotifications(evmAddress, solanaAddress || undefined)
       setSubscribed(data.subscribed)
       setUnreadCount(data.unreadCount)
       setNotifications(data.notifications)
-
-      const fresh = data.notifications.filter(n => !seenIds.current.has(n.id))
-      for (const n of fresh) seenIds.current.add(n.id)
-
-      const newToasts = fresh.filter(n => n.createdAt >= sessionStart.current)
-      if (newToasts.length > 0) {
-        setToasts(prev => [...newToasts, ...prev].slice(0, 5))
-        if (newToasts.some(n => n.kind === 'deposit')) {
-          dispatchDepositRefresh()
-        }
-      }
+      for (const n of data.notifications) seenIds.current.add(n.id)
     } catch {
-      // Ignore transient poll errors
+      // Ignore transient load errors
     }
   }, [evmAddress, solanaAddress, enabled])
+
+  const handleIncoming = useCallback((n: AppNotification) => {
+    if (seenIds.current.has(n.id)) return
+    seenIds.current.add(n.id)
+
+    setNotifications(prev => [n, ...prev])
+    setUnreadCount(c => c + 1)
+
+    if (n.createdAt >= sessionStart.current) {
+      setToasts(prev => [n, ...prev].slice(0, 5))
+      if (n.kind === 'deposit') {
+        dispatchDepositRefresh()
+      }
+    }
+  }, [])
 
   const dismissToast = useCallback((id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id))
@@ -72,15 +75,42 @@ export function useNotifications(
 
   useEffect(() => {
     if (!evmAddress || !enabled) return
+
     seenIds.current.clear()
     sessionStart.current = new Date().toISOString()
     setNotifications([])
     setToasts([])
+
     void subscribe()
-    void poll()
-    const id = setInterval(() => { void poll() }, POLL_MS)
-    return () => clearInterval(id)
-  }, [evmAddress, solanaAddress, enabled, subscribe, poll])
+    void hydrate()
+
+    const params = new URLSearchParams({ address: evmAddress })
+    if (solanaAddress) params.set('solanaAddress', solanaAddress)
+
+    const es = new EventSource(`/api/notifications/stream?${params}`)
+
+    es.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data) as {
+          type?: string
+          notification?: AppNotification
+        }
+        if (msg.type === 'notification' && msg.notification) {
+          handleIncoming(msg.notification)
+        }
+      } catch {
+        // Ignore malformed events
+      }
+    }
+
+    es.onerror = () => {
+      // EventSource reconnects automatically
+    }
+
+    return () => {
+      es.close()
+    }
+  }, [evmAddress, solanaAddress, enabled, subscribe, hydrate, handleIncoming])
 
   return {
     notifications,
@@ -90,6 +120,6 @@ export function useNotifications(
     dismissToast,
     markAllRead,
     subscribe,
-    refresh: poll,
+    refresh: hydrate,
   }
 }

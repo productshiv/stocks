@@ -48,8 +48,8 @@ export default function TopBar({
     <header className="sticky top-0 z-40 border-b border-hairline bg-panel backdrop-blur-2xl">
       <div className="px-4 h-14 flex items-center gap-4">
         {/* Mobile logo (sidebar hidden on small screens) */}
-        <div className="flex lg:hidden items-center flex-shrink-0">
-          <StonksLogo variant="compact" />
+        <div className="flex lg:hidden items-center flex-shrink-0 min-w-0">
+          <StonksLogo variant="compact" size="md" />
         </div>
 
         {/* Top nav */}

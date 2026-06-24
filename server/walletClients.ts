@@ -102,6 +102,41 @@ export async function fetchWalletClientByEvm(evmAddress: string): Promise<Wallet
   return rowToRecord(rows[0] as Record<string, unknown>)
 }
 
+/** Client IDs we intentionally track (logged-in user or provisioned with API key). */
+export async function listTrackedWalletClientIds(): Promise<string[]> {
+  if (!pool || !isDbReady()) return []
+  const { rows } = await pool.query(
+    `SELECT client_id FROM wallet_clients
+     WHERE user_id IS NOT NULL OR client_api_key IS NOT NULL`,
+  )
+  return rows.map(r => String((r as { client_id: string }).client_id))
+}
+
+/**
+ * Remove bulk-imported test clients: no user, no API key, and no deposit/notification history.
+ * Safe — real wallets are re-fetched on demand via Tatum getClient when users sign in.
+ */
+export async function pruneInactiveWalletClients(): Promise<number> {
+  if (!pool || !isDbReady()) return 0
+  const result = await pool.query(`
+    DELETE FROM wallet_clients wc
+    WHERE wc.user_id IS NULL
+      AND wc.client_api_key IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM wallet_notifications n
+        WHERE LOWER(n.address) IN (
+          LOWER(COALESCE(wc.evm_address, '')),
+          LOWER(COALESCE(wc.solana_address, ''))
+        )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM deposit_actions d
+        WHERE LOWER(d.evm_address) = LOWER(COALESCE(wc.evm_address, ''))
+      )
+  `)
+  return result.rowCount ?? 0
+}
+
 export async function fetchWalletClientByUser(userId: string): Promise<WalletClientRecord | null> {
   if (!pool || !isDbReady()) return null
   const { rows } = await pool.query(

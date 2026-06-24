@@ -30,8 +30,8 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
   return (
     <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-hairline bg-panel backdrop-blur-2xl">
       {/* Logo */}
-      <div className="px-5 py-3.5 border-b border-hairline shrink-0 overflow-visible">
-        <StonksLogo variant="full" />
+      <div className="px-5 py-4 border-b border-hairline shrink-0">
+        <StonksLogo variant="compact" size="md" />
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-6">

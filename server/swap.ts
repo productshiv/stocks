@@ -1,4 +1,12 @@
-import { TARGET_TRADE_CHAIN, USDC_BY_CHAIN } from './chains.js'
+import {
+  TARGET_TRADE_CHAIN,
+  USDC_BY_CHAIN,
+  NATIVE_TOKEN,
+  lifiChainId,
+} from './chains.js'
+
+const LIFI_BASE = 'https://li.quest/v1'
+const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
 
 /** Map internal chain ids to Tatum DeFi API slugs. */
 const TATUM_CHAIN: Record<string, string> = {
@@ -9,6 +17,7 @@ const TATUM_CHAIN: Record<string, string> = {
 }
 
 export interface SwapQuoteResult {
+  provider: 'tatum' | 'lifi'
   fromAmount: string
   toAmount: string
   toAmountUsd: string | null
@@ -41,10 +50,29 @@ interface TatumSwapRate {
   }
 }
 
+interface LifiQuote {
+  estimate?: { toAmount?: string; toAmountUSD?: string }
+  tool?: string
+  transactionRequest?: {
+    to?: string
+    data?: string
+    value?: string
+    gasLimit?: string
+    chainId?: number
+  }
+}
+
 function toRawAmount(human: string, decimals: number): string {
   const [whole, frac = ''] = human.split('.')
   const padded = (frac + '0'.repeat(decimals)).slice(0, decimals)
   return (BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(padded || '0')).toString()
+}
+
+function lifiTokenAddress(address: string): string {
+  if (address.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee') {
+    return NATIVE_TOKEN
+  }
+  return address
 }
 
 function extractTransaction(protocolData: Record<string, unknown> | undefined): SwapQuoteResult['transactionRequest'] {
@@ -62,7 +90,23 @@ function extractTransaction(protocolData: Record<string, unknown> | undefined): 
   }
 }
 
-export async function fetchSwapQuote(
+function pickBestQuote(quotes: Array<SwapQuoteResult | null>): SwapQuoteResult | null {
+  const valid = quotes.filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null)
+  if (valid.length === 0) return null
+
+  return valid.sort((a, b) => {
+    try {
+      const diff = BigInt(b.toAmount) - BigInt(a.toAmount)
+      if (diff > 0n) return 1
+      if (diff < 0n) return -1
+      return 0
+    } catch {
+      return 0
+    }
+  })[0]
+}
+
+async function fetchTatumSwapQuote(
   tatumGet: (path: string) => Promise<unknown>,
   opts: {
     side: 'buy' | 'sell'
@@ -101,10 +145,13 @@ export async function fetchSwapQuote(
       q => q.executionModel === 'instant' && extractTransaction(q.payload?.protocolData),
     ) ?? quotes.find(q => extractTransaction(q.payload?.protocolData))
 
-    const best = quotes[0]
-    const tx = extractTransaction(executable?.payload?.protocolData ?? best.payload?.protocolData)
+    const best = executable ?? quotes[0]
+    const tx = extractTransaction(best.payload?.protocolData)
+
+    if (!tx) return null
 
     return {
+      provider: 'tatum',
       fromAmount: opts.amount,
       toAmount: best.buyAmount,
       toAmountUsd: null,
@@ -118,4 +165,88 @@ export async function fetchSwapQuote(
   } catch {
     return null
   }
+}
+
+async function fetchLifiSwapQuote(opts: {
+  side: 'buy' | 'sell'
+  chain: string
+  tokenContract: string
+  tokenDecimals?: number
+  amount: string
+  walletAddress: string
+}): Promise<SwapQuoteResult | null> {
+  const chainId = lifiChainId(opts.chain) ?? lifiChainId(TARGET_TRADE_CHAIN)
+  if (!chainId) return null
+
+  const usdc = USDC_BY_CHAIN[opts.chain] ?? USDC_BY_CHAIN[TARGET_TRADE_CHAIN]
+  const tokenDecimals = opts.tokenDecimals ?? 18
+  const isBuy = opts.side === 'buy'
+  const sellToken = lifiTokenAddress(isBuy ? usdc : opts.tokenContract)
+  const buyToken = lifiTokenAddress(isBuy ? opts.tokenContract : usdc)
+  const sellDecimals = isBuy ? 6 : tokenDecimals
+  const fromAmount = toRawAmount(opts.amount, sellDecimals)
+
+  const params = new URLSearchParams({
+    fromChain: String(chainId),
+    toChain: String(chainId),
+    fromToken: sellToken,
+    toToken: buyToken,
+    fromAmount,
+    fromAddress: opts.walletAddress,
+    toAddress: opts.walletAddress,
+    integrator: INTEGRATOR,
+    slippage: '0.03',
+    order: 'CHEAPEST',
+  })
+
+  try {
+    const res = await fetch(`${LIFI_BASE}/quote?${params}`, {
+      signal: AbortSignal.timeout(20_000),
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok) return null
+
+    const quote = await res.json() as LifiQuote
+    const tx = quote.transactionRequest
+    if (!tx?.to || !tx.data) return null
+
+    return {
+      provider: 'lifi',
+      fromAmount: opts.amount,
+      toAmount: quote.estimate?.toAmount ?? '0',
+      toAmountUsd: quote.estimate?.toAmountUSD ?? null,
+      tool: quote.tool ?? 'lifi',
+      expiresAt: null,
+      executionModel: 'instant',
+      mevProtected: false,
+      transactionRequest: {
+        to: tx.to,
+        data: tx.data,
+        value: String(tx.value ?? '0'),
+        gasLimit: tx.gasLimit != null ? String(tx.gasLimit) : undefined,
+        chainId: tx.chainId ?? chainId,
+      },
+      quote,
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function fetchSwapQuote(
+  tatumGet: (path: string) => Promise<unknown>,
+  opts: {
+    side: 'buy' | 'sell'
+    chain: string
+    tokenContract: string
+    tokenDecimals?: number
+    amount: string
+    walletAddress: string
+  },
+): Promise<SwapQuoteResult | null> {
+  const [tatum, lifi] = await Promise.all([
+    fetchTatumSwapQuote(tatumGet, opts),
+    fetchLifiSwapQuote(opts),
+  ])
+  return pickBestQuote([tatum, lifi])
 }

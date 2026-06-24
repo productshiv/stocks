@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { walletStore } from './walletStore.js'
 import { extractAddresses } from './walletAddresses.js'
 import {
-  backfillAllClientsFromTatum,
+  syncWalletClientsOnStartup,
   ensureWalletRecord,
   resolveClientSigningToken,
   rehydrateClientFromTatum,
@@ -31,6 +31,7 @@ import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlis
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from './chains.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchSwapQuote } from './swap.js'
+import { registerNotificationStream } from './notificationHub.js'
 
 const STOCK_TICKERS: Record<string, string> = {
   NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
@@ -425,7 +426,17 @@ app.post('/api/notifications/subscribe', async (req, res) => {
   }
 })
 
-// GET /api/notifications?address=0x...&solanaAddress=...&since=ISO
+// GET /api/notifications/stream — SSE push when webhooks arrive (no polling)
+app.get('/api/notifications/stream', (req, res) => {
+  const { address, solanaAddress } = req.query as Record<string, string>
+  if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
+    res.status(400).json({ error: 'address query param is required' }); return
+  }
+  const watch = [address, ...(solanaAddress ? [solanaAddress] : [])]
+  registerNotificationStream(req, res, watch)
+})
+
+// GET /api/notifications?address=0x...&solanaAddress=...&since=ISO — one-time hydrate only
 app.get('/api/notifications', async (req, res) => {
   const { address, solanaAddress, since } = req.query as Record<string, string>
   if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
@@ -491,7 +502,7 @@ app.get('/api/stock/:symbol', async (req, res) => {
   }
 })
 
-// POST /api/swap/quote — Li.Fi same-chain swap quote
+// POST /api/swap/quote — Tatum DeFi + Li.Fi fallback, best executable route
 app.post('/api/swap/quote', async (req, res) => {
   const schema = z.object({
     side: z.enum(['buy', 'sell']),
@@ -507,7 +518,7 @@ app.post('/api/swap/quote', async (req, res) => {
   try {
     const quote = await fetchSwapQuote(tatum, parsed.data)
     if (!quote) {
-      res.status(404).json({ error: 'No swap route found for this pair' }); return
+      res.status(404).json({ error: 'No swap route found — tried Tatum DeFi and Li.Fi aggregators' }); return
     }
     res.json(quote)
   } catch (err) {
@@ -986,10 +997,8 @@ app.listen(PORT, () => {
     if (ok) {
       void loadWalletLinks()
       if (tatumWallets) {
-        void backfillAllClientsFromTatum(tatumWallets).then(count => {
-          if (count > 0) console.log(`[wallet] Backfilled ${count} client(s) from Tatum custodian`)
-        }).catch(err => {
-          console.warn('[wallet] Custodian backfill failed:', err instanceof Error ? err.message : err)
+        void syncWalletClientsOnStartup(tatumWallets).catch(err => {
+          console.warn('[wallet] Startup wallet sync failed:', err instanceof Error ? err.message : err)
         })
       }
     }

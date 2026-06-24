@@ -78,11 +78,11 @@ export default function PriceChart({ symbol, sector, change24h, height = 140 }: 
     )
   }
 
-  const stroke = isUp ? '#16A34A' : '#DC2626'
+  const stroke = isUp ? '#34D399' : '#FB7185'
   const gradId = `chart-${symbol}`
 
   return (
-    <div className="bg-surface-muted border border-surface-border rounded-xl p-3">
+    <div className="bg-surface-raised/60 border border-white/10 rounded-xl p-3">
       <div className="flex items-center justify-between mb-2 px-1">
         <span className="text-ink-muted text-xs">30-day chart</span>
         <span className={`text-xs font-mono font-semibold ${isUp ? 'text-gain' : 'text-loss'}`}>

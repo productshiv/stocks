@@ -35,7 +35,7 @@ export interface StocksResponse {
   stocks: Stock[]
 }
 
-export type Page = 'wallet' | 'markets'
+export type Page = 'wallet' | 'markets' | 'stocks'
 
 export type NotificationKind = 'deposit' | 'withdrawal' | 'activity'
 

@@ -37,16 +37,16 @@ export default function Header({
   }, [])
 
   return (
-    <header className="sticky top-0 z-40 border-b border-surface-border bg-white/80 backdrop-blur-xl shadow-soft">
+    <header className="sticky top-0 z-40 border-b border-white/10 bg-bg/70 backdrop-blur-xl">
       <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-4">
 
         {/* Logo */}
         <div className="flex items-center gap-2.5 flex-shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shadow-soft">
-            <span className="text-white text-xs font-semibold">T</span>
+          <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
+            <span className="text-[#04121A] text-sm font-bold font-display">T</span>
           </div>
-          <span className="font-semibold text-ink-primary text-sm tracking-tight">Tatum Stocks</span>
-          <span className="hidden sm:block text-ink-muted text-caption font-medium bg-surface-muted border border-surface-border px-2 py-0.5 rounded-full">
+          <span className="font-semibold text-ink-primary text-sm tracking-tight font-display">Tatum Stocks</span>
+          <span className="hidden sm:block text-primary text-caption font-medium bg-primary-muted border border-primary/20 px-2 py-0.5 rounded-full">
             Beta
           </span>
         </div>
@@ -54,6 +54,7 @@ export default function Header({
         {/* Nav */}
         <nav className="flex items-center gap-1 ml-2">
           {([
+            { id: 'stocks' as Page, label: 'Stocks' },
             { id: 'markets' as Page, label: 'Markets' },
             { id: 'wallet' as Page, label: 'Portfolio' },
           ]).map(({ id, label }) => (
@@ -62,8 +63,8 @@ export default function Header({
               onClick={() => setPage(id)}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                 page === id
-                  ? 'bg-primary-muted text-primary'
-                  : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover'
+                  ? 'bg-primary-muted text-primary border border-primary/30'
+                  : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover border border-transparent'
               }`}
             >
               {label}
@@ -73,7 +74,7 @@ export default function Header({
 
         {/* Live indicator */}
         <div className="hidden sm:flex items-center gap-1.5 ml-1">
-          <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
+          <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
           <span className="text-ink-muted text-caption">Live</span>
         </div>
 
@@ -101,7 +102,7 @@ export default function Header({
           {user && (
             <button
               onClick={onDeposit}
-              className="flex items-center gap-1.5 bg-primary hover:bg-primary-hover text-white font-medium text-sm px-4 py-2 rounded-xl transition-all shadow-soft"
+              className="flex items-center gap-1.5 bg-neon-cyan text-[#04121A] font-semibold text-sm px-4 py-2 rounded-xl transition-all shadow-glow hover:brightness-110"
             >
               Add Money
             </button>
@@ -114,7 +115,7 @@ export default function Header({
                 className="flex items-center gap-2 hover:bg-surface-hover px-2 py-1 rounded-lg transition-all"
               >
                 {user.picture ? (
-                  <img src={user.picture} alt={user.name} className="w-8 h-8 rounded-full ring-2 ring-surface-border" />
+                  <img src={user.picture} alt={user.name} className="w-8 h-8 rounded-full ring-2 ring-primary/30" />
                 ) : (
                   <div className="w-8 h-8 rounded-full bg-primary-muted border border-primary/20 flex items-center justify-center">
                     <span className="text-primary text-xs font-semibold">{user.name[0]}</span>
@@ -129,8 +130,8 @@ export default function Header({
               </button>
 
               {dropdownOpen && (
-                <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-surface-border rounded-xl shadow-card-hover overflow-hidden animate-fade-in z-50">
-                  <div className="px-4 py-3 border-b border-surface-border">
+                <div className="absolute right-0 top-full mt-2 w-52 bg-surface-card border border-white/10 rounded-xl shadow-card-hover overflow-hidden animate-fade-in z-50 backdrop-blur-xl">
+                  <div className="px-4 py-3 border-b border-white/10">
                     <p className="text-ink-primary text-sm font-medium truncate">{user.name}</p>
                     <p className="text-ink-muted text-caption truncate mt-0.5">{user.email}</p>
                   </div>
@@ -147,7 +148,7 @@ export default function Header({
             <button
               onClick={signIn}
               disabled={loading}
-              className="flex items-center gap-2 bg-white hover:bg-surface-hover border border-surface-border text-ink-primary text-sm font-medium px-3 py-2 rounded-xl transition-all disabled:opacity-50 shadow-soft"
+              className="flex items-center gap-2 bg-surface-card hover:bg-surface-hover border border-white/10 text-ink-primary text-sm font-medium px-3 py-2 rounded-xl transition-all disabled:opacity-50"
             >
               <GoogleIcon />
               Sign in with Google

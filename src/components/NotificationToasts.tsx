@@ -29,7 +29,7 @@ export default function NotificationToasts({ toasts, onDismiss }: NotificationTo
             className={`pointer-events-auto ${style.bg} ${style.border} border rounded-xl shadow-card-hover p-4 animate-slide-up flex gap-3`}
             style={{ animationDelay: `${i * 50}ms` }}
           >
-            <div className={`w-9 h-9 rounded-lg bg-white border ${style.border} flex items-center justify-center flex-shrink-0 ${style.accent} font-semibold text-sm`}>
+            <div className={`w-9 h-9 rounded-lg bg-surface-raised border ${style.border} flex items-center justify-center flex-shrink-0 ${style.accent} font-semibold text-sm`}>
               {style.icon}
             </div>
             <div className="flex-1 min-w-0">
@@ -44,7 +44,7 @@ export default function NotificationToasts({ toasts, onDismiss }: NotificationTo
             <button
               type="button"
               onClick={() => onDismiss(n.id)}
-              className="text-ink-muted hover:text-ink-primary flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/60"
+              className="text-ink-muted hover:text-ink-primary flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10"
               aria-label="Dismiss"
             >
               ✕
@@ -74,7 +74,7 @@ export function NotificationBell({ unreadCount, onClick }: NotificationBellProps
         <path d="M7.5 13.5a1.5 1.5 0 0 0 3 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
       </svg>
       {unreadCount > 0 && (
-        <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-primary text-white text-[10px] font-semibold flex items-center justify-center">
+        <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-loss text-white text-[10px] font-semibold flex items-center justify-center shadow-glow-loss">
           {unreadCount > 9 ? '9+' : unreadCount}
         </span>
       )}
@@ -90,8 +90,8 @@ interface NotificationPanelProps {
 
 export function NotificationPanel({ notifications, onClose, onMarkAllRead }: NotificationPanelProps) {
   return (
-    <div className="absolute right-0 top-full mt-2 w-80 bg-white border border-surface-border rounded-xl shadow-card-hover overflow-hidden animate-fade-in z-50">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-border">
+    <div className="absolute right-0 top-full mt-2 w-80 bg-surface-card border border-white/10 rounded-xl shadow-card-hover overflow-hidden animate-fade-in z-50 backdrop-blur-xl">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
         <p className="text-ink-primary text-sm font-semibold">Notifications</p>
         <div className="flex items-center gap-2">
           {notifications.some(n => !n.read) && (

@@ -61,7 +61,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
           {loading ? (
             <div className="h-10 w-40 bg-surface-raised rounded animate-pulse mt-1" />
           ) : (
-            <p className="text-4xl font-bold text-ink-primary font-mono mt-1">
+            <p className="text-4xl font-bold text-ink-primary font-display tabular-nums mt-1">
               {formatUsd(totalUsd)}
             </p>
           )}
@@ -73,13 +73,13 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
           <button
             onClick={() => void loadPortfolio()}
             disabled={loading}
-            className="btn-ghost border border-surface-border disabled:opacity-40"
+            className="btn-ghost border border-white/10 disabled:opacity-40"
           >
             {loading ? 'Refreshing…' : '↻ Refresh'}
           </button>
           <button
             onClick={onDeposit}
-            className="bg-gain hover:bg-gain/90 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition-all"
+            className="bg-gain hover:bg-gain/90 text-[#04140C] font-semibold text-sm px-5 py-2.5 rounded-xl transition-all shadow-glow-gain"
           >
             Add Money
           </button>
@@ -147,7 +147,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             </p>
             <button
               onClick={onDeposit}
-              className="mt-4 bg-primary hover:bg-primary-hover text-white font-medium px-6 py-2.5 rounded-xl transition-all text-sm shadow-soft"
+              className="mt-4 bg-neon-cyan text-[#04121A] font-semibold px-6 py-2.5 rounded-xl transition-all text-sm shadow-glow hover:brightness-110"
             >
               Add Money
             </button>

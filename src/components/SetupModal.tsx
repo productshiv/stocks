@@ -70,8 +70,8 @@ export default function SetupModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-ink-primary/50 backdrop-blur-md flex items-center justify-center z-[60] p-4 animate-fade-in">
-      <div className="bg-white border border-surface-border rounded-2xl w-full max-w-sm shadow-card-hover animate-slide-up overflow-hidden">
+    <div className="fixed inset-0 bg-black/75 backdrop-blur-md flex items-center justify-center z-[60] p-4 animate-fade-in">
+      <div className="bg-surface-card/95 border border-white/10 rounded-2xl w-full max-w-sm shadow-card-hover animate-slide-up overflow-hidden backdrop-blur-2xl">
 
         {showSuccess ? (
           <SuccessScreen userName={userName} />
@@ -133,7 +133,7 @@ export default function SetupModal({
               <button
                 type="submit"
                 disabled={!password || (isCreate && password !== confirm)}
-                className="w-full bg-primary hover:bg-primary-hover disabled:opacity-40 text-white font-medium py-3 rounded-xl transition-all text-sm mt-1 shadow-soft"
+                className="w-full bg-neon-cyan text-[#04121A] disabled:opacity-40 font-semibold py-3 rounded-xl transition-all text-sm mt-1 shadow-glow hover:brightness-110"
               >
                 {isCreate ? 'Continue' : 'Sign in'}
               </button>

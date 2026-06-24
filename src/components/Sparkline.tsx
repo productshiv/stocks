@@ -69,11 +69,11 @@ export default function Sparkline({ symbol, sector, change24h, width = 88, heigh
     return <div className={className} style={{ width, height }} />
   }
 
-  const stroke = isUp ? '#16A34A' : '#DC2626'
+  const stroke = isUp ? '#34D399' : '#FB7185'
   const fillId = `spark-${symbol}`
 
   return (
-    <svg width={width} height={height} className={className} viewBox={`0 0 ${width} ${height}`}>
+    <svg width={width} height={height} className={className} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
       <defs>
         <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={stroke} stopOpacity="0.25" />

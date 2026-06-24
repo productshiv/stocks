@@ -9,8 +9,8 @@
   }
 
   body {
-    background-color: #F8FAFC;
-    color: #111827;
+    background-color: #06070F;
+    color: #F8FAFC;
     font-family: 'Google Sans Flex', system-ui, sans-serif;
     font-size: 16px;
     line-height: 1.6;
@@ -19,27 +19,39 @@
   * { box-sizing: border-box; }
 
   :focus-visible {
-    outline: 2px solid #3B82F6;
+    outline: 2px solid #22D3EE;
     outline-offset: 2px;
   }
 
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: #F1F5F9; }
-  ::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 3px; }
-  ::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #212A45; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #2E3A5C; }
+
+  ::selection { background: rgba(34,211,238,0.3); color: #fff; }
 }
 
 @layer components {
+  /* Glass surfaces */
+  .glass {
+    @apply bg-surface-card/70 border border-white/10 backdrop-blur-xl;
+  }
+
   .card {
-    @apply bg-surface-card border border-surface-border rounded-xl shadow-card;
+    @apply bg-surface-card/70 border border-white/10 rounded-2xl shadow-card backdrop-blur-xl;
   }
 
   .card-sm {
-    @apply bg-surface-card border border-surface-border rounded-lg shadow-soft;
+    @apply bg-surface-card/60 border border-white/10 rounded-xl shadow-soft backdrop-blur-md;
   }
 
   .stat-card {
-    @apply bg-surface-card border border-surface-border rounded-xl px-4 py-3 shadow-soft;
+    @apply bg-surface-card/60 border border-white/10 rounded-xl px-4 py-3 shadow-soft backdrop-blur-md;
+  }
+
+  /* Gradient hairline border on hover */
+  .card-interactive {
+    @apply card transition-all duration-300 hover:border-primary/40 hover:shadow-glow;
   }
 
   .badge {
@@ -51,7 +63,7 @@
   }
 
   .btn-primary {
-    @apply bg-primary hover:bg-primary-hover text-white font-medium px-4 py-2.5 rounded-xl transition-all text-sm shadow-soft;
+    @apply bg-neon-cyan text-[#04121A] font-semibold px-4 py-2.5 rounded-xl transition-all text-sm shadow-glow hover:brightness-110;
   }
 
   .btn-ghost {
@@ -59,6 +71,31 @@
   }
 
   .input-elegant {
-    @apply w-full bg-white border border-surface-border rounded-xl px-4 py-2.5 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors;
+    @apply w-full bg-surface-raised/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/20 transition-colors;
+  }
+
+  /* Neon text gradient for hero headings */
+  .text-gradient {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(120deg, #F8FAFC 0%, #22D3EE 55%, #A855F7 100%);
+  }
+}
+
+@layer utilities {
+  /* Animated space-grid + radial glow backdrop */
+  .bg-space {
+    background-color: #06070F;
+    background-image:
+      radial-gradient(900px 500px at 75% -8%, rgba(34,211,238,0.10), transparent 60%),
+      radial-gradient(800px 500px at 10% 0%, rgba(168,85,247,0.10), transparent 55%);
+  }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
   }
 }

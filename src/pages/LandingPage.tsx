@@ -14,17 +14,20 @@ const FEATURES = [
   {
     icon: '📈',
     title: 'US Stocks & ETFs',
-    desc: 'NVIDIA, Apple, Tesla, S&P 500 and more — trade from one clean dashboard.',
+    desc: 'NVIDIA, Apple, Tesla, S&P 500 and more — tokenized and tradable from one dashboard.',
+    glow: 'bg-primary/20',
   },
   {
     icon: '⚡',
     title: 'Instant Setup',
-    desc: 'Sign in with Google and start in under a minute. No paperwork.',
+    desc: 'Sign in with Google and start in under a minute. No paperwork, no brokerage forms.',
+    glow: 'bg-secondary/20',
   },
   {
     icon: '🌙',
-    title: 'Trade Anytime',
-    desc: 'Buy and sell around the clock, whenever it works for you.',
+    title: 'Trade 24/7',
+    desc: 'Markets never close on-chain. Buy and sell around the clock, whenever it suits you.',
+    glow: 'bg-gain/20',
   },
 ]
 
@@ -32,19 +35,25 @@ export default function LandingPage() {
   const { signIn, loading } = useAuth()
 
   return (
-    <div className="min-h-screen bg-bg flex flex-col">
-      <header className="border-b border-surface-border bg-white/90 backdrop-blur-md shadow-soft">
+    <div className="relative min-h-screen bg-space flex flex-col overflow-hidden">
+      <div className="fixed inset-0 pointer-events-none bg-grid" />
+      <div className="fixed inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute -top-40 left-1/4 w-[600px] h-[400px] bg-primary/10 rounded-full blur-[120px] animate-glow-pulse" />
+        <div className="absolute top-1/4 right-0 w-[500px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-glow-pulse" style={{ animationDelay: '1.5s' }} />
+      </div>
+
+      <header className="relative z-10 border-b border-white/10 bg-bg/60 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-              <span className="text-white text-xs font-semibold">T</span>
+            <div className="w-8 h-8 rounded-lg bg-neon-cyan flex items-center justify-center shadow-glow">
+              <span className="text-[#04121A] text-sm font-bold font-display">T</span>
             </div>
-            <span className="font-semibold text-ink-primary text-sm">Tatum Stocks</span>
+            <span className="font-semibold text-ink-primary text-sm font-display">Tatum Stocks</span>
           </div>
           <button
             onClick={signIn}
             disabled={loading}
-            className="flex items-center gap-2 bg-white hover:bg-surface-hover border border-surface-border text-ink-primary text-sm font-medium px-4 py-2 rounded-xl transition-all disabled:opacity-50 shadow-soft"
+            className="flex items-center gap-2 bg-surface-card hover:bg-surface-hover border border-white/10 text-ink-primary text-sm font-medium px-4 py-2 rounded-xl transition-all disabled:opacity-50"
           >
             <GoogleIcon />
             Sign in
@@ -52,30 +61,30 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main className="relative z-10 flex-1">
         <section className="max-w-6xl mx-auto px-6 py-20 sm:py-28 text-center">
-          <div className="inline-flex items-center gap-2 bg-primary-muted border border-primary/15 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8">
-            <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
+          <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8 backdrop-blur-md">
+            <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
             Live prices · Updated every 30s
           </div>
 
-          <h1 className="text-h1 sm:text-[48px] font-semibold text-ink-primary leading-tight max-w-3xl mx-auto mb-6">
-            Invest in the stocks you believe in
+          <h1 className="text-h1 sm:text-[56px] font-bold font-display leading-[1.05] max-w-3xl mx-auto mb-6">
+            Invest in the <span className="text-gradient">stocks you believe in</span>
           </h1>
 
           <p className="text-lead text-ink-secondary max-w-xl mx-auto mb-10">
-            Trade NVIDIA, Apple, Tesla and the S&P 500. Sign in with Google — no brokerage forms, no waiting.
+            Trade NVIDIA, Apple, Tesla and the S&amp;P 500 on-chain. Sign in with Google — no brokerage forms, no waiting.
           </p>
 
           <button
             onClick={signIn}
             disabled={loading}
-            className="inline-flex items-center gap-3 bg-primary hover:bg-primary-hover disabled:opacity-50 text-white font-medium px-8 py-3.5 rounded-xl transition-all shadow-card text-body"
+            className="inline-flex items-center gap-3 bg-neon-cyan text-[#04121A] disabled:opacity-50 font-semibold px-8 py-3.5 rounded-xl transition-all shadow-glow hover:brightness-110 text-body"
           >
             {loading ? (
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none" className="animate-spin">
-                <circle cx="9" cy="9" r="7" stroke="white" strokeWidth="2" strokeOpacity="0.3"/>
-                <path d="M9 2a7 7 0 0 1 7 7" stroke="white" strokeWidth="2" strokeLinecap="round"/>
+                <circle cx="9" cy="9" r="7" stroke="#04121A" strokeWidth="2" strokeOpacity="0.3" />
+                <path d="M9 2a7 7 0 0 1 7 7" stroke="#04121A" strokeWidth="2" strokeLinecap="round" />
               </svg>
             ) : (
               <GoogleIcon size={18} />
@@ -87,12 +96,13 @@ export default function LandingPage() {
         <section className="max-w-6xl mx-auto px-6 pb-16">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {FEATURES.map(f => (
-              <div key={f.title} className="card p-6 space-y-3 hover:shadow-card-hover transition-shadow">
-                <div className="w-10 h-10 rounded-xl bg-surface-muted flex items-center justify-center text-xl">
+              <div key={f.title} className="card-interactive p-6 space-y-3 relative overflow-hidden">
+                <span className={`pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-3xl ${f.glow}`} />
+                <div className="relative w-11 h-11 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-xl">
                   {f.icon}
                 </div>
-                <div>
-                  <p className="text-ink-primary font-semibold text-body">{f.title}</p>
+                <div className="relative">
+                  <p className="text-ink-primary font-semibold text-body font-display">{f.title}</p>
                   <p className="text-ink-secondary text-caption mt-1 leading-relaxed">{f.desc}</p>
                 </div>
               </div>
@@ -103,23 +113,20 @@ export default function LandingPage() {
         <section className="max-w-6xl mx-auto px-6 pb-24">
           <p className="text-ink-muted text-caption uppercase tracking-widest mb-4 text-center">Preview markets</p>
           <div className="card overflow-hidden relative">
-            <div className="absolute inset-0 bg-white/70 backdrop-blur-[2px] z-10 flex items-center justify-center">
-              <button
-                onClick={signIn}
-                className="btn-primary px-6 py-2.5"
-              >
+            <div className="absolute inset-0 bg-bg/40 backdrop-blur-[3px] z-10 flex items-center justify-center">
+              <button onClick={signIn} className="btn-primary px-6 py-2.5">
                 Sign in to view markets
               </button>
             </div>
 
-            <div className="grid grid-cols-[2fr_1fr_1fr_80px] px-5 py-3 border-b border-surface-border bg-surface-raised">
+            <div className="grid grid-cols-[2fr_1fr_1fr_80px] px-5 py-3 border-b border-white/10 bg-white/5">
               {['Stock', 'Price', '24h', ''].map(h => (
                 <span key={h} className="text-ink-muted text-caption font-medium uppercase tracking-wider last:text-right">{h}</span>
               ))}
             </div>
 
             {PREVIEW_TICKERS.map(t => (
-              <div key={t.symbol} className="grid grid-cols-[2fr_1fr_1fr_80px] items-center px-5 py-3.5 border-b border-surface-border last:border-0">
+              <div key={t.symbol} className="grid grid-cols-[2fr_1fr_1fr_80px] items-center px-5 py-3.5 border-b border-white/5 last:border-0">
                 <div className="flex items-center gap-3">
                   <AssetIcon symbol={t.symbol} size={32} />
                   <div>
@@ -130,7 +137,7 @@ export default function LandingPage() {
                 <p className="text-ink-primary text-sm font-mono">{t.price}</p>
                 <p className={`text-sm font-mono ${t.pos ? 'text-gain' : 'text-loss'}`}>{t.change}</p>
                 <div className="flex justify-end">
-                  <span className="text-caption bg-gain-muted text-gain border border-gain/20 px-2.5 py-1 rounded-lg font-medium">Buy</span>
+                  <span className="text-caption bg-gain/15 text-gain border border-gain/30 px-2.5 py-1 rounded-lg font-medium">Buy</span>
                 </div>
               </div>
             ))}
@@ -138,7 +145,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="border-t border-surface-border bg-white px-6 py-5">
+      <footer className="relative z-10 border-t border-white/10 bg-bg/60 backdrop-blur-xl px-6 py-5">
         <div className="max-w-6xl mx-auto flex items-center justify-between text-ink-muted text-caption">
           <span>© Tatum Stocks</span>
           <span>Not investment advice</span>
@@ -151,10 +158,10 @@ export default function LandingPage() {
 function GoogleIcon({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 18 18">
-      <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"/>
-      <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/>
-      <path fill="#FBBC05" d="M3.964 10.706A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.706V4.962H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.038l3.007-2.332z"/>
-      <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.962L3.964 7.294C4.672 5.163 6.656 3.58 9 3.58z"/>
+      <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z" />
+      <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" />
+      <path fill="#FBBC05" d="M3.964 10.706A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.706V4.962H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.038l3.007-2.332z" />
+      <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.962L3.964 7.294C4.672 5.163 6.656 3.58 9 3.58z" />
     </svg>
   )
 }

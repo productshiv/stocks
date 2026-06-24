@@ -5,13 +5,14 @@ import DepositModal from './components/DepositModal'
 import SetupModal from './components/SetupModal'
 import NotificationToasts from './components/NotificationToasts'
 import LandingPage from './pages/LandingPage'
+import StocksPage from './pages/StocksPage'
 import MarketsPage from './pages/MarketsPage'
 import WalletPage from './pages/WalletPage'
 import { useNotifications } from './hooks/useNotifications'
 import type { Page } from './types'
 
 function AppInner() {
-  const [page, setPage] = useState<Page>('markets')
+  const [page, setPage] = useState<Page>('stocks')
   const [depositOpen, setDepositOpen] = useState(false)
   const [setupActive, setSetupActive] = useState(false)
 
@@ -47,9 +48,11 @@ function AppInner() {
   }
 
   return (
-    <div className="min-h-screen bg-bg text-ink-primary">
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[320px] bg-primary/5 rounded-full blur-[100px]" />
+    <div className="relative min-h-screen bg-space text-ink-primary">
+      <div className="fixed inset-0 pointer-events-none bg-grid" />
+      <div className="fixed inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute -top-40 left-1/4 w-[600px] h-[400px] bg-primary/10 rounded-full blur-[120px] animate-glow-pulse" />
+        <div className="absolute top-1/3 right-0 w-[500px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-glow-pulse" style={{ animationDelay: '1.5s' }} />
       </div>
 
       <Header
@@ -62,7 +65,7 @@ function AppInner() {
       />
 
       {walletStatus === 'checking' && (
-        <div className="relative z-10 bg-primary-muted border-b border-primary/15 px-4 py-2 flex items-center justify-center gap-2">
+        <div className="relative z-10 bg-primary-muted border-b border-primary/20 px-4 py-2 flex items-center justify-center gap-2">
           <svg width="13" height="13" viewBox="0 0 13 13" fill="none" className="text-primary animate-spin">
             <circle cx="6.5" cy="6.5" r="5.5" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.3"/>
             <path d="M6.5 1A5.5 5.5 0 0 1 12 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
@@ -72,6 +75,7 @@ function AppInner() {
       )}
 
       <main className="relative z-10">
+        {page === 'stocks'  && <StocksPage />}
         {page === 'markets' && <MarketsPage />}
         {page === 'wallet'  && <WalletPage onDeposit={() => setDepositOpen(true)} />}
       </main>

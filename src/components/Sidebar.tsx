@@ -20,7 +20,6 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     { key: 'activity', label: 'Activity', icon: <ActivityIcon /> },
   ]
   const markets: Item[] = [
-    { key: 'stocks', label: 'Stocks', icon: <ChartIcon /> },
     { key: 'etfs', label: 'ETFs', icon: <LayersIcon /> },
     { key: 'indices', label: 'Indices', icon: <TrendIcon /> },
     { key: 'commodities', label: 'Commodities', icon: <DiamondIcon /> },
@@ -126,7 +125,6 @@ function HomeIcon() { return <svg {...ico}><path d="M3 7.5L9 2.5l6 5V15a1 1 0 0 
 function StarIcon() { return <svg {...ico}><path d="M9 2.5l1.9 3.9 4.3.6-3.1 3 .7 4.2L9 12.2l-3.8 2 .7-4.2-3.1-3 4.3-.6L9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
 function WalletIcon() { return <svg {...ico}><rect x="2.5" y="4.5" width="13" height="9" rx="2" stroke="currentColor" strokeWidth="1.4"/><path d="M12 9h2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg> }
 function ActivityIcon() { return <svg {...ico}><path d="M2.5 9h2.5l1.5-4 3 8 1.5-4h2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg> }
-function ChartIcon() { return <svg {...ico}><path d="M3 15V8M7 15V4M11 15v-5M15 15V6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg> }
 function LayersIcon() { return <svg {...ico}><path d="M9 2.5l6 3-6 3-6-3 6-3z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M3 9l6 3 6-3M3 12.5l6 3 6-3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
 function TrendIcon() { return <svg {...ico}><path d="M2.5 12l3.5-3.5 2.5 2.5L14 5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/><path d="M11 5.5h3v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg> }
 function DiamondIcon() { return <svg {...ico}><path d="M9 2.5L15.5 9 9 15.5 2.5 9 9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }

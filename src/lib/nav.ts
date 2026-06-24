@@ -13,11 +13,11 @@ export type NavKey =
 
 // null = feature placeholder (shown but not yet navigable)
 export const NAV_TO_PAGE: Record<NavKey, Page | null> = {
-  home: 'stocks',
-  watchlist: null,
+  home: 'markets',
+  watchlist: 'watchlist',
   portfolio: 'wallet',
   activity: null,
-  stocks: 'stocks',
+  stocks: 'markets',
   etfs: null,
   indices: null,
   commodities: null,
@@ -25,5 +25,5 @@ export const NAV_TO_PAGE: Record<NavKey, Page | null> = {
 }
 
 export function pageForNav(nav: NavKey): Page {
-  return NAV_TO_PAGE[nav] ?? 'stocks'
+  return NAV_TO_PAGE[nav] ?? 'markets'
 }

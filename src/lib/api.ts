@@ -75,6 +75,42 @@ export async function markNotificationsRead(address: string, ids?: string[]): Pr
 
 export type { AppNotification }
 
+export interface WatchlistResponse {
+  symbols: string[]
+}
+
+function watchlistHeaders(userId: string): HeadersInit {
+  return { 'Content-Type': 'application/json', 'X-User-Id': userId }
+}
+
+export async function fetchWatchlist(userId: string): Promise<WatchlistResponse> {
+  const res = await fetch('/api/watchlist', { headers: watchlistHeaders(userId) })
+  const data = await res.json() as WatchlistResponse & { error?: string }
+  if (!res.ok) throw new Error(data?.error ?? `Watchlist error ${res.status}`)
+  return data
+}
+
+export async function addToWatchlist(userId: string, symbol: string): Promise<WatchlistResponse> {
+  const res = await fetch('/api/watchlist', {
+    method: 'POST',
+    headers: watchlistHeaders(userId),
+    body: JSON.stringify({ symbol }),
+  })
+  const data = await res.json() as WatchlistResponse & { error?: string }
+  if (!res.ok) throw new Error(data?.error ?? `Add failed (${res.status})`)
+  return data
+}
+
+export async function removeFromWatchlist(userId: string, symbol: string): Promise<WatchlistResponse> {
+  const res = await fetch(`/api/watchlist/${encodeURIComponent(symbol)}`, {
+    method: 'DELETE',
+    headers: watchlistHeaders(userId),
+  })
+  const data = await res.json() as WatchlistResponse & { error?: string }
+  if (!res.ok) throw new Error(data?.error ?? `Remove failed (${res.status})`)
+  return data
+}
+
 // Build a Uniswap swap URL for a given token contract
 export function uniswapBuyUrl(contractAddress: string, chain: string): string {
   const chainIds: Record<string, number> = {

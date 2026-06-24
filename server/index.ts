@@ -16,6 +16,9 @@ import {
   fetchOhlcvCloses,
 } from './tatumRates.js'
 import { fetchYahooChange24h, fetchYahooStockChart } from './yahooStocks.js'
+import { STOCKS } from './stocks.js'
+import { initDb, isDbReady } from './db.js'
+import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 
 const STOCK_TICKERS: Record<string, string> = {
   NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
@@ -85,28 +88,6 @@ function extractAddresses(details: ClientDetails): Record<string, string> {
 if (!TATUM_API_KEY) {
   console.warn('[server] ⚠️  TATUM_API_KEY not set — copy .env.example to .env.local and add your key')
 }
-
-// ── Curated token list ────────────────────────────────────────────────────────
-// xStocks = tokenized equities by Kraken × Backed Finance (ethereum-mainnet, ERC-20, 1:1 backed)
-// Crypto = native DeFi tokens
-const STOCKS = [
-  // ── xStocks (tokenized equities via Kraken × Backed Finance) ──────────────
-  { symbol: 'NVDAx', name: 'NVIDIA xStock',    contract: '0xc845b2894dBddd03858fd2D643B4eF725fE0849d', chain: 'ethereum-mainnet', sector: 'xStocks' },
-  { symbol: 'AAPLx', name: 'Apple xStock',     contract: '0x9d275685dc284c8eb1c79f6aba7a63dc75ec890a', chain: 'ethereum-mainnet', sector: 'xStocks' },
-  { symbol: 'TSLAx', name: 'Tesla xStock',     contract: '0x8aD3c73F833d3F9A523aB01476625F269aEB7Cf0', chain: 'ethereum-mainnet', sector: 'xStocks' },
-  { symbol: 'MSFTx', name: 'Microsoft xStock', contract: '0x5621737f42dae558b81269fcb9e9e70c19aa6b35', chain: 'ethereum-mainnet', sector: 'xStocks' },
-  { symbol: 'GOOGLx',name: 'Alphabet xStock',  contract: '0xe92f673ca36c5e2efd2de7628f815f84807e803f', chain: 'ethereum-mainnet', sector: 'xStocks' },
-  { symbol: 'SPYx',  name: 'S&P 500 xStock',   contract: '0x90a2a4c76b5d8c0bc892a69ea28aa775a8f2dd48', chain: 'ethereum-mainnet', sector: 'xStocks' },
-  { symbol: 'QQQx',  name: 'Nasdaq xStock',    contract: '0xa753a7395cae905cd615da0b82a53e0560f250af', chain: 'ethereum-mainnet', sector: 'xStocks' },
-  // ── Crypto ────────────────────────────────────────────────────────────────
-  { symbol: 'WBTC',  name: 'Wrapped Bitcoin',  contract: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599', chain: 'ethereum-mainnet', sector: 'Crypto' },
-  { symbol: 'ETH',   name: 'Ethereum',         contract: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', chain: 'ethereum-mainnet', sector: 'Crypto', isNative: true },
-  { symbol: 'LINK',  name: 'Chainlink',        contract: '0x514910771af9ca656af840dff83e8264ecf986ca', chain: 'ethereum-mainnet', sector: 'Crypto' },
-  { symbol: 'UNI',   name: 'Uniswap',          contract: '0x1f9840a85d5af5bf1d1762f925bdaddc4201f984', chain: 'ethereum-mainnet', sector: 'Crypto' },
-  { symbol: 'AAVE',  name: 'Aave',             contract: '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9', chain: 'ethereum-mainnet', sector: 'Crypto' },
-  { symbol: 'USDT',  name: 'Tether',           contract: '0xdac17f958d2ee523a2206206994597c13d831ec7', chain: 'ethereum-mainnet', sector: 'Stablecoin' },
-  { symbol: 'USDC',  name: 'USD Coin',         contract: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', chain: 'ethereum-mainnet', sector: 'Stablecoin' },
-]
 
 // ── Tatum fetch helper ─────────────────────────────────────────────────────
 async function tatum(path: string): Promise<unknown> {
@@ -360,6 +341,7 @@ app.get('/api/health', (_req, res) => {
     webhookUrl: webhookUrl(),
     webhookConfigured: Boolean(WEBHOOK_PUBLIC_URL),
     webhookHmacEnabled: Boolean(WEBHOOK_HMAC_SECRET),
+    watchlistDb: isDbReady(),
   })
 })
 
@@ -465,6 +447,62 @@ app.post('/api/notifications/read', (req, res) => {
   }
   notificationStore.markRead(parsed.data.address, parsed.data.ids)
   res.json({ ok: true, unreadCount: notificationStore.unreadCount(parsed.data.address) })
+})
+
+function userIdFromHeader(req: express.Request): string | null {
+  const id = req.header('x-user-id')?.trim()
+  return id || null
+}
+
+// GET /api/watchlist — symbols saved by the signed-in user
+app.get('/api/watchlist', async (req, res) => {
+  const userId = userIdFromHeader(req)
+  if (!userId) { res.status(401).json({ error: 'x-user-id header required' }); return }
+  if (!isDbReady()) { res.status(503).json({ error: 'Watchlist database not available' }); return }
+  try {
+    const symbols = await listWatchlist(userId)
+    res.json({ symbols })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load watchlist' })
+  }
+})
+
+// POST /api/watchlist — add a symbol
+app.post('/api/watchlist', async (req, res) => {
+  const userId = userIdFromHeader(req)
+  if (!userId) { res.status(401).json({ error: 'x-user-id header required' }); return }
+  if (!isDbReady()) { res.status(503).json({ error: 'Watchlist database not available' }); return }
+
+  const schema = z.object({ symbol: z.string().min(1).max(16) })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: 'symbol is required' }); return }
+
+  try {
+    await addWatchlistItem(userId, parsed.data.symbol)
+    const symbols = await listWatchlist(userId)
+    res.json({ ok: true, symbols })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to add symbol'
+    res.status(msg === 'Unknown symbol' ? 400 : 500).json({ error: msg })
+  }
+})
+
+// DELETE /api/watchlist/:symbol — remove a symbol
+app.delete('/api/watchlist/:symbol', async (req, res) => {
+  const userId = userIdFromHeader(req)
+  if (!userId) { res.status(401).json({ error: 'x-user-id header required' }); return }
+  if (!isDbReady()) { res.status(503).json({ error: 'Watchlist database not available' }); return }
+
+  const symbol = String(req.params.symbol ?? '').trim()
+  if (!symbol) { res.status(400).json({ error: 'symbol is required' }); return }
+
+  try {
+    await removeWatchlistItem(userId, symbol)
+    const symbols = await listWatchlist(userId)
+    res.json({ ok: true, symbols })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to remove symbol' })
+  }
 })
 
 // GET /api/stocks — curated list with live Tatum prices + 24h change
@@ -715,6 +753,7 @@ if (existsSync(distPath)) {
 
 app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)
+  void initDb()
   if (!TATUM_API_KEY) {
     console.warn('[server] Set TATUM_API_KEY in .env.local to enable live data')
   }

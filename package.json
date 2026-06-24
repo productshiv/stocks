@@ -13,6 +13,7 @@
     "@tatumio/wallet-sdk": "^0.2.1",
     "cors": "^2.8.5",
     "express": "^5.0.1",
+    "pg": "^8.22.0",
     "tsx": "^4.19.2",
     "zod": "^4.4.3"
   },
@@ -20,6 +21,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.20.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

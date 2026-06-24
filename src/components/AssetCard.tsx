@@ -3,6 +3,7 @@ import Sparkline from './Sparkline'
 import { uniswapBuyUrl, uniswapSellUrl, formatUsd } from '../lib/api'
 import { getAssetLabel } from '../lib/logos'
 import { tokenColor, formatChange, sectorLabel } from '../lib/assets'
+import { useWatchlist } from '../contexts/WatchlistContext'
 import type { Stock } from '../types'
 
 interface AssetCardProps {
@@ -12,9 +13,11 @@ interface AssetCardProps {
 }
 
 export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
+  const { isWatched, toggle } = useWatchlist()
   const change = stock.change24h
   const color = tokenColor(stock.symbol)
   const isPositive = change !== null && change >= 0
+  const watched = isWatched(stock.symbol)
 
   return (
     <button
@@ -47,9 +50,30 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
             <p className="text-ink-muted text-xs truncate">{stock.symbol}</p>
           </div>
         </div>
-        <span className={`badge border shrink-0 ${sectorStyle(stock.sector)}`}>
-          {sectorLabel(stock.sector)}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={e => { e.stopPropagation(); void toggle(stock.symbol) }}
+            className={`p-1.5 rounded-lg border transition-all ${
+              watched
+                ? 'text-primary bg-primary-muted border-primary/30'
+                : 'text-ink-muted border-transparent hover:text-primary hover:bg-primary-muted/50'
+            }`}
+            aria-label={watched ? 'Remove from watchlist' : 'Add to watchlist'}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill={watched ? 'currentColor' : 'none'}>
+              <path
+                d="M8 1.5l1.9 3.9 4.3.6-3.1 3 .7 4.2L8 10.7l-3.8 2 .7-4.2-3.1-3 4.3-.6L8 1.5z"
+                stroke="currentColor"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          <span className={`badge border ${sectorStyle(stock.sector)}`}>
+            {sectorLabel(stock.sector)}
+          </span>
+        </div>
       </div>
 
       {/* Sparkline */}

@@ -16,8 +16,8 @@ interface TopBarProps {
 }
 
 const TOP_LINKS: { key: NavKey; label: string }[] = [
-  { key: 'stocks', label: 'Stocks' },
   { key: 'crypto', label: 'Markets' },
+  { key: 'watchlist', label: 'Watchlist' },
   { key: 'portfolio', label: 'Portfolio' },
 ]
 

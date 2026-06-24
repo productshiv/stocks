@@ -2,20 +2,21 @@ import { useState, useEffect } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { UIProvider } from './contexts/UIContext'
+import { WatchlistProvider } from './contexts/WatchlistContext'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import DepositModal from './components/DepositModal'
 import SetupModal from './components/SetupModal'
 import NotificationToasts from './components/NotificationToasts'
 import LandingPage from './pages/LandingPage'
-import StocksPage from './pages/StocksPage'
 import MarketsPage from './pages/MarketsPage'
+import WatchlistPage from './pages/WatchlistPage'
 import WalletPage from './pages/WalletPage'
 import { useNotifications } from './hooks/useNotifications'
 import { pageForNav, type NavKey } from './lib/nav'
 
 function AppInner() {
-  const [nav, setNav] = useState<NavKey>('home')
+  const [nav, setNav] = useState<NavKey>('crypto')
   const [depositOpen, setDepositOpen] = useState(false)
   const [setupActive, setSetupActive] = useState(false)
 
@@ -83,9 +84,9 @@ function AppInner() {
           )}
 
           <main>
-            {page === 'stocks'  && <StocksPage />}
-            {page === 'markets' && <MarketsPage />}
-            {page === 'wallet'  && <WalletPage onDeposit={() => setDepositOpen(true)} />}
+            {page === 'markets'   && <MarketsPage />}
+            {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => setNav('crypto')} />}
+            {page === 'wallet'    && <WalletPage onDeposit={() => setDepositOpen(true)} />}
           </main>
         </div>
       </div>
@@ -126,7 +127,9 @@ export default function App() {
     <ThemeProvider>
       <UIProvider>
         <AuthProvider>
-          <AppInner />
+          <WatchlistProvider>
+            <AppInner />
+          </WatchlistProvider>
         </AuthProvider>
       </UIProvider>
     </ThemeProvider>

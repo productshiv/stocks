@@ -1,0 +1,2 @@
+# Coolify: prefer repo Dockerfile (multi-stage, ~200MB vs ~1GB+ Nixpacks image).
+providers = []

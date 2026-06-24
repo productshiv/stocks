@@ -1,17 +1,22 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { DEPOSIT_ASSETS } from '../lib/logos'
 
 interface DepositModalProps {
   onClose: () => void
+  trackingEnabled?: boolean
+  onEnableTracking?: () => void
 }
 
-export default function DepositModal({ onClose }: DepositModalProps) {
+export default function DepositModal({ onClose, trackingEnabled, onEnableTracking }: DepositModalProps) {
   const { wallets } = useAuth()
   const [copied, setCopied] = useState(false)
 
-  // One address works across all EVM networks
   const address = wallets[0]?.address ?? ''
+
+  useEffect(() => {
+    onEnableTracking?.()
+  }, [onEnableTracking])
 
   async function copyAddress() {
     if (!address) return
@@ -22,11 +27,11 @@ export default function DepositModal({ onClose }: DepositModalProps) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in"
+      className="fixed inset-0 bg-ink-primary/40 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-md shadow-2xl animate-slide-up"
+        className="bg-white border border-surface-border rounded-2xl w-full max-w-md shadow-card-hover animate-slide-up"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-border">
@@ -65,15 +70,15 @@ export default function DepositModal({ onClose }: DepositModalProps) {
           {/* Address */}
           <div className="bg-surface-raised border border-surface-border rounded-xl p-4 space-y-3">
             <p className="text-ink-secondary text-xs">Your deposit address</p>
-            <div className="bg-bg rounded-lg px-3 py-2.5 border border-surface-border">
+            <div className="bg-surface-muted rounded-lg px-3 py-2.5 border border-surface-border">
               <p className="font-mono text-ink-secondary text-xs break-all leading-relaxed">{address}</p>
             </div>
             <button
               onClick={copyAddress}
               className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${
                 copied
-                  ? 'bg-gain/20 text-gain border border-gain/30'
-                  : 'bg-accent/15 text-accent border border-accent/30 hover:bg-accent/25'
+                  ? 'bg-gain-muted text-gain border border-gain/30'
+                  : 'bg-primary-muted text-primary border border-primary/30 hover:bg-primary/10'
               }`}
             >
               {copied ? '✓ Copied!' : 'Copy address'}
@@ -83,6 +88,19 @@ export default function DepositModal({ onClose }: DepositModalProps) {
           <p className="text-ink-muted text-xs text-center leading-relaxed">
             Funds appear in your portfolio once confirmed. No extra steps needed on your end.
           </p>
+
+          <div className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-caption border ${
+            trackingEnabled
+              ? 'bg-gain-muted border-gain/25 text-gain'
+              : 'bg-primary-muted border-primary/20 text-primary'
+          }`}>
+            <span>{trackingEnabled ? '✓' : '◌'}</span>
+            <span>
+              {trackingEnabled
+                ? 'Deposit tracking is on — we\'ll notify you when funds arrive'
+                : 'Setting up deposit tracking…'}
+            </span>
+          </div>
 
           {/* Fiat on-ramps */}
           <div>

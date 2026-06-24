@@ -1,4 +1,4 @@
-import type { PortfolioResponse, StocksResponse } from '../types'
+import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification } from '../types'
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
@@ -31,12 +31,49 @@ export interface ChartResponse {
   symbol: string
   sector: string
   closes: number[]
+  sparkline: number[]
+  change24h: number | null
 }
 
 export async function fetchChart(symbol: string, sector: string, candles = 30): Promise<ChartResponse> {
   const params = new URLSearchParams({ symbol, sector, candles: String(candles) })
   return apiFetch<ChartResponse>(`/api/chart?${params}`)
 }
+
+export async function subscribeDepositAlerts(address: string, chain = 'ethereum-mainnet'): Promise<{
+  ok: boolean
+  subscribed: boolean
+  webhookUrl: string
+}> {
+  const res = await fetch('/api/notifications/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ address, chain }),
+  })
+  const data = await res.json() as { error?: string; ok?: boolean; subscribed?: boolean; webhookUrl?: string }
+  if (!res.ok) throw new Error(data?.error ?? `Subscribe failed (${res.status})`)
+  return { ok: true, subscribed: Boolean(data.subscribed), webhookUrl: data.webhookUrl ?? '' }
+}
+
+export async function fetchNotifications(address: string, since?: string): Promise<NotificationsResponse> {
+  const params = new URLSearchParams({ address })
+  if (since) params.set('since', since)
+  return apiFetch<NotificationsResponse>(`/api/notifications?${params}`)
+}
+
+export async function markNotificationsRead(address: string, ids?: string[]): Promise<void> {
+  const res = await fetch('/api/notifications/read', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ address, ids }),
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({})) as { error?: string }
+    throw new Error(data?.error ?? 'Failed to mark read')
+  }
+}
+
+export type { AppNotification }
 
 // Build a Uniswap swap URL for a given token contract
 export function uniswapBuyUrl(contractAddress: string, chain: string): string {

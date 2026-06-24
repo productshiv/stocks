@@ -6,6 +6,21 @@ import { fileURLToPath } from 'node:url'
 import { TatumWalletsSdk, WalletChain, type ClientDetails } from '@tatumio/wallet-sdk'
 import { z } from 'zod'
 import { walletStore } from './walletStore.js'
+import { notificationStore } from './notificationStore.js'
+import { createDepositSubscriptions, parseWebhookNotification, type WebhookPayload } from './tatumNotifications.js'
+import { enableTatumWebhookHmac, verifyWebhookDigest } from './webhookHmac.js'
+import {
+  fetchContractRatesBatch,
+  fetchSymbolRatesBatch,
+  fetchPriceChangeBatch,
+  fetchOhlcvCloses,
+} from './tatumRates.js'
+import { fetchYahooChange24h, fetchYahooStockChart } from './yahooStocks.js'
+
+const STOCK_TICKERS: Record<string, string> = {
+  NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
+  GOOGLx: 'GOOGL', SPYx: 'SPY', QQQx: 'QQQ',
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -29,6 +44,8 @@ loadEnv()
 const TATUM_API_KEY = process.env.TATUM_API_KEY ?? ''
 const TATUM_BASE = 'https://api.tatum.io'
 const PORT = Number(process.env.PORT ?? 4000)
+const WEBHOOK_PUBLIC_URL = (process.env.WEBHOOK_PUBLIC_URL ?? process.env.PUBLIC_URL ?? '').replace(/\/$/, '')
+const WEBHOOK_HMAC_SECRET = process.env.WEBHOOK_HMAC_SECRET ?? ''
 
 // Tatum Wallet SDK (MPC custodial wallets)
 const tatumWallets = TATUM_API_KEY ? new TatumWalletsSdk({ apiKey: TATUM_API_KEY }) : null
@@ -104,6 +121,38 @@ async function tatum(path: string): Promise<unknown> {
   return res.json()
 }
 
+async function tatumPost(path: string, body: unknown): Promise<unknown> {
+  const res = await fetch(`${TATUM_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'x-api-key': TATUM_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Tatum ${res.status} ${path}: ${text.slice(0, 300)}`)
+  }
+  return res.json()
+}
+
+async function tatumPut(path: string, body: unknown): Promise<void> {
+  const res = await fetch(`${TATUM_BASE}${path}`, {
+    method: 'PUT',
+    headers: { 'x-api-key': TATUM_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Tatum ${res.status} ${path}: ${text.slice(0, 300)}`)
+  }
+}
+
+function webhookUrl(): string {
+  if (WEBHOOK_PUBLIC_URL) return `${WEBHOOK_PUBLIC_URL}/api/webhooks/tatum`
+  return `http://localhost:${PORT}/api/webhooks/tatum`
+}
+
 // ── Price cache (30s TTL so we don't hammer Tatum on every page render) ───
 const priceCache = new Map<string, { value: number; ts: number }>()
 const PRICE_TTL = 30_000
@@ -150,61 +199,152 @@ const CONTRACT_SYMBOLS = Object.fromEntries(
   STOCKS.map(s => [s.contract.toLowerCase(), s.symbol])
 )
 
-// ── Stock ticker mapping (xStocks → underlying) ────────────────────────────
-const STOCK_TICKERS: Record<string, string> = {
-  NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
-  GOOGLx: 'GOOGL', SPYx: 'SPY', QQQx: 'QQQ',
+const CRYPTO_SYMBOLS = new Set(['ETH', 'WBTC', 'LINK', 'UNI', 'AAVE', 'USDT', 'USDC'])
+
+// ── Yahoo quote cache for xStocks (60s TTL) ───────────────────────────────────
+const yahooCache = new Map<string, { change24h: number | null; ts: number }>()
+const YAHOO_TTL = 60_000
+
+async function getYahooChange(symbol: string): Promise<number | null> {
+  const ticker = STOCK_TICKERS[symbol]
+  if (!ticker) return null
+
+  const cached = yahooCache.get(symbol)
+  if (cached && Date.now() - cached.ts < YAHOO_TTL) return cached.change24h
+
+  const quote = await fetchYahooChange24h(ticker)
+  yahooCache.set(symbol, { change24h: quote, ts: Date.now() })
+  return quote
 }
 
-const CRYPTO_OHLCV: Record<string, string> = {
-  ETH: 'ETH', WBTC: 'WBTC', LINK: 'LINK', UNI: 'UNI', AAVE: 'AAVE',
-  USDT: 'USDT', USDC: 'USDC',
+// ── Markets cache (30s TTL) ───────────────────────────────────────────────────
+type MarketRow = typeof STOCKS[number] & { price: number | null; change24h: number | null; error: string | null }
+let marketsCache: { rows: MarketRow[]; ts: number } | null = null
+const MARKETS_TTL = 30_000
+
+async function fetchMarketsData(): Promise<MarketRow[]> {
+  if (marketsCache && Date.now() - marketsCache.ts < MARKETS_TTL) {
+    return marketsCache.rows
+  }
+
+  const contracts = STOCKS.filter(s => !s.isNative)
+  const natives = STOCKS.filter(s => s.isNative)
+  const cryptoForChange = STOCKS.filter(s =>
+    CRYPTO_SYMBOLS.has(s.symbol) && s.symbol !== 'USDT' && s.symbol !== 'USDC',
+  )
+
+  let priceChanges = new Map<string, number>()
+  try {
+    priceChanges = await fetchPriceChangeBatch(tatumPost, cryptoForChange.map(s => ({
+      symbol: s.symbol,
+      batchId: s.symbol,
+      interval: '1d',
+    })))
+  } catch (err) {
+    console.warn('[markets] price-change batch failed:', err instanceof Error ? err.message : err)
+  }
+
+  const [contractPrices, nativePrices, yahooChanges] = await Promise.all([
+    fetchContractRatesBatch(tatumPost, contracts.map(s => ({
+      chain: s.chain,
+      contractAddress: s.contract,
+      batchId: s.symbol,
+    }))),
+    fetchSymbolRatesBatch(tatumPost, natives.map(s => ({
+      symbol: s.symbol,
+      batchId: s.symbol,
+    }))),
+    Promise.all(
+      STOCKS.filter(s => s.sector === 'xStocks').map(async s => {
+        try {
+          const change24h = await getYahooChange(s.symbol)
+          return [s.symbol, change24h] as const
+        } catch {
+          return [s.symbol, null] as const
+        }
+      }),
+    ).then(entries => new Map(entries)),
+  ])
+
+  const rows: MarketRow[] = STOCKS.map(s => {
+    try {
+      const price = s.isNative
+        ? (nativePrices.get(s.symbol) ?? null)
+        : (contractPrices.get(s.symbol) ?? null)
+
+      if (price != null) {
+        const key = s.isNative ? `native:${s.symbol}` : `${s.chain}:${s.contract.toLowerCase()}`
+        priceCache.set(key, { value: price, ts: Date.now() })
+      }
+
+      let change24h: number | null = null
+      if (s.sector === 'xStocks') {
+        change24h = yahooChanges.get(s.symbol) ?? null
+      } else if (CRYPTO_SYMBOLS.has(s.symbol)) {
+        if (s.symbol === 'USDT' || s.symbol === 'USDC') {
+          change24h = 0
+        } else {
+          change24h = priceChanges.get(s.symbol) ?? null
+        }
+      }
+
+      return { ...s, price, change24h, error: price == null ? 'Price unavailable' : null }
+    } catch (err) {
+      return {
+        ...s,
+        price: null,
+        change24h: null,
+        error: err instanceof Error ? err.message : 'Price unavailable',
+      }
+    }
+  })
+
+  marketsCache = { rows, ts: Date.now() }
+  return rows
 }
 
-// ── Chart cache (10 min TTL) ────────────────────────────────────────────────
-const chartCache = new Map<string, { closes: number[]; ts: number }>()
+// ── Chart cache (10 min TTL) ─────────────────────────────────────────────────
+const chartCache = new Map<string, { closes: number[]; sparkline: number[]; change24h: number | null; ts: number }>()
 const CHART_TTL = 10 * 60_000
 
-async function fetchYahooCloses(ticker: string, candles: number): Promise<number[]> {
-  const range = candles <= 30 ? '1mo' : '3mo'
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=1d`
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TatumStocks/1.0)' },
-    signal: AbortSignal.timeout(12_000),
-  })
-  if (!res.ok) throw new Error(`Yahoo chart ${res.status}`)
-  const data = await res.json() as {
-    chart?: { result?: Array<{ indicators?: { quote?: Array<{ close?: Array<number | null> }> } }> }
-  }
-  const raw = data?.chart?.result?.[0]?.indicators?.quote?.[0]?.close ?? []
-  const closes = raw.filter((c): c is number => c !== null && c > 0)
-  return closes.slice(-candles)
-}
-
-async function fetchTatumCloses(symbol: string, candles: number): Promise<number[]> {
-  const unixFrom = Date.now() - candles * 24 * 60 * 60 * 1000
-  const data = await tatum(
-    `/v4/data/rate/symbol/OHLCV/batch?symbol=${symbol}&unixFrom=${unixFrom}&numberOfCandles=${Math.min(candles, 50)}&interval=1d`
-  ) as Array<{ close: string }>
-  return data.map(c => parseFloat(c.close)).filter(n => !isNaN(n) && n > 0)
-}
-
-async function getChartCloses(symbol: string, sector: string, candles: number): Promise<number[]> {
+async function getChartCloses(symbol: string, sector: string, candles: number): Promise<{
+  closes: number[]
+  sparkline: number[]
+  change24h: number | null
+}> {
   const key = `${symbol}:${candles}`
   const cached = chartCache.get(key)
-  if (cached && Date.now() - cached.ts < CHART_TTL) return cached.closes
-
-  let closes: number[] = []
-  if (sector === 'xStocks') {
-    const ticker = STOCK_TICKERS[symbol]
-    if (ticker) closes = await fetchYahooCloses(ticker, candles)
-  } else {
-    const ohlcvSymbol = CRYPTO_OHLCV[symbol]
-    if (ohlcvSymbol) closes = await fetchTatumCloses(ohlcvSymbol, candles)
+  if (cached && Date.now() - cached.ts < CHART_TTL) {
+    return { closes: cached.closes, sparkline: cached.sparkline, change24h: cached.change24h }
   }
 
-  chartCache.set(key, { closes, ts: Date.now() })
-  return closes
+  let closes: number[] = []
+  let sparkline: number[] = []
+  let change24h: number | null = null
+
+  if (sector === 'xStocks') {
+    const ticker = STOCK_TICKERS[symbol]
+    if (ticker) {
+      const q = await fetchYahooStockChart(ticker, candles)
+      closes = q.closes
+      sparkline = q.sparkline
+      change24h = q.change24h
+    }
+  } else if (CRYPTO_SYMBOLS.has(symbol)) {
+    const interval = candles <= 24 ? '1h' : '1d'
+    closes = await fetchOhlcvCloses(tatum, symbol, candles, interval)
+    sparkline = await fetchOhlcvCloses(tatum, symbol, 48, '1h')
+
+    const changes = await fetchPriceChangeBatch(tatumPost, [{
+      symbol,
+      batchId: symbol,
+      interval: '1d',
+    }])
+    change24h = changes.get(symbol) ?? null
+  }
+
+  chartCache.set(key, { closes, sparkline, change24h, ts: Date.now() })
+  return { closes, sparkline, change24h }
 }
 
 // ── Express app ─────────────────────────────────────────────────────────────
@@ -214,25 +354,124 @@ app.use(express.json())
 
 // Health
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, apiKeySet: Boolean(TATUM_API_KEY) })
+  res.json({
+    ok: true,
+    apiKeySet: Boolean(TATUM_API_KEY),
+    webhookUrl: webhookUrl(),
+    webhookConfigured: Boolean(WEBHOOK_PUBLIC_URL),
+    webhookHmacEnabled: Boolean(WEBHOOK_HMAC_SECRET),
+  })
 })
 
-// GET /api/stocks — curated list with live prices
+// POST /api/webhooks/tatum — Tatum notification webhook (deposits, transfers)
+app.post('/api/webhooks/tatum', (req, res) => {
+  try {
+    const payloadHash = req.headers['x-payload-hash'] as string | undefined
+
+    if (WEBHOOK_HMAC_SECRET) {
+      if (!verifyWebhookDigest(req.body, payloadHash, WEBHOOK_HMAC_SECRET)) {
+        console.warn('[webhook] rejected — invalid or missing x-payload-hash')
+        res.status(401).json({ error: 'Invalid webhook signature' })
+        return
+      }
+    } else if (payloadHash) {
+      console.warn('[webhook] received signed payload but WEBHOOK_HMAC_SECRET is not set')
+    }
+
+    const payload = req.body as WebhookPayload
+    const to = payload.data?.to
+    if (!to) {
+      res.status(200).json({ ok: true, ignored: true })
+      return
+    }
+
+    const parsed = parseWebhookNotification(payload, to)
+    if (parsed) {
+      const stored = notificationStore.add(parsed)
+      console.log(`[webhook] ${stored.title}: ${stored.message} (${stored.txId ?? 'no tx'})`)
+    }
+
+    res.status(200).json({ ok: true })
+  } catch (err) {
+    console.error('[webhook] error:', err)
+    res.status(200).json({ ok: true })
+  }
+})
+
+// POST /api/notifications/subscribe — create Tatum deposit alerts for a wallet
+app.post('/api/notifications/subscribe', async (req, res) => {
+  if (!TATUM_API_KEY) {
+    res.status(503).json({ error: 'Tatum API not configured' }); return
+  }
+
+  const schema = z.object({
+    address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    chain: z.string().default('ethereum-mainnet'),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid EVM address required' }); return
+  }
+
+  const { address, chain } = parsed.data
+  const url = webhookUrl()
+
+  if (!WEBHOOK_PUBLIC_URL && process.env.NODE_ENV === 'production') {
+    console.warn('[notifications] WEBHOOK_PUBLIC_URL not set — Tatum cannot reach localhost')
+  }
+
+  try {
+    const result = await createDepositSubscriptions(
+      tatumPost,
+      url,
+      address,
+      chain,
+    )
+    res.json({
+      ok: true,
+      webhookUrl: url,
+      subscribed: notificationStore.isSubscribed(address),
+      ...result,
+    })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Subscription failed' })
+  }
+})
+
+// GET /api/notifications?address=0x...&since=ISO
+app.get('/api/notifications', (req, res) => {
+  const { address, since } = req.query as Record<string, string>
+  if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
+    res.status(400).json({ error: 'address query param is required' }); return
+  }
+
+  const items = notificationStore.listForAddress(address, since)
+  res.json({
+    notifications: items,
+    unreadCount: notificationStore.unreadCount(address),
+    subscribed: notificationStore.isSubscribed(address),
+  })
+})
+
+// POST /api/notifications/read — mark notifications as read
+app.post('/api/notifications/read', (req, res) => {
+  const schema = z.object({
+    address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    ids: z.array(z.string()).optional(),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'address required' }); return
+  }
+  notificationStore.markRead(parsed.data.address, parsed.data.ids)
+  res.json({ ok: true, unreadCount: notificationStore.unreadCount(parsed.data.address) })
+})
+
+// GET /api/stocks — curated list with live Tatum prices + 24h change
 app.get('/api/stocks', async (_req, res) => {
   try {
-    const results = await Promise.all(
-      STOCKS.map(async (s) => {
-        try {
-          const price = s.isNative
-            ? await getNativePrice(s.symbol)
-            : await getContractPrice(s.chain, s.contract)
-          return { ...s, price, error: null }
-        } catch (err) {
-          return { ...s, price: null, error: err instanceof Error ? err.message : 'Price unavailable' }
-        }
-      })
-    )
-    res.json({ stocks: results })
+    const stocks = await fetchMarketsData()
+    res.json({ stocks })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to fetch stocks' })
   }
@@ -271,8 +510,8 @@ app.get('/api/chart', async (req, res) => {
   }
   const candles = Math.min(Math.max(parseInt(candlesRaw ?? '30', 10) || 30, 5), 50)
   try {
-    const closes = await getChartCloses(symbol, sector, candles)
-    res.json({ symbol, sector, closes })
+    const { closes, sparkline, change24h } = await getChartCloses(symbol, sector, candles)
+    res.json({ symbol, sector, closes, sparkline, change24h })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Chart fetch failed' })
   }
@@ -478,5 +717,17 @@ app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)
   if (!TATUM_API_KEY) {
     console.warn('[server] Set TATUM_API_KEY in .env.local to enable live data')
+  }
+  if (!WEBHOOK_PUBLIC_URL) {
+    console.warn('[server] Set WEBHOOK_PUBLIC_URL (e.g. https://stocks.productshiv.com) for deposit webhooks')
+  } else {
+    console.log(`[server] Webhook URL: ${webhookUrl()}`)
+  }
+  if (!WEBHOOK_HMAC_SECRET) {
+    console.warn('[server] Set WEBHOOK_HMAC_SECRET to verify Tatum webhook signatures')
+  } else if (TATUM_API_KEY) {
+    void enableTatumWebhookHmac(tatumPut, WEBHOOK_HMAC_SECRET)
+      .then(() => console.log('[server] Tatum webhook HMAC digest enabled'))
+      .catch(err => console.warn('[server] Failed to enable Tatum HMAC:', err instanceof Error ? err.message : err))
   }
 })

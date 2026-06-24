@@ -3,40 +3,47 @@
 @tailwind utilities;
 
 @layer base {
-  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 
   body {
-    background-color: #04091a;
-    color: #e8f0fe;
-    font-family: 'Inter', system-ui, sans-serif;
-    background-image: radial-gradient(ellipse at 50% -10%, rgba(59,130,246,0.1) 0%, transparent 60%);
+    background-color: #F8FAFC;
+    color: #111827;
+    font-family: 'Google Sans Flex', system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
   }
 
   * { box-sizing: border-box; }
 
-  ::-webkit-scrollbar { width: 4px; height: 4px; }
-  ::-webkit-scrollbar-track { background: #07112a; }
-  ::-webkit-scrollbar-thumb { background: #17305a; border-radius: 2px; }
-  ::-webkit-scrollbar-thumb:hover { background: #1e3f78; }
+  :focus-visible {
+    outline: 2px solid #3B82F6;
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #F1F5F9; }
+  ::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
 }
 
 @layer components {
   .card {
-    @apply bg-surface-card border border-surface-border rounded-2xl;
-    background-image: linear-gradient(135deg, rgba(255,255,255,0.025) 0%, transparent 60%);
+    @apply bg-surface-card border border-surface-border rounded-xl shadow-card;
   }
 
   .card-sm {
-    @apply bg-surface-card border border-surface-border rounded-xl;
+    @apply bg-surface-card border border-surface-border rounded-lg shadow-soft;
   }
 
   .stat-card {
-    @apply bg-surface-card border border-surface-border rounded-xl px-4 py-3;
-    background-image: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, transparent 60%);
+    @apply bg-surface-card border border-surface-border rounded-xl px-4 py-3 shadow-soft;
   }
 
   .badge {
-    @apply text-xs px-2 py-0.5 rounded-full font-medium;
+    @apply text-caption px-2 py-0.5 rounded-full font-medium;
   }
 
   .number {
@@ -44,14 +51,14 @@
   }
 
   .btn-primary {
-    @apply bg-accent hover:bg-accent-hover text-white font-semibold px-4 py-2.5 rounded-xl transition-all text-sm;
+    @apply bg-primary hover:bg-primary-hover text-white font-medium px-4 py-2.5 rounded-xl transition-all text-sm shadow-soft;
   }
 
   .btn-ghost {
     @apply text-ink-secondary hover:text-ink-primary hover:bg-surface-hover px-3 py-1.5 rounded-lg transition-all text-sm;
   }
 
-  /* Table row flash on price update */
-  .flash-gain { animation: flashGain 0.7s ease-out; }
-  .flash-loss { animation: flashLoss 0.7s ease-out; }
+  .input-elegant {
+    @apply w-full bg-white border border-surface-border rounded-xl px-4 py-2.5 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors;
+  }
 }

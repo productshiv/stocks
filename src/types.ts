@@ -6,6 +6,7 @@ export interface Stock {
   sector: string
   isNative?: boolean
   price: number | null
+  change24h: number | null
   error: string | null
 }
 
@@ -35,3 +36,25 @@ export interface StocksResponse {
 }
 
 export type Page = 'wallet' | 'markets'
+
+export type NotificationKind = 'deposit' | 'withdrawal' | 'activity'
+
+export interface AppNotification {
+  id: string
+  address: string
+  kind: NotificationKind
+  title: string
+  message: string
+  symbol: string
+  amount: string
+  txId: string | null
+  chain: string
+  read: boolean
+  createdAt: string
+}
+
+export interface NotificationsResponse {
+  notifications: AppNotification[]
+  unreadCount: number
+  subscribed: boolean
+}

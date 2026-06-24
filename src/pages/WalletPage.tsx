@@ -79,7 +79,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
           </button>
           <button
             onClick={onDeposit}
-            className="bg-gain hover:bg-gain/80 text-bg font-semibold text-sm px-5 py-2.5 rounded-xl transition-all"
+            className="bg-gain hover:bg-gain/90 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition-all"
           >
             Add Money
           </button>
@@ -87,7 +87,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
       </div>
 
       {error && (
-        <div className="bg-loss/5 border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm">
+        <div className="bg-loss-muted border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm">
           {error}
         </div>
       )}
@@ -147,7 +147,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             </p>
             <button
               onClick={onDeposit}
-              className="mt-4 bg-accent hover:bg-accent-hover text-white font-semibold px-6 py-2.5 rounded-xl transition-all text-sm"
+              className="mt-4 bg-primary hover:bg-primary-hover text-white font-medium px-6 py-2.5 rounded-xl transition-all text-sm shadow-soft"
             >
               Add Money
             </button>
@@ -222,7 +222,7 @@ function QuickBuyCard({ stock }: { stock: Stock }) {
         href={uniswapBuyUrl(stock.contract, stock.chain)}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-xs bg-gain/10 hover:bg-gain/20 text-gain border border-gain/20 px-3 py-1.5 rounded-lg font-semibold transition-all flex-shrink-0"
+        className="text-xs bg-gain-muted hover:bg-gain/10 text-gain border border-gain/20 px-3 py-1.5 rounded-lg font-medium transition-all flex-shrink-0"
       >
         Buy
       </a>

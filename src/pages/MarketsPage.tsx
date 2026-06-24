@@ -9,12 +9,10 @@ import type { Stock } from '../types'
 const SECTORS = ['All', 'Stocks', 'Crypto', 'Stablecoin']
 const SECTOR_MAP: Record<string, string> = { Stocks: 'xStocks' }
 
-// Seeded pseudo-random 24h change — consistent per symbol
-function mockChange(symbol: string): number {
-  let h = 0
-  for (let i = 0; i < symbol.length; i++) h = (h * 31 + symbol.charCodeAt(i)) & 0xffffffff
-  const raw = (h % 2001) / 100 - 10 // -10% to +10%
-  return parseFloat(raw.toFixed(2))
+function formatChange(change: number | null): string {
+  if (change === null || isNaN(change)) return '—'
+  const sign = change >= 0 ? '+' : ''
+  return `${sign}${change.toFixed(2)}%`
 }
 
 const TOKEN_COLORS: Record<string, string> = {
@@ -85,8 +83,9 @@ export default function MarketsPage() {
   })
 
   const priced = stocks.filter(s => s.price !== null)
-  const gainers = [...priced].sort((a, b) => mockChange(b.symbol) - mockChange(a.symbol)).slice(0, 1)[0]
-  const losers = [...priced].sort((a, b) => mockChange(a.symbol) - mockChange(b.symbol)).slice(0, 1)[0]
+  const withChange = priced.filter(s => s.change24h !== null)
+  const gainers = [...withChange].sort((a, b) => (b.change24h ?? 0) - (a.change24h ?? 0))[0]
+  const losers = [...withChange].sort((a, b) => (a.change24h ?? 0) - (b.change24h ?? 0))[0]
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-6 space-y-5">
@@ -98,14 +97,14 @@ export default function MarketsPage() {
         <StatCard
           label="Top Gainer"
           value={gainers ? gainers.symbol : '—'}
-          sub={gainers ? `+${mockChange(gainers.symbol)}%` : ''}
+          sub={gainers?.change24h != null ? formatChange(gainers.change24h) : ''}
           subColor="text-gain"
           loading={loading}
         />
         <StatCard
           label="Top Loser"
           value={losers ? losers.symbol : '—'}
-          sub={losers ? `${mockChange(losers.symbol)}%` : ''}
+          sub={losers?.change24h != null ? formatChange(losers.change24h) : ''}
           subColor="text-loss"
           loading={loading}
         />
@@ -123,7 +122,7 @@ export default function MarketsPage() {
             placeholder="Search assets…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="bg-surface-card border border-surface-border rounded-lg pl-8 pr-3 py-2 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-accent/60 w-52 transition-colors"
+            className="input-elegant pl-8 w-52 py-2"
           />
         </div>
 
@@ -132,10 +131,10 @@ export default function MarketsPage() {
             <button
               key={s}
               onClick={() => setSector(s)}
-              className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-all ${
+              className={`text-caption px-3 py-1.5 rounded-full border font-medium transition-all ${
                 sector === s
-                  ? 'bg-accent/15 border-accent/40 text-accent'
-                  : 'border-surface-border text-ink-muted hover:border-surface-hover hover:text-ink-secondary'
+                  ? 'bg-primary-muted border-primary/30 text-primary'
+                  : 'border-surface-border text-ink-muted hover:border-ink-dim hover:text-ink-secondary bg-white'
               }`}
             >
               {s}
@@ -148,7 +147,7 @@ export default function MarketsPage() {
           <button
             onClick={load}
             disabled={loading}
-            className="flex items-center gap-1 text-accent hover:text-accent-hover transition-colors disabled:opacity-40"
+            className="flex items-center gap-1 text-primary hover:text-primary-hover transition-colors disabled:opacity-40 text-caption"
           >
             <RefreshIcon spin={loading} />
             {loading ? 'Refreshing' : 'Refresh'}
@@ -157,7 +156,7 @@ export default function MarketsPage() {
       </div>
 
       {error && (
-        <div className="bg-loss/5 border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm">
+        <div className="bg-loss-muted border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm">
           {error}
         </div>
       )}
@@ -165,7 +164,7 @@ export default function MarketsPage() {
       {/* Table */}
       <div className="card overflow-hidden">
         {/* Header row */}
-        <div className="grid grid-cols-[2fr_88px_1fr_1fr_1fr_120px] px-5 py-2.5 border-b border-surface-border bg-surface-raised/50">
+        <div className="grid grid-cols-[2fr_88px_1fr_1fr_1fr_120px] px-5 py-3 border-b border-surface-border bg-surface-raised">
           <span className="text-ink-muted text-xs font-medium uppercase tracking-wider">Asset</span>
           <span className="text-ink-muted text-xs font-medium uppercase tracking-wider hidden sm:block">Chart</span>
           <span className="text-ink-muted text-xs font-medium uppercase tracking-wider text-right">Price</span>
@@ -188,7 +187,7 @@ export default function MarketsPage() {
                 key={stock.contract}
                 stock={stock}
                 flash={flashMap[stock.symbol]}
-                change={mockChange(stock.symbol)}
+                change={stock.change24h}
                 onSelect={() => setSelected(stock)}
               />
             ))}
@@ -197,7 +196,7 @@ export default function MarketsPage() {
       </div>
 
       {/* Trade modal */}
-      {selected && <TradeModal stock={selected} change={mockChange(selected.symbol)} onClose={() => setSelected(null)} />}
+      {selected && <TradeModal stock={selected} change={selected.change24h} onClose={() => setSelected(null)} />}
     </div>
   )
 }
@@ -223,11 +222,11 @@ function StatCard({ label, value, sub, subColor, loading }: {
 function StockRow({ stock, flash, change, onSelect }: {
   stock: Stock
   flash?: 'gain' | 'loss'
-  change: number
+  change: number | null
   onSelect: () => void
 }) {
   const color = tokenColor(stock.symbol)
-  const isPositive = change >= 0
+  const isPositive = change !== null && change >= 0
 
   return (
     <div
@@ -247,7 +246,7 @@ function StockRow({ stock, flash, change, onSelect }: {
 
       {/* Chart */}
       <div className="hidden sm:flex items-center">
-        <Sparkline symbol={stock.symbol} sector={stock.sector} />
+        <Sparkline symbol={stock.symbol} sector={stock.sector} change24h={change} />
       </div>
 
       {/* Price */}
@@ -263,9 +262,13 @@ function StockRow({ stock, flash, change, onSelect }: {
 
       {/* 24h change */}
       <div className="flex items-center justify-end">
-        <span className={`font-mono text-sm font-medium ${isPositive ? 'text-gain' : 'text-loss'}`}>
-          {isPositive ? '▲' : '▼'} {Math.abs(change)}%
-        </span>
+        {change !== null ? (
+          <span className={`font-mono text-sm font-medium ${isPositive ? 'text-gain' : 'text-loss'}`}>
+            {isPositive ? '▲' : '▼'} {formatChange(change)}
+          </span>
+        ) : (
+          <span className="text-ink-muted text-sm">—</span>
+        )}
       </div>
 
       {/* Sector */}
@@ -281,7 +284,7 @@ function StockRow({ stock, flash, change, onSelect }: {
           href={uniswapBuyUrl(stock.contract, stock.chain)}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-xs bg-gain/10 hover:bg-gain/20 text-gain border border-gain/20 px-2.5 py-1 rounded-md transition-colors font-semibold"
+          className="text-xs bg-gain-muted hover:bg-gain/10 text-gain border border-gain/20 px-2.5 py-1 rounded-lg transition-colors font-medium"
         >
           Buy
         </a>
@@ -289,7 +292,7 @@ function StockRow({ stock, flash, change, onSelect }: {
           href={uniswapSellUrl(stock.contract, stock.chain)}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-xs bg-loss/10 hover:bg-loss/20 text-loss border border-loss/20 px-2.5 py-1 rounded-md transition-colors font-semibold"
+          className="text-xs bg-loss-muted hover:bg-loss/10 text-loss border border-loss/20 px-2.5 py-1 rounded-lg transition-colors font-medium"
         >
           Sell
         </a>
@@ -298,25 +301,25 @@ function StockRow({ stock, flash, change, onSelect }: {
   )
 }
 
-function TradeModal({ stock, change, onClose }: { stock: Stock; change: number; onClose: () => void }) {
-  const isPositive = change >= 0
+function TradeModal({ stock, change, onClose }: { stock: Stock; change: number | null; onClose: () => void }) {
+  const isPositive = change !== null && change >= 0
   const color = tokenColor(stock.symbol)
   const chainLabel = stock.chain.replace('-mainnet', '').replace('arb-one', 'Arbitrum').replace('bsc', 'BNB')
 
   return (
     <div
-      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in"
+      className="fixed inset-0 bg-ink-primary/40 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-surface-card border border-surface-border rounded-2xl p-6 w-full max-w-sm shadow-2xl animate-slide-up space-y-5"
+        className="bg-white border border-surface-border rounded-2xl p-6 w-full max-w-sm shadow-card-hover animate-slide-up space-y-5"
         onClick={e => e.stopPropagation()}
       >
         {/* Token header */}
         <div className="flex items-center gap-3">
           <AssetIcon symbol={stock.symbol} size={48} fallbackColor={color} />
           <div>
-            <h2 className="text-ink-primary text-xl font-bold">{getAssetLabel(stock.symbol)}</h2>
+            <h2 className="text-ink-primary text-h3 font-semibold">{getAssetLabel(stock.symbol)}</h2>
             <p className="text-ink-secondary text-sm">{stock.symbol}</p>
           </div>
           <button
@@ -330,7 +333,7 @@ function TradeModal({ stock, change, onClose }: { stock: Stock; change: number; 
         </div>
 
         {/* Price chart */}
-        <PriceChart symbol={stock.symbol} sector={stock.sector} />
+        <PriceChart symbol={stock.symbol} sector={stock.sector} change24h={change} />
 
         {/* Price block */}
         <div className="bg-surface-raised border border-surface-border rounded-xl p-4">
@@ -340,7 +343,9 @@ function TradeModal({ stock, change, onClose }: { stock: Stock; change: number; 
           </p>
           <div className="flex items-center gap-2 mt-1">
             <span className={`text-sm font-mono font-semibold ${isPositive ? 'text-gain' : 'text-loss'}`}>
-              {isPositive ? '▲' : '▼'} {Math.abs(change)}% (24h)
+              {change !== null ? (
+                <>{isPositive ? '▲' : '▼'} {formatChange(change)} (24h)</>
+              ) : '—'}
             </span>
             <span className="text-ink-muted text-xs">· {chainLabel}</span>
           </div>
@@ -366,7 +371,7 @@ function TradeModal({ stock, change, onClose }: { stock: Stock; change: number; 
             href={uniswapBuyUrl(stock.contract, stock.chain)}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center justify-center gap-1.5 bg-gain hover:bg-gain/80 text-bg font-bold py-3 rounded-xl transition-all text-sm"
+            className="flex items-center justify-center gap-1.5 bg-gain hover:bg-gain/90 text-white font-medium py-3 rounded-xl transition-all text-sm"
           >
             ▲ Buy {stock.symbol}
           </a>
@@ -434,14 +439,14 @@ function RefreshIcon({ spin }: { spin: boolean }) {
 
 function sectorStyle(sector: string): string {
   const map: Record<string, string> = {
-    'xStocks':    'border-cyan/30 text-cyan bg-cyan/5',
-    'Crypto':     'border-blue-400/30 text-blue-400 bg-blue-400/5',
-    'DeFi':       'border-blue-500/30 text-blue-400 bg-blue-500/5',
-    'Stablecoin': 'border-gain/30 text-gain bg-gain/5',
-    'Store of Value': 'border-yellow-500/30 text-yellow-400 bg-yellow-500/5',
-    'Layer 1':    'border-purple-500/30 text-purple-400 bg-purple-500/5',
-    'Oracle':     'border-cyan/30 text-cyan bg-cyan/5',
-    'Liquid Staking': 'border-teal-500/30 text-teal-400 bg-teal-500/5',
+    'xStocks': 'border-primary/25 text-primary bg-primary-muted',
+    'Crypto': 'border-secondary/25 text-secondary bg-secondary-muted',
+    'DeFi': 'border-secondary/25 text-secondary bg-secondary-muted',
+    'Stablecoin': 'border-gain/25 text-gain bg-gain-muted',
+    'Store of Value': 'border-warning/25 text-warning bg-warning-muted',
+    'Layer 1': 'border-secondary/25 text-secondary bg-secondary-muted',
+    'Oracle': 'border-primary/25 text-primary bg-primary-muted',
+    'Liquid Staking': 'border-primary/25 text-primary bg-primary-muted',
   }
-  return map[sector] ?? 'border-surface-border text-ink-secondary'
+  return map[sector] ?? 'border-surface-border text-ink-secondary bg-surface-muted'
 }

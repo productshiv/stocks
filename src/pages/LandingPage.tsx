@@ -3,28 +3,28 @@ import AssetIcon from '../components/AssetIcon'
 
 const PREVIEW_TICKERS = [
   { symbol: 'NVDAx', name: 'NVIDIA', price: '$143.82', change: '+2.14%', pos: true },
-  { symbol: 'AAPLx', name: 'Apple',  price: '$213.55', change: '+0.87%', pos: true },
-  { symbol: 'TSLAx', name: 'Tesla',  price: '$248.90', change: '-1.23%', pos: false },
+  { symbol: 'AAPLx', name: 'Apple', price: '$213.55', change: '+0.87%', pos: true },
+  { symbol: 'TSLAx', name: 'Tesla', price: '$248.90', change: '-1.23%', pos: false },
   { symbol: 'MSFTx', name: 'Microsoft', price: '$415.20', change: '+1.05%', pos: true },
-  { symbol: 'SPYx',  name: 'S&P 500', price: '$563.40', change: '+0.43%', pos: true },
+  { symbol: 'SPYx', name: 'S&P 500', price: '$563.40', change: '+0.43%', pos: true },
   { symbol: 'GOOGLx', name: 'Alphabet', price: '$178.50', change: '+0.62%', pos: true },
 ]
 
 const FEATURES = [
   {
-    emoji: '📈',
+    icon: '📈',
     title: 'US Stocks & ETFs',
-    desc: 'Buy and sell NVIDIA, Apple, Tesla, S&P 500 and more — right from your phone.',
+    desc: 'NVIDIA, Apple, Tesla, S&P 500 and more — trade from one clean dashboard.',
   },
   {
-    emoji: '⚡',
+    icon: '⚡',
     title: 'Instant Setup',
-    desc: 'Sign in with Google and start trading in under a minute. No paperwork.',
+    desc: 'Sign in with Google and start in under a minute. No paperwork.',
   },
   {
-    emoji: '🌙',
+    icon: '🌙',
     title: 'Trade Anytime',
-    desc: 'Markets don\'t sleep. Buy and sell 24/7, whenever it works for you.',
+    desc: 'Buy and sell around the clock, whenever it works for you.',
   },
 ]
 
@@ -32,27 +32,19 @@ export default function LandingPage() {
   const { signIn, loading } = useAuth()
 
   return (
-    <div className="min-h-screen bg-bg flex flex-col overflow-hidden">
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[600px] bg-accent/8 rounded-full blur-[120px] opacity-60" />
-        <div
-          className="absolute inset-0 opacity-[0.03]"
-          style={{ backgroundImage: 'linear-gradient(rgba(59,130,246,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(59,130,246,0.5) 1px, transparent 1px)', backgroundSize: '60px 60px' }}
-        />
-      </div>
-
-      <header className="relative z-10 border-b border-surface-border/50 bg-bg/80 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-accent flex items-center justify-center shadow-glow-sm">
-              <span className="text-white text-xs font-black">T</span>
+    <div className="min-h-screen bg-bg flex flex-col">
+      <header className="border-b border-surface-border bg-white/90 backdrop-blur-md shadow-soft">
+        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
+              <span className="text-white text-xs font-semibold">T</span>
             </div>
-            <span className="font-bold text-ink-primary text-sm tracking-tight">Tatum Stocks</span>
+            <span className="font-semibold text-ink-primary text-sm">Tatum Stocks</span>
           </div>
           <button
             onClick={signIn}
             disabled={loading}
-            className="flex items-center gap-2 bg-surface-card hover:bg-surface-hover border border-surface-border text-ink-primary text-sm font-medium px-3 py-1.5 rounded-xl transition-all disabled:opacity-50"
+            className="flex items-center gap-2 bg-white hover:bg-surface-hover border border-surface-border text-ink-primary text-sm font-medium px-4 py-2 rounded-xl transition-all disabled:opacity-50 shadow-soft"
           >
             <GoogleIcon />
             Sign in
@@ -60,91 +52,94 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 py-20 text-center">
-        <div className="inline-flex items-center gap-2 bg-accent/10 border border-accent/20 text-accent text-xs font-medium px-3 py-1.5 rounded-full mb-8">
-          <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
-          Live stock prices · Updated every 30s
-        </div>
+      <main className="flex-1">
+        <section className="max-w-6xl mx-auto px-6 py-20 sm:py-28 text-center">
+          <div className="inline-flex items-center gap-2 bg-primary-muted border border-primary/15 text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8">
+            <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
+            Live prices · Updated every 30s
+          </div>
 
-        <h1 className="text-5xl sm:text-6xl font-bold text-ink-primary leading-tight max-w-3xl mb-6">
-          Invest in the stocks
-          <span className="block bg-gradient-to-r from-accent via-cyan to-gain bg-clip-text text-transparent">
-            you believe in
-          </span>
-        </h1>
+          <h1 className="text-h1 sm:text-[48px] font-semibold text-ink-primary leading-tight max-w-3xl mx-auto mb-6">
+            Invest in the stocks you believe in
+          </h1>
 
-        <p className="text-ink-secondary text-lg max-w-xl mb-10 leading-relaxed">
-          Trade NVIDIA, Apple, Tesla and the S&P 500. Sign in with Google and you're ready to go — no brokerage forms, no waiting.
-        </p>
+          <p className="text-lead text-ink-secondary max-w-xl mx-auto mb-10">
+            Trade NVIDIA, Apple, Tesla and the S&P 500. Sign in with Google — no brokerage forms, no waiting.
+          </p>
 
-        <button
-          onClick={signIn}
-          disabled={loading}
-          className="flex items-center gap-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-bold px-8 py-4 rounded-2xl transition-all shadow-glow-md text-base"
-        >
-          {loading ? (
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" className="animate-spin">
-              <circle cx="9" cy="9" r="7" stroke="white" strokeWidth="2" strokeOpacity="0.3"/>
-              <path d="M9 2a7 7 0 0 1 7 7" stroke="white" strokeWidth="2" strokeLinecap="round"/>
-            </svg>
-          ) : (
-            <GoogleIcon size={18} />
-          )}
-          Get Started — it's free
-        </button>
+          <button
+            onClick={signIn}
+            disabled={loading}
+            className="inline-flex items-center gap-3 bg-primary hover:bg-primary-hover disabled:opacity-50 text-white font-medium px-8 py-3.5 rounded-xl transition-all shadow-card text-body"
+          >
+            {loading ? (
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" className="animate-spin">
+                <circle cx="9" cy="9" r="7" stroke="white" strokeWidth="2" strokeOpacity="0.3"/>
+                <path d="M9 2a7 7 0 0 1 7 7" stroke="white" strokeWidth="2" strokeLinecap="round"/>
+              </svg>
+            ) : (
+              <GoogleIcon size={18} />
+            )}
+            Get started — it&apos;s free
+          </button>
+        </section>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-20 max-w-3xl w-full text-left">
-          {FEATURES.map(f => (
-            <div key={f.title} className="card p-5 space-y-3">
-              <div className="text-2xl">{f.emoji}</div>
-              <div>
-                <p className="text-ink-primary font-semibold text-sm">{f.title}</p>
-                <p className="text-ink-secondary text-xs mt-1 leading-relaxed">{f.desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-20 w-full max-w-3xl">
-          <p className="text-ink-muted text-xs uppercase tracking-widest mb-4">Sign in to start trading</p>
-          <div className="card overflow-hidden relative">
-            <div className="absolute inset-0 bg-bg/60 backdrop-blur-[3px] z-10 flex items-center justify-center">
-              <button
-                onClick={signIn}
-                className="flex items-center gap-2 bg-accent hover:bg-accent-hover text-white font-semibold px-5 py-2.5 rounded-xl transition-all shadow-glow-sm text-sm"
-              >
-                🔓 View Markets
-              </button>
-            </div>
-
-            <div className="grid grid-cols-[2fr_1fr_1fr_80px] px-5 py-2.5 border-b border-surface-border bg-surface-raised/50">
-              {['Stock', 'Price', '24h', ''].map(h => (
-                <span key={h} className="text-ink-muted text-xs font-medium uppercase tracking-wider last:text-right">{h}</span>
-              ))}
-            </div>
-
-            {PREVIEW_TICKERS.map(t => (
-              <div key={t.symbol} className="grid grid-cols-[2fr_1fr_1fr_80px] items-center px-5 py-3 border-b border-surface-border/50 last:border-0">
-                <div className="flex items-center gap-3">
-                  <AssetIcon symbol={t.symbol} size={32} />
-                  <div>
-                    <p className="text-ink-primary text-sm font-semibold">{t.name}</p>
-                    <p className="text-ink-muted text-xs">{t.symbol.replace('x', '')}</p>
-                  </div>
+        <section className="max-w-6xl mx-auto px-6 pb-16">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {FEATURES.map(f => (
+              <div key={f.title} className="card p-6 space-y-3 hover:shadow-card-hover transition-shadow">
+                <div className="w-10 h-10 rounded-xl bg-surface-muted flex items-center justify-center text-xl">
+                  {f.icon}
                 </div>
-                <p className="text-ink-primary text-sm font-mono font-medium">{t.price}</p>
-                <p className={`text-sm font-mono font-medium ${t.pos ? 'text-gain' : 'text-loss'}`}>{t.change}</p>
-                <div className="flex gap-1.5 justify-end">
-                  <span className="text-xs bg-gain/10 text-gain border border-gain/20 px-2 py-0.5 rounded font-semibold">Buy</span>
+                <div>
+                  <p className="text-ink-primary font-semibold text-body">{f.title}</p>
+                  <p className="text-ink-secondary text-caption mt-1 leading-relaxed">{f.desc}</p>
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </section>
+
+        <section className="max-w-6xl mx-auto px-6 pb-24">
+          <p className="text-ink-muted text-caption uppercase tracking-widest mb-4 text-center">Preview markets</p>
+          <div className="card overflow-hidden relative">
+            <div className="absolute inset-0 bg-white/70 backdrop-blur-[2px] z-10 flex items-center justify-center">
+              <button
+                onClick={signIn}
+                className="btn-primary px-6 py-2.5"
+              >
+                Sign in to view markets
+              </button>
+            </div>
+
+            <div className="grid grid-cols-[2fr_1fr_1fr_80px] px-5 py-3 border-b border-surface-border bg-surface-raised">
+              {['Stock', 'Price', '24h', ''].map(h => (
+                <span key={h} className="text-ink-muted text-caption font-medium uppercase tracking-wider last:text-right">{h}</span>
+              ))}
+            </div>
+
+            {PREVIEW_TICKERS.map(t => (
+              <div key={t.symbol} className="grid grid-cols-[2fr_1fr_1fr_80px] items-center px-5 py-3.5 border-b border-surface-border last:border-0">
+                <div className="flex items-center gap-3">
+                  <AssetIcon symbol={t.symbol} size={32} />
+                  <div>
+                    <p className="text-ink-primary text-sm font-medium">{t.name}</p>
+                    <p className="text-ink-muted text-caption">{t.symbol.replace('x', '')}</p>
+                  </div>
+                </div>
+                <p className="text-ink-primary text-sm font-mono">{t.price}</p>
+                <p className={`text-sm font-mono ${t.pos ? 'text-gain' : 'text-loss'}`}>{t.change}</p>
+                <div className="flex justify-end">
+                  <span className="text-caption bg-gain-muted text-gain border border-gain/20 px-2.5 py-1 rounded-lg font-medium">Buy</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
 
-      <footer className="relative z-10 border-t border-surface-border/50 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between text-ink-muted text-xs">
+      <footer className="border-t border-surface-border bg-white px-6 py-5">
+        <div className="max-w-6xl mx-auto flex items-center justify-between text-ink-muted text-caption">
           <span>© Tatum Stocks</span>
           <span>Not investment advice</span>
         </div>

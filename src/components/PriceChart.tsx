@@ -4,6 +4,7 @@ import { fetchChart } from '../lib/api'
 interface PriceChartProps {
   symbol: string
   sector: string
+  change24h?: number | null
   height?: number
 }
 
@@ -27,8 +28,9 @@ function buildAreaPath(values: number[], width: number, height: number): { line:
   return { line, area }
 }
 
-export default function PriceChart({ symbol, sector, height = 140 }: PriceChartProps) {
+export default function PriceChart({ symbol, sector, change24h, height = 140 }: PriceChartProps) {
   const [closes, setCloses] = useState<number[]>([])
+  const [apiChange, setApiChange] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const width = 400
 
@@ -36,24 +38,33 @@ export default function PriceChart({ symbol, sector, height = 140 }: PriceChartP
     let cancelled = false
     setLoading(true)
     fetchChart(symbol, sector, 50)
-      .then(data => { if (!cancelled) setCloses(data.closes) })
+      .then(data => {
+        if (!cancelled) {
+          setCloses(data.closes)
+          setApiChange(data.change24h)
+        }
+      })
       .catch(() => { if (!cancelled) setCloses([]) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [symbol, sector])
 
-  const { line, area, isUp, changePct } = useMemo(() => {
-    if (closes.length < 2) return { line: '', area: '', isUp: true, changePct: 0 }
+  const change = change24h ?? apiChange
+
+  const { line, area, isUp, periodChangePct } = useMemo(() => {
+    if (closes.length < 2) {
+      return { line: '', area: '', isUp: change !== null ? change >= 0 : true, periodChangePct: change ?? 0 }
+    }
     const first = closes[0]
     const last = closes[closes.length - 1]
     const { line, area } = buildAreaPath(closes, width, height)
     return {
       line,
       area,
-      isUp: last >= first,
-      changePct: first ? ((last - first) / first) * 100 : 0,
+      isUp: change !== null ? change >= 0 : last >= first,
+      periodChangePct: change ?? (first ? ((last - first) / first) * 100 : 0),
     }
-  }, [closes, height])
+  }, [closes, height, change])
 
   if (loading) {
     return <div className="w-full bg-surface-raised rounded-xl animate-pulse" style={{ height }} />
@@ -61,21 +72,21 @@ export default function PriceChart({ symbol, sector, height = 140 }: PriceChartP
 
   if (!line) {
     return (
-      <div className="w-full flex items-center justify-center text-ink-muted text-xs rounded-xl bg-surface-raised" style={{ height }}>
+      <div className="w-full flex items-center justify-center text-ink-muted text-caption rounded-xl bg-surface-muted border border-surface-border" style={{ height }}>
         Chart unavailable
       </div>
     )
   }
 
-  const stroke = isUp ? '#00e599' : '#ff3b5c'
+  const stroke = isUp ? '#16A34A' : '#DC2626'
   const gradId = `chart-${symbol}`
 
   return (
-    <div className="bg-surface-raised border border-surface-border rounded-xl p-3">
+    <div className="bg-surface-muted border border-surface-border rounded-xl p-3">
       <div className="flex items-center justify-between mb-2 px-1">
         <span className="text-ink-muted text-xs">30-day chart</span>
         <span className={`text-xs font-mono font-semibold ${isUp ? 'text-gain' : 'text-loss'}`}>
-          {isUp ? '▲' : '▼'} {Math.abs(changePct).toFixed(2)}%
+          {isUp ? '▲' : '▼'} {Math.abs(periodChangePct).toFixed(2)}% <span className="text-ink-muted font-normal">24h</span>
         </span>
       </div>
       <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">

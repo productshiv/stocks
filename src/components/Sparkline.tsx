@@ -4,6 +4,7 @@ import { fetchChart } from '../lib/api'
 interface SparklineProps {
   symbol: string
   sector: string
+  change24h?: number | null
   width?: number
   height?: number
   className?: string
@@ -25,27 +26,35 @@ function buildPath(values: number[], width: number, height: number): string {
     .join(' ')
 }
 
-export default function Sparkline({ symbol, sector, width = 88, height = 36, className = '' }: SparklineProps) {
+export default function Sparkline({ symbol, sector, change24h, width = 88, height = 36, className = '' }: SparklineProps) {
   const [closes, setCloses] = useState<number[]>([])
+  const [apiChange, setApiChange] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     fetchChart(symbol, sector, 30)
-      .then(data => { if (!cancelled) setCloses(data.closes) })
+      .then(data => {
+        if (cancelled) return
+        setCloses(data.sparkline.length >= 2 ? data.sparkline : data.closes)
+        setApiChange(data.change24h)
+      })
       .catch(() => { if (!cancelled) setCloses([]) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [symbol, sector])
 
+  const change = change24h ?? apiChange
+
   const { path, isUp } = useMemo(() => {
-    if (closes.length < 2) return { path: '', isUp: true }
+    if (closes.length < 2) return { path: '', isUp: change !== null ? change >= 0 : true }
+    const trendUp = change !== null ? change >= 0 : closes[closes.length - 1] >= closes[0]
     return {
       path: buildPath(closes, width, height),
-      isUp: closes[closes.length - 1] >= closes[0],
+      isUp: trendUp,
     }
-  }, [closes, width, height])
+  }, [closes, width, height, change])
 
   if (loading) {
     return (
@@ -60,7 +69,7 @@ export default function Sparkline({ symbol, sector, width = 88, height = 36, cla
     return <div className={className} style={{ width, height }} />
   }
 
-  const stroke = isUp ? '#00e599' : '#ff3b5c'
+  const stroke = isUp ? '#16A34A' : '#DC2626'
   const fillId = `spark-${symbol}`
 
   return (

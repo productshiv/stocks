@@ -1,22 +1,35 @@
 import { useState, useRef, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import type { Page } from '../types'
+import type { AppNotification } from '../types'
+import { NotificationBell, NotificationPanel } from './NotificationToasts'
 
 interface HeaderProps {
   page: Page
   setPage: (p: Page) => void
   onDeposit: () => void
+  notifications?: AppNotification[]
+  unreadCount?: number
+  onMarkAllRead?: () => void
 }
 
-export default function Header({ page, setPage, onDeposit }: HeaderProps) {
+export default function Header({
+  page, setPage, onDeposit,
+  notifications = [], unreadCount = 0, onMarkAllRead,
+}: HeaderProps) {
   const { user, signIn, signOut, loading } = useAuth()
   const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const notifRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setDropdownOpen(false)
+      }
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false)
       }
     }
     document.addEventListener('mousedown', onClickOutside)
@@ -24,17 +37,17 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
   }, [])
 
   return (
-    <header className="sticky top-0 z-40 border-b border-surface-border/60 bg-bg/90 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 border-b border-surface-border bg-white/80 backdrop-blur-xl shadow-soft">
       <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-4">
 
         {/* Logo */}
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <div className="w-7 h-7 rounded-md bg-accent flex items-center justify-center">
-            <span className="text-white text-xs font-black">T</span>
+        <div className="flex items-center gap-2.5 flex-shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shadow-soft">
+            <span className="text-white text-xs font-semibold">T</span>
           </div>
-            <span className="font-bold text-ink-primary text-sm tracking-tight">Tatum Stocks</span>
-          <span className="hidden sm:block text-ink-muted text-xs font-medium bg-surface-raised border border-surface-border px-1.5 py-0.5 rounded">
-            BETA
+          <span className="font-semibold text-ink-primary text-sm tracking-tight">Tatum Stocks</span>
+          <span className="hidden sm:block text-ink-muted text-caption font-medium bg-surface-muted border border-surface-border px-2 py-0.5 rounded-full">
+            Beta
           </span>
         </div>
 
@@ -49,7 +62,7 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
               onClick={() => setPage(id)}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                 page === id
-                  ? 'bg-accent/15 text-accent'
+                  ? 'bg-primary-muted text-primary'
                   : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover'
               }`}
             >
@@ -61,7 +74,7 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
         {/* Live indicator */}
         <div className="hidden sm:flex items-center gap-1.5 ml-1">
           <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
-          <span className="text-ink-muted text-xs">Live</span>
+          <span className="text-ink-muted text-caption">Live</span>
         </div>
 
         <div className="flex-1" />
@@ -69,17 +82,31 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
         {/* Right side actions */}
         <div className="flex items-center gap-2">
 
-          {/* Deposit button — only when signed in */}
+          {user && (
+            <div className="relative" ref={notifRef}>
+              <NotificationBell
+                unreadCount={unreadCount}
+                onClick={() => setNotifOpen(o => !o)}
+              />
+              {notifOpen && (
+                <NotificationPanel
+                  notifications={notifications}
+                  onClose={() => setNotifOpen(false)}
+                  onMarkAllRead={() => { onMarkAllRead?.(); setNotifOpen(false) }}
+                />
+              )}
+            </div>
+          )}
+
           {user && (
             <button
               onClick={onDeposit}
-              className="flex items-center gap-1.5 bg-gain hover:bg-gain/80 text-bg font-semibold text-sm px-4 py-1.5 rounded-lg transition-all"
+              className="flex items-center gap-1.5 bg-primary hover:bg-primary-hover text-white font-medium text-sm px-4 py-2 rounded-xl transition-all shadow-soft"
             >
               Add Money
             </button>
           )}
 
-          {/* Auth */}
           {user ? (
             <div className="relative" ref={dropdownRef}>
               <button
@@ -87,10 +114,10 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
                 className="flex items-center gap-2 hover:bg-surface-hover px-2 py-1 rounded-lg transition-all"
               >
                 {user.picture ? (
-                  <img src={user.picture} alt={user.name} className="w-7 h-7 rounded-full" />
+                  <img src={user.picture} alt={user.name} className="w-8 h-8 rounded-full ring-2 ring-surface-border" />
                 ) : (
-                  <div className="w-7 h-7 rounded-full bg-accent/20 border border-accent/30 flex items-center justify-center">
-                    <span className="text-accent text-xs font-bold">{user.name[0]}</span>
+                  <div className="w-8 h-8 rounded-full bg-primary-muted border border-primary/20 flex items-center justify-center">
+                    <span className="text-primary text-xs font-semibold">{user.name[0]}</span>
                   </div>
                 )}
                 <span className="text-ink-primary text-sm font-medium hidden sm:block max-w-[120px] truncate">
@@ -102,14 +129,14 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
               </button>
 
               {dropdownOpen && (
-                <div className="absolute right-0 top-full mt-2 w-52 bg-surface-card border border-surface-border rounded-xl shadow-2xl overflow-hidden animate-fade-in z-50">
+                <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-surface-border rounded-xl shadow-card-hover overflow-hidden animate-fade-in z-50">
                   <div className="px-4 py-3 border-b border-surface-border">
                     <p className="text-ink-primary text-sm font-medium truncate">{user.name}</p>
-                    <p className="text-ink-muted text-xs truncate mt-0.5">{user.email}</p>
+                    <p className="text-ink-muted text-caption truncate mt-0.5">{user.email}</p>
                   </div>
                   <button
                     onClick={() => { signOut(); setDropdownOpen(false) }}
-                    className="w-full text-left px-4 py-2.5 text-sm text-ink-secondary hover:text-loss hover:bg-loss/5 transition-colors"
+                    className="w-full text-left px-4 py-2.5 text-sm text-ink-secondary hover:text-loss hover:bg-loss-muted transition-colors"
                   >
                     Sign out
                   </button>
@@ -120,7 +147,7 @@ export default function Header({ page, setPage, onDeposit }: HeaderProps) {
             <button
               onClick={signIn}
               disabled={loading}
-              className="flex items-center gap-2 bg-surface-card hover:bg-surface-hover border border-surface-border text-ink-primary text-sm font-medium px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
+              className="flex items-center gap-2 bg-white hover:bg-surface-hover border border-surface-border text-ink-primary text-sm font-medium px-3 py-2 rounded-xl transition-all disabled:opacity-50 shadow-soft"
             >
               <GoogleIcon />
               Sign in with Google

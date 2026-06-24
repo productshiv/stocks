@@ -70,8 +70,8 @@ export default function SetupModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/90 backdrop-blur-md flex items-center justify-center z-[60] p-4 animate-fade-in">
-      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-sm shadow-2xl animate-slide-up overflow-hidden">
+    <div className="fixed inset-0 bg-ink-primary/50 backdrop-blur-md flex items-center justify-center z-[60] p-4 animate-fade-in">
+      <div className="bg-white border border-surface-border rounded-2xl w-full max-w-sm shadow-card-hover animate-slide-up overflow-hidden">
 
         {showSuccess ? (
           <SuccessScreen userName={userName} />
@@ -80,7 +80,7 @@ export default function SetupModal({
         ) : (
           <>
             <div className="px-6 pt-6 pb-4 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-accent/10 border border-accent/20 flex items-center justify-center mx-auto mb-4 text-2xl">
+              <div className="w-14 h-14 rounded-2xl bg-primary-muted border border-primary/15 flex items-center justify-center mx-auto mb-4 text-2xl">
                 {isCreate ? '✨' : '👋'}
               </div>
               <h2 className="text-ink-primary font-bold text-xl">
@@ -104,7 +104,7 @@ export default function SetupModal({
                     value={password}
                     onChange={e => { setPassword(e.target.value); setValidationError('') }}
                     autoComplete={isCreate ? 'new-password' : 'current-password'}
-                    className="w-full bg-surface-raised border border-surface-border rounded-xl px-4 py-3 pr-10 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-accent/60 transition-colors"
+                    className="input-elegant pr-10"
                   />
                   <button type="button" onClick={() => setShow(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted" tabIndex={-1}>
                     {show ? '🙈' : '👁'}
@@ -121,7 +121,7 @@ export default function SetupModal({
                     value={confirm}
                     onChange={e => { setConfirm(e.target.value); setValidationError('') }}
                     autoComplete="new-password"
-                    className="w-full bg-surface-raised border border-surface-border rounded-xl px-4 py-3 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-accent/60 transition-colors"
+                    className="input-elegant"
                   />
                 </div>
               )}
@@ -133,7 +133,7 @@ export default function SetupModal({
               <button
                 type="submit"
                 disabled={!password || (isCreate && password !== confirm)}
-                className="w-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-all text-sm mt-1"
+                className="w-full bg-primary hover:bg-primary-hover disabled:opacity-40 text-white font-medium py-3 rounded-xl transition-all text-sm mt-1 shadow-soft"
               >
                 {isCreate ? 'Continue' : 'Sign in'}
               </button>
@@ -155,8 +155,8 @@ function MagicScreen({ message, isRestore }: { message: string; isRestore: boole
   return (
     <div className="px-8 py-14 flex flex-col items-center text-center">
       <div className="relative w-20 h-20 mb-6">
-        <div className="absolute inset-0 rounded-full bg-accent/20 animate-ping opacity-40" />
-        <div className="relative w-20 h-20 rounded-full bg-accent/15 border border-accent/30 flex items-center justify-center text-4xl animate-float">
+        <div className="absolute inset-0 rounded-full bg-primary/15 animate-ping opacity-40" />
+        <div className="relative w-20 h-20 rounded-full bg-primary-muted border border-primary/20 flex items-center justify-center text-4xl animate-float">
           {isRestore ? '🔓' : '🪄'}
         </div>
       </div>
@@ -168,7 +168,7 @@ function MagicScreen({ message, isRestore }: { message: string; isRestore: boole
         {[0, 1, 2].map(i => (
           <div
             key={i}
-            className="w-2 h-2 rounded-full bg-accent animate-bounce"
+            className="w-2 h-2 rounded-full bg-primary animate-bounce"
             style={{ animationDelay: `${i * 0.15}s` }}
           />
         ))}

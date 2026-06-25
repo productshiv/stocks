@@ -19,7 +19,7 @@ import { useUI } from './contexts/UIContext'
 import { pageForNav, type NavKey } from './lib/nav'
 import { getEvmAddress, getSolanaAddress } from './lib/wallets'
 import { useDepositActions } from './hooks/useDepositActions'
-import { dispatchDepositRefresh } from './lib/depositEvents'
+import { dispatchDepositRefresh, dispatchBridgeProgressRefresh } from './lib/depositEvents'
 import type { DepositAction } from './types'
 
 function bridgeDismissKey(actionId: number): string {
@@ -58,7 +58,7 @@ function AppInner() {
   const { actions: pendingDeposits, refresh: refreshDeposits } = useDepositActions(evmAddress)
 
   const bridgeableDeposits = pendingDeposits.filter(
-    a => a.sourceChain !== 'solana-mainnet' && a.status !== 'completed',
+    a => a.sourceChain !== 'solana-mainnet' && a.status !== 'completed' && a.status !== 'bridging',
   )
 
   useEffect(() => {
@@ -191,6 +191,7 @@ function AppInner() {
             sessionStorage.removeItem(bridgeDismissKey(bridgeAction.id))
             void refreshDeposits()
             dispatchDepositRefresh()
+            dispatchBridgeProgressRefresh()
             closeBridgeModal(false)
           }}
         />

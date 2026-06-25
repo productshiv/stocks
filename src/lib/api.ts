@@ -122,6 +122,14 @@ export async function fetchDepositActions(address: string): Promise<DepositActio
   )
 }
 
+export async function checkBridgeProgress(
+  address: string,
+  amount: string,
+): Promise<{ complete: boolean; destUsdcBalance: number }> {
+  const params = new URLSearchParams({ address, amount })
+  return apiFetch(`/api/bridge/progress?${params}`)
+}
+
 export type { AppNotification }
 
 export interface WatchlistResponse {

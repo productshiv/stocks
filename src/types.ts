@@ -70,8 +70,9 @@ export interface DepositAction {
   amount: string
   amountRaw: string | null
   txId: string | null
+  bridgeSourceTx?: string | null
   actionType: 'bridge' | 'swap'
-  status: 'pending' | 'quoted' | 'ready' | 'completed' | 'failed'
+  status: 'pending' | 'quoted' | 'ready' | 'bridging' | 'completed' | 'failed'
   bridgeUrl: string | null
   message: string | null
   createdAt: string

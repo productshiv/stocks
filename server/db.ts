@@ -102,6 +102,9 @@ export async function initDb(): Promise<boolean> {
     await pool.query(`
       ALTER TABLE wallet_clients ALTER COLUMN client_api_key DROP NOT NULL
     `).catch(() => { /* column may already be nullable */ })
+    await pool.query(`
+      ALTER TABLE deposit_actions ADD COLUMN IF NOT EXISTS bridge_source_tx TEXT
+    `).catch(() => { /* column may already exist */ })
     ready = true
     console.log('[db] Postgres connected — watchlist, deposits, notifications & wallet clients ready')
     return true

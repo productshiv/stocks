@@ -9,15 +9,16 @@ import {
   formatUsd,
 } from '../lib/api'
 import { getEvmAddress } from '../lib/wallets'
-import { chainLabel, explorerTxUrl } from '../lib/chains'
+import { chainLabel } from '../lib/chains'
 import { CHAIN_LOGOS } from '../lib/logos'
 import type { DepositAction, BridgeQuoteResponse } from '../types'
-import { DEPOSIT_REFRESH_EVENT } from '../lib/depositEvents'
+import { DEPOSIT_REFRESH_EVENT, dispatchBridgeProgressRefresh } from '../lib/depositEvents'
+import { saveBridgeProgress } from '../lib/bridgeProgress'
 
 interface BridgeModalProps {
   action: DepositAction
   onClose: () => void
-  onSuccess?: () => void
+  onSuccess?: (txHash: string) => void
 }
 
 export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalProps) {
@@ -29,7 +30,6 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   const [executing, setExecuting] = useState(false)
   const [error, setError] = useState('')
   const [quote, setQuote] = useState<BridgeQuoteResponse | null>(null)
-  const [txHash, setTxHash] = useState<string | null>(null)
   const [status, setStatus] = useState('')
 
   const isSolana = action.sourceChain === 'solana-mainnet'
@@ -89,9 +89,16 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
           }
         },
       })
-      setTxHash(result.transactionHash)
+      saveBridgeProgress({
+        sourceChain: action.sourceChain,
+        symbol: action.symbol,
+        amount: action.amount,
+        sourceTxHash: result.transactionHash,
+        startedAt: new Date().toISOString(),
+      })
+      dispatchBridgeProgressRefresh()
       window.dispatchEvent(new Event(DEPOSIT_REFRESH_EVENT))
-      onSuccess?.()
+      onSuccess?.(result.transactionHash)
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Bridge failed'
       setError(
@@ -148,14 +155,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
         </div>
 
         <div className="p-6 overflow-y-auto space-y-4">
-          {txHash ? (
-            <SuccessView
-              chain={action.sourceChain}
-              txHash={txHash}
-              receiveLabel={receiveLabel()}
-              onClose={onClose}
-            />
-          ) : isSolana ? (
+          {isSolana ? (
             <SolanaFallback action={action} onClose={onClose} />
           ) : loading ? (
             <p className="text-ink-muted text-sm text-center py-8">Finding best bridge route…</p>
@@ -237,37 +237,6 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       </div>
     </div>,
     document.body,
-  )
-}
-
-function SuccessView({
-  chain, txHash, receiveLabel, onClose,
-}: {
-  chain: string
-  txHash: string
-  receiveLabel: string
-  onClose: () => void
-}) {
-  return (
-    <div className="space-y-4 text-center py-2">
-      <div className="text-4xl">✓</div>
-      <p className="text-ink-primary font-semibold">Bridge started on {chainLabel(chain)}</p>
-      <p className="text-ink-muted text-sm">{receiveLabel}</p>
-      <p className="text-ink-muted text-xs leading-relaxed">
-        Source transaction confirmed. USDC on BNB Chain typically arrives in 2–10 minutes — refresh your portfolio to check.
-      </p>
-      <a
-        href={explorerTxUrl(chain, txHash)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-accent text-sm hover:underline break-all"
-      >
-        View on {chainLabel(chain)} ↗
-      </a>
-      <button type="button" onClick={onClose} className="btn-ghost border border-hairline w-full mt-2">
-        Done
-      </button>
-    </div>
   )
 }
 

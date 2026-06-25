@@ -1,7 +1,11 @@
-import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
+import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN, TARGET_TRADE_CHAIN } from './chains.js'
 import { tokenDecimalsForBridge } from './bridge.js'
 import { erc20BalanceRaw, erc20Decimals, nativeBalanceWei, rawToHuman } from './evmRpc.js'
-import { type DepositAction, markDepositActionCompleted, markDepositActionReady } from './depositActions.js'
+import {
+  type DepositAction,
+  markDepositActionCompleted,
+  markDepositActionReady,
+} from './depositActions.js'
 
 const NATIVE_ONLY = new Set(['BNB', 'ETH', 'POL', 'MATIC', 'MON'])
 
@@ -13,7 +17,7 @@ function tokenAddressFor(chain: string, symbol: string): string | null {
   return null
 }
 
-async function onChainBalanceHuman(opts: {
+export async function onChainBalanceHuman(opts: {
   chain: string
   symbol: string
   walletAddress: string
@@ -33,7 +37,22 @@ async function onChainBalanceHuman(opts: {
   return rawToHuman(raw, decimals)
 }
 
-/** Close stale bridge prompts when funds left the source chain (withdrawn or already bridged). */
+async function bridgeDestinationReceived(opts: {
+  evmAddress: string
+  apiKey: string
+  expectedAmount: number
+}): Promise<boolean> {
+  const destBal = await onChainBalanceHuman({
+    chain: TARGET_TRADE_CHAIN,
+    symbol: 'USDC',
+    walletAddress: opts.evmAddress,
+    apiKey: opts.apiKey,
+  })
+  const minReceived = Math.max(0.01, opts.expectedAmount * 0.85)
+  return destBal >= minReceived
+}
+
+/** Close stale prompts; advance bridging → completed when BSC USDC arrives. */
 export async function reconcileDepositActions(opts: {
   evmAddress: string
   apiKey: string
@@ -45,6 +64,25 @@ export async function reconcileDepositActions(opts: {
   for (const action of opts.actions) {
     try {
       const expected = parseFloat(action.amount)
+
+      if (action.status === 'bridging') {
+        const arrived = await bridgeDestinationReceived({
+          evmAddress: opts.evmAddress,
+          apiKey: opts.apiKey,
+          expectedAmount: expected,
+        })
+        if (arrived) {
+          await markDepositActionCompleted(action.id)
+          continue
+        }
+        remaining.push({
+          ...action,
+          message: action.message
+            ?? `Moving ~${action.amount} ${action.symbol} to your BNB Chain trading balance…`,
+        })
+        continue
+      }
+
       const balance = await onChainBalanceHuman({
         chain: action.sourceChain,
         symbol: action.symbol,
@@ -70,4 +108,20 @@ export async function reconcileDepositActions(opts: {
     remaining.push(action)
   }
   return remaining
+}
+
+export async function checkLocalBridgeProgress(opts: {
+  evmAddress: string
+  apiKey: string
+  amount: string
+}): Promise<{ complete: boolean; destUsdcBalance: number }> {
+  const expected = parseFloat(opts.amount)
+  const destUsdcBalance = await onChainBalanceHuman({
+    chain: TARGET_TRADE_CHAIN,
+    symbol: 'USDC',
+    walletAddress: opts.evmAddress,
+    apiKey: opts.apiKey,
+  })
+  const minReceived = Math.max(0.01, expected * 0.85)
+  return { complete: destUsdcBalance >= minReceived, destUsdcBalance }
 }

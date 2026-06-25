@@ -2,7 +2,7 @@ import { pool, isDbReady } from './db.js'
 import { fetchBridgeQuote, isBridgeableDeposit } from './bridge.js'
 import { TARGET_TRADE_CHAIN } from './chains.js'
 
-export type DepositActionStatus = 'pending' | 'quoted' | 'ready' | 'completed' | 'failed'
+export type DepositActionStatus = 'pending' | 'quoted' | 'ready' | 'bridging' | 'completed' | 'failed'
 
 export interface DepositAction {
   id: number
@@ -13,6 +13,7 @@ export interface DepositAction {
   amount: string
   amountRaw: string | null
   txId: string | null
+  bridgeSourceTx: string | null
   actionType: 'bridge' | 'swap'
   status: DepositActionStatus
   bridgeUrl: string | null
@@ -31,6 +32,7 @@ function rowToAction(row: Record<string, unknown>): DepositAction {
     amount: String(row.amount),
     amountRaw: row.amount_raw != null ? String(row.amount_raw) : null,
     txId: row.tx_id != null ? String(row.tx_id) : null,
+    bridgeSourceTx: row.bridge_source_tx != null ? String(row.bridge_source_tx) : null,
     actionType: row.action_type as 'bridge' | 'swap',
     status: row.status as DepositActionStatus,
     bridgeUrl: row.bridge_url != null ? String(row.bridge_url) : null,
@@ -128,6 +130,19 @@ export async function markDepositActionReady(id: number): Promise<void> {
   await pool.query(
     `UPDATE deposit_actions SET status = 'ready', updated_at = NOW() WHERE id = $1`,
     [id],
+  )
+}
+
+export async function markDepositActionBridging(id: number, sourceTxHash: string): Promise<void> {
+  if (!pool || !isDbReady()) return
+  await pool.query(
+    `UPDATE deposit_actions
+     SET status = 'bridging',
+         bridge_source_tx = $2,
+         message = 'Bridge in progress — USDC arriving on BNB Chain (usually 2–10 min)',
+         updated_at = NOW()
+     WHERE id = $1`,
+    [id, sourceTxHash],
   )
 }
 

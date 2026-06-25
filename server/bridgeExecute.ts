@@ -2,7 +2,7 @@ import { type TatumWalletsSdk, type WalletChain } from '@tatumio/wallet-sdk'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx } from './swapNormalize.js'
 import { runMpcSignJob } from './mpcSign.js'
-import { markDepositActionCompleted } from './depositActions.js'
+import { markDepositActionBridging } from './depositActions.js'
 
 export async function runBridgeSignInBackground(opts: {
   jobId: string
@@ -34,9 +34,9 @@ export async function runBridgeSignInBackground(opts: {
     sellAmountRaw: opts.sellAmountRaw,
     logPrefix: 'bridge',
     receiptTimeoutMs: 180_000,
-    onSuccess: async () => {
+    onSuccess: async (transactionHash) => {
       if (opts.actionId != null) {
-        await markDepositActionCompleted(opts.actionId)
+        await markDepositActionBridging(opts.actionId, transactionHash)
       }
     },
   })

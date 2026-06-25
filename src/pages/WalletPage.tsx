@@ -7,9 +7,11 @@ import { chainLabel } from '../lib/chains'
 import { CHAIN_LOGOS } from '../lib/logos'
 import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
+import BridgeInProgressBanner from '../components/BridgeInProgressBanner'
 import WithdrawModal from '../components/WithdrawModal'
 import { getAssetLabel } from '../lib/logos'
-import { DEPOSIT_REFRESH_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
+import { DEPOSIT_REFRESH_EVENT, BRIDGE_PROGRESS_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
+import { useBridgeProgress } from '../hooks/useBridgeProgress'
 import type { PortfolioItem, Stock, DepositAction } from '../types'
 
 interface WalletPageProps {
@@ -34,6 +36,7 @@ export default function WalletPage({
   const [picks, setPicks] = useState<Stock[]>([])
   const [allStocks, setAllStocks] = useState<Stock[]>([])
   const [withdrawOpen, setWithdrawOpen] = useState(false)
+  const { items: bridgeProgressItems, isActive: bridgeInProgress, destUsdcBalance } = useBridgeProgress(evmAddress)
 
   const loadPortfolio = useCallback(async () => {
     if (!evmAddress) return
@@ -59,9 +62,13 @@ export default function WalletPage({
   }, [evmAddress, loadPortfolio])
 
   useEffect(() => {
-    const onDeposit = () => { void loadPortfolio() }
-    window.addEventListener(DEPOSIT_REFRESH_EVENT, onDeposit)
-    return () => window.removeEventListener(DEPOSIT_REFRESH_EVENT, onDeposit)
+    const onRefresh = () => { void loadPortfolio() }
+    window.addEventListener(DEPOSIT_REFRESH_EVENT, onRefresh)
+    window.addEventListener(BRIDGE_PROGRESS_EVENT, onRefresh)
+    return () => {
+      window.removeEventListener(DEPOSIT_REFRESH_EVENT, onRefresh)
+      window.removeEventListener(BRIDGE_PROGRESS_EVENT, onRefresh)
+    }
   }, [loadPortfolio])
 
   useEffect(() => {
@@ -131,9 +138,16 @@ export default function WalletPage({
         </div>
       )}
 
+      <BridgeInProgressBanner items={bridgeProgressItems} destUsdcBalance={destUsdcBalance} />
+
       <PendingDeposits actions={pendingDeposits} onBridge={onBridge} />
 
-      <CrossChainHoldingsBanner holdings={sorted} pendingCount={bridgeableCount} onBridge={onBridge} />
+      <CrossChainHoldingsBanner
+        holdings={sorted}
+        pendingCount={bridgeableCount}
+        bridgeInProgress={bridgeInProgress}
+        onBridge={onBridge}
+      />
 
       {!isEmpty && (
         <div className="card overflow-hidden">
@@ -217,13 +231,14 @@ export default function WalletPage({
 }
 
 function CrossChainHoldingsBanner({
-  holdings, pendingCount, onBridge,
+  holdings, pendingCount, bridgeInProgress, onBridge,
 }: {
   holdings: PortfolioItem[]
   pendingCount: number
+  bridgeInProgress: boolean
   onBridge: (action: DepositAction) => void
 }) {
-  if (pendingCount > 0) return null
+  if (pendingCount > 0 || bridgeInProgress) return null
 
   const stable = holdings.find(h => {
     const sym = String(h.symbol ?? '').toUpperCase()

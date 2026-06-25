@@ -17,7 +17,7 @@ import { notificationStore } from './notificationStore.js'
 import { registerNotificationStream } from './notificationHub.js'
 import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
-import { reconcileDepositActions } from './depositReconcile.js'
+import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
 import { walletAaStatus } from './walletAa.js'
 import { deleteAllWalletClients, completeAllDepositActions } from './walletClients.js'
 import { fetchBridgeExecutableQuote, publicBridgeQuotePayload, isInAppBridgeable } from './bridge.js'
@@ -517,6 +517,27 @@ app.get('/api/deposits/actions', async (req, res) => {
     res.json({ actions })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load deposit actions' })
+  }
+})
+
+// GET /api/bridge/progress?address=0x...&amount=2 — poll BSC USDC arrival (client-side bridge tracking)
+app.get('/api/bridge/progress', async (req, res) => {
+  const { address, amount } = req.query as Record<string, string>
+  if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address) || !amount) {
+    res.status(400).json({ error: 'address and amount are required' }); return
+  }
+  if (!TATUM_API_KEY) {
+    res.json({ complete: false, destUsdcBalance: 0 }); return
+  }
+  try {
+    const result = await checkLocalBridgeProgress({
+      evmAddress: address,
+      apiKey: TATUM_API_KEY,
+      amount,
+    })
+    res.json(result)
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Bridge progress check failed' })
   }
 })
 

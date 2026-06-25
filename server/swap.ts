@@ -4,6 +4,7 @@ import {
   NATIVE_TOKEN,
   lifiChainId,
 } from './chains.js'
+import { normalizeSwapTransaction } from './swapNormalize.js'
 
 const LIFI_BASE = 'https://li.quest/v1'
 const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
@@ -60,6 +61,27 @@ interface LifiQuote {
     gasLimit?: string
     chainId?: number
   }
+  includedSteps?: Array<{
+    transactionRequest?: {
+      to?: string
+      data?: string
+      value?: string
+      gasLimit?: string
+      chainId?: number
+    }
+  }>
+}
+
+function extractLifiTransaction(quote: LifiQuote, chainId: number) {
+  const direct = normalizeSwapTransaction(quote.transactionRequest, chainId)
+  if (direct) return direct
+
+  const steps = quote.includedSteps ?? []
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const tx = normalizeSwapTransaction(steps[i]?.transactionRequest, chainId)
+    if (tx) return tx
+  }
+  return null
 }
 
 function toRawAmount(human: string, decimals: number): string {
@@ -146,7 +168,9 @@ async function fetchTatumSwapQuote(
     ) ?? quotes.find(q => extractTransaction(q.payload?.protocolData))
 
     const best = executable ?? quotes[0]
-    const tx = extractTransaction(best.payload?.protocolData)
+    const tx = normalizeSwapTransaction(
+      extractTransaction(best.payload?.protocolData) ?? undefined,
+    )
 
     if (!tx) return null
 
@@ -207,8 +231,8 @@ async function fetchLifiSwapQuote(opts: {
     if (!res.ok) return null
 
     const quote = await res.json() as LifiQuote
-    const tx = quote.transactionRequest
-    if (!tx?.to || !tx.data) return null
+    const tx = extractLifiTransaction(quote, chainId)
+    if (!tx) return null
 
     return {
       provider: 'lifi',
@@ -219,13 +243,7 @@ async function fetchLifiSwapQuote(opts: {
       expiresAt: null,
       executionModel: 'instant',
       mevProtected: false,
-      transactionRequest: {
-        to: tx.to,
-        data: tx.data,
-        value: String(tx.value ?? '0'),
-        gasLimit: tx.gasLimit != null ? String(tx.gasLimit) : undefined,
-        chainId: tx.chainId ?? chainId,
-      },
+      transactionRequest: tx,
       quote,
     }
   } catch {

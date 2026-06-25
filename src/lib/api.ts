@@ -2,12 +2,26 @@ import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotif
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
+  return readJsonResponse<T>(res, path)
+}
+
+async function readJsonResponse<T>(res: Response, path = 'API'): Promise<T> {
   const text = await res.text()
+  const trimmed = text.trim()
+  if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+    throw new Error(
+      `${path} returned HTML instead of JSON (${res.status}) — check that the API server is running`,
+    )
+  }
   let data: { error?: string }
   try {
     data = JSON.parse(text) as { error?: string }
   } catch {
-    throw new Error(res.ok ? 'Invalid server response' : `Could not load data (${res.status})`)
+    throw new Error(
+      trimmed
+        ? `${path} invalid JSON (${res.status}): ${trimmed.slice(0, 160)}`
+        : `${path} empty response (${res.status})`,
+    )
   }
   if (!res.ok) throw new Error(data?.error ?? `API error ${res.status}`)
   return data as T
@@ -157,9 +171,7 @@ export async function fetchSwapQuote(opts: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(opts),
   })
-  const data = await res.json() as SwapQuoteResponse & { error?: string }
-  if (!res.ok) throw new Error(data?.error ?? `Quote failed (${res.status})`)
-  return data
+  return readJsonResponse<SwapQuoteResponse>(res, 'Swap quote')
 }
 
 export async function executeSwap(opts: {
@@ -174,9 +186,7 @@ export async function executeSwap(opts: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(opts),
   })
-  const data = await res.json() as SwapExecuteResponse & { error?: string }
-  if (!res.ok) throw new Error(data?.error ?? `Swap failed (${res.status})`)
-  return data
+  return readJsonResponse<SwapExecuteResponse>(res, 'Swap execute')
 }
 
 // Legacy external Uniswap links (prefer in-app SwapModal)

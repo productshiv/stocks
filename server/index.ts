@@ -31,6 +31,7 @@ import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlis
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from './chains.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchSwapQuote } from './swap.js'
+import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { registerNotificationStream } from './notificationHub.js'
 
 const STOCK_TICKERS: Record<string, string> = {
@@ -312,7 +313,7 @@ async function getChartCloses(symbol: string, sector: string, candles: number): 
 // ── Express app ─────────────────────────────────────────────────────────────
 const app = express()
 app.use(cors())
-app.use(express.json())
+app.use(express.json({ limit: '5mb' }))
 
 // Health
 app.get('/api/health', (_req, res) => {
@@ -517,10 +518,10 @@ app.post('/api/swap/quote', async (req, res) => {
   }
   try {
     const quote = await fetchSwapQuote(tatum, parsed.data)
-    if (!quote) {
+    if (!quote?.transactionRequest) {
       res.status(404).json({ error: 'No swap route found — tried Tatum DeFi and Li.Fi aggregators' }); return
     }
-    res.json(quote)
+    res.json(publicSwapQuotePayload(quote))
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Quote failed' })
   }
@@ -531,18 +532,19 @@ app.post('/api/swap/execute', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }
+  const txSchema = z.object({
+    to: z.string(),
+    data: z.string(),
+    value: z.union([z.string(), z.number()]).transform(v => String(v)),
+    gasLimit: z.union([z.string(), z.number()]).optional().transform(v => (v == null ? undefined : String(v))),
+    chainId: z.union([z.string(), z.number()]).optional().transform(v => (v == null ? undefined : Number(v))),
+  })
   const schema = z.object({
     clientId: z.string().min(1),
     share: z.string().min(1),
     chain: z.string(),
     walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-    transactionRequest: z.object({
-      to: z.string(),
-      data: z.string(),
-      value: z.string(),
-      gasLimit: z.string().optional(),
-      chainId: z.number().optional(),
-    }),
+    transactionRequest: txSchema,
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -566,7 +568,10 @@ app.post('/api/swap/execute', async (req, res) => {
     'monad-mainnet': WalletChain.MONAD_MAINNET,
   }
   const walletChain = chainMap[parsed.data.chain] ?? WalletChain.BASE_MAINNET
-  const tx = parsed.data.transactionRequest
+  const tx = normalizeSwapTransaction(parsed.data.transactionRequest, 8453)
+  if (!tx) {
+    res.status(400).json({ error: 'Invalid transaction data' }); return
+  }
 
   try {
     const signingToken = await resolveClientSigningToken(tatumWallets, record)
@@ -980,12 +985,12 @@ app.post('/api/wallet/rehydrate', async (req, res) => {
 const distPath = resolve(__dirname, '../dist')
 if (existsSync(distPath)) {
   app.use(express.static(distPath))
-  // SPA fallback — never intercept /api routes
+  // JSON 404 for unknown API routes (never return SPA HTML for /api)
+  app.all('/api/{*path}', (req, res) => {
+    res.status(404).json({ error: `API route not found: ${req.method} ${req.path}` })
+  })
+  // SPA fallback for client-side routes only
   app.get('/{*path}', (req, res) => {
-    if (req.path.startsWith('/api')) {
-      res.status(404).json({ error: 'Not found' })
-      return
-    }
     res.sendFile(resolve(distPath, 'index.html'))
   })
   console.log(`[server] Serving static build from ${distPath}`)

@@ -113,29 +113,59 @@ export async function simulateTransaction(
   await rpcRequest(chain, apiKey, 'eth_call', [{ from, to: tx.to, data, value }, 'latest'])
 }
 
+export async function waitForPredicate(
+  predicate: () => Promise<boolean>,
+  timeoutMs: number,
+  intervalMs = 2_000,
+  errorMessage = 'Timed out waiting for confirmation',
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await predicate()) return
+    await new Promise(r => setTimeout(r, intervalMs))
+  }
+  throw new Error(errorMessage)
+}
+
+async function fetchReceipt(
+  chain: string,
+  apiKey: string,
+  txHash: string,
+): Promise<{ status?: string } | null> {
+  const urls = [rpcUrl(chain, apiKey), portalSignRpcUrl(chain)]
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'eth_getTransactionReceipt',
+          params: [txHash],
+        }),
+        signal: AbortSignal.timeout(15_000),
+      })
+      const json = await res.json() as { result?: { status?: string } | null }
+      if (json.result) return json.result
+    } catch {
+      // try next RPC
+    }
+  }
+  return null
+}
+
 export async function waitForReceipt(
   chain: string,
   apiKey: string,
   txHash: string,
   timeoutMs = 90_000,
 ): Promise<void> {
-  const url = rpcUrl(chain, apiKey)
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'eth_getTransactionReceipt',
-        params: [txHash],
-      }),
-      signal: AbortSignal.timeout(15_000),
-    })
-    const json = await res.json() as { result?: { status?: string } | null }
-    if (json.result) {
-      if (json.result.status === '0x0') throw new Error('Transaction reverted on chain')
+    const receipt = await fetchReceipt(chain, apiKey, txHash)
+    if (receipt) {
+      if (receipt.status === '0x0') throw new Error('Transaction reverted on chain')
       return
     }
     await new Promise(r => setTimeout(r, 2_000))

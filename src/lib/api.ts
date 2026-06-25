@@ -249,6 +249,10 @@ async function pollSignJob(
       return { transactionHash: job.transactionHash }
     }
     if (job.status === 'failed') {
+      if (escapeHatch) {
+        const escaped = await escapeHatch().catch(() => null)
+        if (escaped) return escaped
+      }
       throw new Error(job.error ?? 'Transaction failed')
     }
   }

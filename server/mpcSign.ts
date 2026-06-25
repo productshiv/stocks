@@ -4,8 +4,9 @@ import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
+import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
 import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError } from './gasSponsorship.js'
+import { tryBridgeRecovery, bridgeRecoveryMessage } from './bridgeRecovery.js'
 
 const MAX_UINT256 = (2n ** 256n - 1n)
 
@@ -37,6 +38,9 @@ export function formatMpcSignError(err: unknown): string {
   ) {
     return 'Bridge route expired or could not be executed — click Bridge again to fetch a fresh route. '
       + 'Your funds stay on the source chain until the bridge succeeds.'
+  }
+  if (base.includes('Timed out waiting for transaction confirmation')) {
+    return 'Confirmation is slow — check your portfolio; the bridge may still complete in a few minutes.'
   }
   return gasHint ? `${gasHint} (${base})` : base
 }
@@ -94,6 +98,9 @@ async function portalSignAndSend(opts: {
 
   const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
   const transactionHash = hash.replace(/^"(.*)"$/, '$1')
+  if (!transactionHash || transactionHash === '0x' || transactionHash.length < 10) {
+    throw new Error('Portal did not return a transaction hash')
+  }
   if (opts.waitForReceipt !== false) {
     await waitForReceipt(opts.chain, opts.apiKey, transactionHash, opts.receiptTimeoutMs ?? 90_000)
   }
@@ -117,6 +124,8 @@ export async function runMpcSignJob(opts: {
   receiptTimeoutMs?: number
   /** Complete the async job when the tx is submitted, not after receipt (bridge UX). */
   releaseJobOnSubmit?: boolean
+  bridgeAmount?: string
+  bridgeSymbol?: string
   onSuccess?: (transactionHash: string) => Promise<void>
   onFailure?: () => Promise<void>
 }): Promise<void> {
@@ -156,7 +165,19 @@ export async function runMpcSignJob(opts: {
           chain,
           label: 'Token approval',
           receiptTimeoutMs: opts.receiptTimeoutMs,
+          waitForReceipt: !opts.releaseJobOnSubmit,
         })
+        if (opts.releaseJobOnSubmit) {
+          await waitForPredicate(
+            async () => {
+              const current = await erc20Allowance(chain, apiKey, opts.sellToken!, walletAddress, opts.approvalAddress!)
+              return current >= required
+            },
+            opts.receiptTimeoutMs ?? 120_000,
+            2_000,
+            'Approval submitted but allowance not confirmed in time',
+          )
+        }
       }
     }
 
@@ -191,6 +212,29 @@ export async function runMpcSignJob(opts: {
 
     console.log(`[${prefix}] job ${jobId.slice(0, 8)} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)
   } catch (err) {
+    if (opts.releaseJobOnSubmit && opts.bridgeAmount && opts.bridgeSymbol) {
+      const recovered = await tryBridgeRecovery({
+        apiKey,
+        walletAddress,
+        sourceChain: chain,
+        symbol: opts.bridgeSymbol,
+        amount: opts.bridgeAmount,
+      }).catch(() => null)
+      if (recovered) {
+        const transactionHash = '0x'
+        completeSwapJob(jobId, transactionHash)
+        if (opts.onSuccess) {
+          try {
+            await opts.onSuccess(transactionHash)
+          } catch (onErr) {
+            console.warn(`[${prefix}] job ${jobId.slice(0, 8)} onSuccess failed:`, onErr instanceof Error ? onErr.message : onErr)
+          }
+        }
+        console.log(`[${prefix}] job ${jobId.slice(0, 8)} recovered (${recovered}): ${bridgeRecoveryMessage(recovered)}`)
+        return
+      }
+    }
+
     const message = formatMpcSignError(err)
     if (opts.onFailure) await opts.onFailure()
     failSwapJob(jobId, message)

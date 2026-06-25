@@ -2,7 +2,8 @@ import { type TatumWalletsSdk, type WalletChain } from '@tatumio/wallet-sdk'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx } from './swapNormalize.js'
 import { runMpcSignJob } from './mpcSign.js'
-import { markDepositActionBridging } from './depositActions.js'
+import { markDepositActionBridging, markDepositActionCompleted, getDepositAction } from './depositActions.js'
+import { tryBridgeRecovery } from './bridgeRecovery.js'
 
 export async function runBridgeSignInBackground(opts: {
   jobId: string
@@ -19,6 +20,14 @@ export async function runBridgeSignInBackground(opts: {
   sellAmountRaw?: string | null
   actionId?: number | null
 }): Promise<void> {
+  let bridgeAmount: string | undefined
+  let bridgeSymbol: string | undefined
+  if (opts.actionId != null) {
+    const action = await getDepositAction(opts.actionId, opts.walletAddress)
+    bridgeAmount = action?.amount
+    bridgeSymbol = action?.symbol
+  }
+
   await runMpcSignJob({
     jobId: opts.jobId,
     sdk: opts.sdk,
@@ -35,9 +44,27 @@ export async function runBridgeSignInBackground(opts: {
     logPrefix: 'bridge',
     receiptTimeoutMs: 180_000,
     releaseJobOnSubmit: true,
+    bridgeAmount,
+    bridgeSymbol,
     onSuccess: async (transactionHash) => {
-      if (opts.actionId != null) {
+      if (opts.actionId == null) return
+      if (transactionHash !== '0x') {
         await markDepositActionBridging(opts.actionId, transactionHash)
+        return
+      }
+      const amount = bridgeAmount ?? '0'
+      const symbol = bridgeSymbol ?? 'USDC'
+      const recovered = await tryBridgeRecovery({
+        apiKey: opts.apiKey,
+        walletAddress: opts.walletAddress,
+        sourceChain: opts.sourceChain,
+        symbol,
+        amount,
+      }).catch(() => null)
+      if (recovered === 'dest') {
+        await markDepositActionCompleted(opts.actionId)
+      } else if (recovered === 'source') {
+        await markDepositActionBridging(opts.actionId, null)
       }
     },
   })

@@ -133,7 +133,7 @@ export async function markDepositActionReady(id: number): Promise<void> {
   )
 }
 
-export async function markDepositActionBridging(id: number, sourceTxHash: string): Promise<void> {
+export async function markDepositActionBridging(id: number, sourceTxHash: string | null): Promise<void> {
   if (!pool || !isDbReady()) return
   await pool.query(
     `UPDATE deposit_actions

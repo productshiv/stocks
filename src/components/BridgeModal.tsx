@@ -7,6 +7,7 @@ import {
   executeBridge,
   warmWalletSession,
   formatUsd,
+  checkBridgeProgress,
 } from '../lib/api'
 import { getEvmAddress } from '../lib/wallets'
 import { chainLabel } from '../lib/chains'
@@ -117,11 +118,29 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       window.dispatchEvent(new Event(DEPOSIT_REFRESH_EVENT))
       onSuccess?.(result.transactionHash)
     } catch (err) {
+      const progress = evmAddress
+        ? await checkBridgeProgress(evmAddress, action.amount).catch(() => null)
+        : null
+      if (progress?.complete) {
+        saveBridgeProgress({
+          sourceChain: action.sourceChain,
+          symbol: action.symbol,
+          amount: action.amount,
+          sourceTxHash: null,
+          startedAt: new Date().toISOString(),
+        })
+        dispatchBridgeProgressRefresh()
+        window.dispatchEvent(new Event(DEPOSIT_REFRESH_EVENT))
+        onSuccess?.('0x')
+        return
+      }
+
       const msg = err instanceof Error ? err.message : 'Bridge failed'
+      const isSlowConfirm = msg.includes('slow') || msg.includes('still processing') || msg.includes('Timed out')
       setError(
-        msg.includes('still processing')
-          ? msg
-          : `${msg} Your ${action.amount} ${action.symbol} is still on ${chainLabel(action.sourceChain)} — you can retry.`,
+        isSlowConfirm
+          ? `${msg} Check your portfolio — USDC may already be on BNB Chain.`
+          : `${msg} Your ${action.amount} ${action.symbol} may still be on ${chainLabel(action.sourceChain)} — check portfolio before retrying.`,
       )
       setStatus('')
       setSubmitted(false)

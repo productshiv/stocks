@@ -5,17 +5,21 @@ import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, tatumRpcUrl } from './evmRpc.js'
+import { ensureGasSponsorship, formatGasSponsorshipHint } from './gasSponsorship.js'
 
 const MAX_UINT256 = (2n ** 256n - 1n)
 
 function formatPortalError(err: unknown): string {
+  const gasHint = formatGasSponsorshipHint(err)
   if (err instanceof WalletsApiError) {
     const detail = err.body != null
       ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
       : ''
-    return detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
+    const base = detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
+    return gasHint ? `${gasHint} (${base})` : base
   }
-  return err instanceof Error ? err.message : 'Swap execution failed'
+  const base = err instanceof Error ? err.message : 'Swap execution failed'
+  return gasHint ? `${gasHint} (${base})` : base
 }
 
 async function portalSignAndSend(opts: {
@@ -69,6 +73,7 @@ export async function runSwapSignInBackground(opts: {
   const { jobId, sdk, record, walletChain, tx, walletAddress, share, apiKey, chain } = opts
   try {
     const t0 = Date.now()
+    await ensureGasSponsorship(opts.sdk, opts.chain)
 
     if (opts.approvalAddress && opts.sellToken && opts.sellAmountRaw) {
       const required = BigInt(opts.sellAmountRaw)

@@ -32,7 +32,7 @@ import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from 
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchSwapQuote } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
-import { registerNotificationStream } from './notificationHub.js'
+import { ensureGasSponsorship } from './gasSponsorship.js'
 import { createSwapJob, getSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 
@@ -859,6 +859,12 @@ app.post('/api/wallet/provision', async (req, res) => {
       addresses,
     })
 
+    try {
+      await ensureGasSponsorship(tatumWallets, 'base-mainnet')
+    } catch (err) {
+      console.warn('[wallet] Gas sponsorship setup on provision failed:', err instanceof Error ? err.message : err)
+    }
+
     res.json({
       clientId: created.id,
       secp256k1Share: shares.SECP256K1?.share ?? null,
@@ -906,12 +912,9 @@ app.post('/api/wallet/confirm', async (req, res) => {
 
     // Enable gas sponsorship so users can transact with USDC/USDT without holding ETH
     try {
-      await tatumWallets.custodian.updateGasSponsorship({
-        path: { chain: WalletChain.BASE_MAINNET },
-        body: { value: '0.1' },
-      })
-    } catch {
-      // Non-fatal — AA wallet still works without explicit sponsorship config
+      await ensureGasSponsorship(tatumWallets, 'base-mainnet')
+    } catch (err) {
+      console.warn('[wallet] Gas sponsorship setup failed:', err instanceof Error ? err.message : err)
     }
 
     // Re-fetch details to get the confirmed addresses
@@ -945,6 +948,7 @@ app.post('/api/wallet/session', async (req, res) => {
   }
   try {
     await resolveClientSigningToken(tatumWallets, record)
+    await ensureGasSponsorship(tatumWallets, 'base-mainnet')
     res.json({ ok: true })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Session failed' })

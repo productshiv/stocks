@@ -1,4 +1,5 @@
 import { STOCKS } from './stocks.js'
+import { USDC_BY_CHAIN, USDT_BY_CHAIN } from './chains.js'
 import {
   erc20BalanceRaw,
   erc20Decimals,
@@ -8,11 +9,30 @@ import {
 
 const NATIVE_PLACEHOLDER = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 
-/** Contracts we always check on-chain (curated list for the chain). */
+/** Contracts we always check on-chain (curated list + stables on every chain). */
 function curatedContractsForChain(chain: string): string[] {
-  return STOCKS
+  const fromStocks = STOCKS
     .filter(s => s.chain === chain && !s.isNative && s.contract.toLowerCase() !== NATIVE_PLACEHOLDER)
     .map(s => s.contract.toLowerCase())
+  const stables: string[] = []
+  const usdc = USDC_BY_CHAIN[chain]
+  const usdt = USDT_BY_CHAIN[chain]
+  if (usdc) stables.push(usdc.toLowerCase())
+  if (usdt) stables.push(usdt.toLowerCase())
+  return [...new Set([...fromStocks, ...stables])]
+}
+
+function metadataFromTatumItems(items: unknown[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const item of items) {
+    const t = item as Record<string, unknown>
+    if (t.type !== 'fungible' || !t.tokenAddress) continue
+    const addr = String(t.tokenAddress).toLowerCase()
+    const meta = t.tokenMetadata as { symbol?: string } | undefined
+    const symbol = meta?.symbol ?? (typeof t.symbol === 'string' ? t.symbol : null)
+    if (symbol) out.set(addr, String(symbol).trim())
+  }
+  return out
 }
 
 /** Token contract addresses from Tatum portfolio — balance fields are ignored. */
@@ -34,6 +54,7 @@ export interface RpcPortfolioItem {
   denominatedBalance: string
   decimals: number
   tokenAddress: string | null
+  tokenSymbol?: string | null
 }
 
 /**
@@ -53,6 +74,7 @@ export async function fetchPortfolioWithRpcBalances(opts: {
     ...contractsFromTatumItems(opts.tatumItems),
     ...curatedContractsForChain(opts.chain),
   ])
+  const tatumSymbols = metadataFromTatumItems(opts.tatumItems)
 
   const items: RpcPortfolioItem[] = []
 
@@ -91,6 +113,7 @@ export async function fetchPortfolioWithRpcBalances(opts: {
         denominatedBalance: raw.toString(),
         decimals,
         tokenAddress,
+        tokenSymbol: tatumSymbols.get(tokenAddress) ?? null,
       })
     } catch (err) {
       console.warn(`[portfolio] ERC-20 RPC balance failed ${tokenAddress}:`, err instanceof Error ? err.message : err)

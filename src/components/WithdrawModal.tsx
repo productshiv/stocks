@@ -75,7 +75,7 @@ export default function WithdrawModal({ holdings, onClose, onSuccess }: Withdraw
         clientId: walletBackup.clientId,
         share,
         chain,
-        token: symbol,
+        token: holding?.tokenAddress ? String(holding.tokenAddress) : symbol,
         amount,
         toAddress,
         walletAddress: evmAddress,
@@ -232,10 +232,10 @@ function ModalShell({
       onClick={onClose}
     >
       <div
-        className="bg-surface-card/90 border border-hairline rounded-2xl w-full max-w-md shadow-card-hover animate-slide-up backdrop-blur-2xl max-h-[90vh] overflow-y-auto"
+        className="bg-surface-card/95 border border-hairline rounded-2xl w-full max-w-md shadow-card-hover animate-slide-up backdrop-blur-2xl max-h-[90vh] overflow-hidden flex flex-col"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-hairline sticky top-0 bg-surface-card/95 backdrop-blur-xl z-10">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-hairline flex-shrink-0">
           <div>
             <h2 className="text-ink-primary font-bold text-lg font-display">{title}</h2>
             {subtitle && <p className="text-ink-muted text-xs mt-0.5">{subtitle}</p>}
@@ -247,7 +247,7 @@ function ModalShell({
             ✕
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-6 overflow-y-auto">{children}</div>
       </div>
     </div>
   )

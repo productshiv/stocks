@@ -35,6 +35,7 @@ import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormaliz
 import { ensureGasSponsorship } from './gasSponsorship.js'
 import { enrichPortfolioToken } from './xstockPortfolio.js'
 import { fetchPortfolioWithRpcBalances } from './portfolioBalances.js'
+import { resolvePortfolioSymbol } from './portfolioSymbols.js'
 import { createSwapJob, getSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
@@ -173,19 +174,15 @@ async function fetchWalletPortfolio(chain: string, addresses: string): Promise<u
   })
 }
 
-function resolvePortfolioSymbol(
+function resolvePortfolioSymbolForItem(
   chain: string,
-  tokenAddress: string | null,
+  t: Record<string, unknown>,
 ): string | null {
-  if (!tokenAddress) return chain === 'polygon-mainnet' ? 'POL' : 'ETH'
-  return CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? null
+  const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
+  return resolvePortfolioSymbol(chain, tokenAddress, t)
 }
 
-const CONTRACT_SYMBOLS = Object.fromEntries(
-  STOCKS.map(s => [s.contract.toLowerCase(), s.symbol])
-)
-
-const CRYPTO_SYMBOLS = new Set(['ETH', 'WBTC', 'LINK', 'UNI', 'AAVE', 'USDT', 'USDC'])
+const CRYPTO_SYMBOLS = new Set(['ETH', 'WBTC', 'LINK', 'UNI', 'AAVE', 'USDT', 'USDC', 'BNB'])
 
 // ── Yahoo quote cache for xStocks (60s TTL) ───────────────────────────────────
 const yahooCache = new Map<string, { change24h: number | null; ts: number }>()
@@ -758,9 +755,9 @@ app.get('/api/portfolio', async (req, res) => {
     const enriched = (await Promise.all(
       items.map(async (item: unknown) => {
         const t = item as Record<string, unknown>
-        const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
-        const symbol = resolvePortfolioSymbol(chain, tokenAddress)
+        const symbol = resolvePortfolioSymbolForItem(chain, t)
         if (!symbol) return null
+        const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
         return enrichPortfolioToken(t, {
           chain,
           symbol,
@@ -801,9 +798,9 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
         byChain.flatMap(({ chain, items }) =>
           items.map(async (item) => {
             const t = item as Record<string, unknown>
-            const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
-            const symbol = resolvePortfolioSymbol(chain, tokenAddress)
+            const symbol = resolvePortfolioSymbolForItem(chain, t)
             if (!symbol) return null
+            const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
             return enrichPortfolioToken(t, {
               chain,
               symbol,

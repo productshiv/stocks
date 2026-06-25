@@ -15,13 +15,14 @@ export interface WithdrawRequest {
   toAddress: string
 }
 
-function tokenContract(chain: string, symbol: string): string | null {
-  const upper = symbol.toUpperCase()
+function tokenContract(chain: string, token: string): string | null {
+  const upper = token.toUpperCase()
+  if (token.startsWith('0x') && token.length === 42) return token
   if (upper === 'BNB' || upper === 'ETH' || upper === 'POL' || upper === 'MON') return 'NATIVE'
   if (upper === 'USDC') return USDC_BY_CHAIN[chain] ?? null
   if (upper === 'USDT') return USDT_BY_CHAIN[chain] ?? null
   const stock = STOCKS.find(
-    s => s.chain === chain && (s.symbol.toUpperCase() === upper || s.contract.toLowerCase() === symbol.toLowerCase()),
+    s => s.chain === chain && (s.symbol.toUpperCase() === upper || s.contract.toLowerCase() === token.toLowerCase()),
   )
   if (stock && !stock.isNative) return stock.contract
   return null

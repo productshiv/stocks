@@ -1,4 +1,4 @@
-import { type TatumWalletsSdk, type WalletChain } from '@tatumio/wallet-sdk'
+import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
 import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
@@ -7,6 +7,16 @@ import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { erc20Allowance, erc20ApproveCalldata, waitForReceipt } from './evmRpc.js'
 
 const MAX_UINT256 = (2n ** 256n - 1n)
+
+function formatPortalError(err: unknown): string {
+  if (err instanceof WalletsApiError) {
+    const detail = err.body != null
+      ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
+      : ''
+    return detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
+  }
+  return err instanceof Error ? err.message : 'Swap execution failed'
+}
 
 async function portalSignAndSend(opts: {
   sdk: TatumWalletsSdk
@@ -99,8 +109,11 @@ export async function runSwapSignInBackground(opts: {
     completeSwapJob(jobId, transactionHash)
     console.log(`[swap] job ${jobId.slice(0, 8)} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Swap execution failed'
+    const message = formatPortalError(err)
     failSwapJob(jobId, message)
     console.warn(`[swap] job ${jobId.slice(0, 8)} failed:`, message)
+    if (err instanceof WalletsApiError && err.body != null) {
+      console.warn(`[swap] portal body:`, err.body)
+    }
   }
 }

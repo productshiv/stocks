@@ -230,10 +230,17 @@ async function pollSignJob(
   jobId: string,
   onProgress?: (status: SwapJobResponse['status']) => void,
   timeoutMs = 180_000,
+  escapeHatch?: () => Promise<{ transactionHash: string } | null>,
 ): Promise<{ transactionHash: string }> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await sleep(2_000)
+
+    if (escapeHatch) {
+      const escaped = await escapeHatch().catch(() => null)
+      if (escaped) return escaped
+    }
+
     const statusRes = await fetch(`/api/swap/jobs/${encodeURIComponent(jobId)}`)
     const job = await readJsonResponse<SwapJobResponse>(statusRes, 'Job status')
     onProgress?.(job.status)
@@ -245,6 +252,12 @@ async function pollSignJob(
       throw new Error(job.error ?? 'Transaction failed')
     }
   }
+
+  if (escapeHatch) {
+    const escaped = await escapeHatch().catch(() => null)
+    if (escaped) return escaped
+  }
+
   throw new Error('Transaction is still processing — check your wallet explorer or try again')
 }
 
@@ -269,6 +282,7 @@ export async function executeBridge(opts: {
   share: string
   sourceChain: string
   walletAddress: string
+  amount?: string
   transactionRequest: NonNullable<BridgeQuoteResponse['transactionRequest']>
   approvalAddress?: string | null
   sellToken?: string | null
@@ -288,7 +302,16 @@ export async function executeBridge(opts: {
   }
 
   const { jobId } = started as SwapExecuteStartResponse
-  return pollSignJob(jobId, opts.onProgress, 300_000)
+  const escapeHatch = opts.walletAddress
+    ? async () => {
+        const progress = await checkBridgeProgress(opts.walletAddress, opts.amount ?? '0')
+        if (!progress.complete) return null
+        const statusRes = await fetch(`/api/swap/jobs/${encodeURIComponent(jobId)}`)
+        const job = await readJsonResponse<SwapJobResponse>(statusRes, 'Job status')
+        return { transactionHash: job.transactionHash ?? '0x' }
+      }
+    : undefined
+  return pollSignJob(jobId, opts.onProgress, 120_000, escapeHatch)
 }
 
 export async function executeWithdraw(opts: {

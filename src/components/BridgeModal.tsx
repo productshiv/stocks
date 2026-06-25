@@ -28,12 +28,13 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(true)
   const [executing, setExecuting] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState('')
   const [quote, setQuote] = useState<BridgeQuoteResponse | null>(null)
   const [status, setStatus] = useState('')
 
   const isSolana = action.sourceChain === 'solana-mainnet'
-  const blockDismiss = executing || Boolean(error)
+  const blockDismiss = executing && !submitted
 
   useEffect(() => {
     if (!walletBackup?.clientId) return
@@ -87,11 +88,13 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       setQuote(freshQuote)
 
       setStatus('Submitting on ' + chainLabel(action.sourceChain) + '…')
+      setSubmitted(true)
       const result = await executeBridge({
         clientId: walletBackup.clientId,
         share,
         sourceChain: action.sourceChain,
         walletAddress: evmAddress,
+        amount: action.amount,
         transactionRequest: freshQuote.transactionRequest,
         approvalAddress: freshQuote.approvalAddress,
         sellToken: freshQuote.sellToken,
@@ -121,6 +124,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
           : `${msg} Your ${action.amount} ${action.symbol} is still on ${chainLabel(action.sourceChain)} — you can retry.`,
       )
       setStatus('')
+      setSubmitted(false)
       sessionStorage.removeItem(`bridge-dismissed-${action.id}`)
       window.dispatchEvent(new Event(DEPOSIT_REFRESH_EVENT))
     } finally {
@@ -201,7 +205,10 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
               </div>
 
               <p className="text-ink-muted text-xs leading-relaxed">
-                Step 1 signs on {chainLabel(action.sourceChain)} (gas sponsored). Step 2 delivers USDC on BNB Chain — usually 2–10 minutes via the bridge. You can close this after step 1 confirms.
+                Step 1 signs on {chainLabel(action.sourceChain)} (gas sponsored). Step 2 delivers USDC on BNB Chain — usually 2–10 minutes via the bridge.
+                {submitted
+                  ? ' You can close this window — we track delivery on your portfolio.'
+                  : ' You can close after step 1 submits.'}
               </p>
 
               <div>
@@ -224,6 +231,27 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
 
               {status && (
                 <p className="text-primary text-sm text-center leading-relaxed">{status}</p>
+              )}
+
+              {submitted && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveBridgeProgress({
+                      sourceChain: action.sourceChain,
+                      symbol: action.symbol,
+                      amount: action.amount,
+                      sourceTxHash: null,
+                      startedAt: new Date().toISOString(),
+                    })
+                    dispatchBridgeProgressRefresh()
+                    window.dispatchEvent(new Event(DEPOSIT_REFRESH_EVENT))
+                    onClose()
+                  }}
+                  className="w-full btn-ghost border border-hairline text-sm"
+                >
+                  Close — track on portfolio
+                </button>
               )}
 
               <button

@@ -34,6 +34,7 @@ export async function runBridgeSignInBackground(opts: {
     sellAmountRaw: opts.sellAmountRaw,
     logPrefix: 'bridge',
     receiptTimeoutMs: 180_000,
+    releaseJobOnSubmit: true,
     onSuccess: async (transactionHash) => {
       if (opts.actionId != null) {
         await markDepositActionBridging(opts.actionId, transactionHash)

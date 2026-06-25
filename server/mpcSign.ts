@@ -52,6 +52,8 @@ async function portalSignAndSend(opts: {
   chain: string
   label: string
   receiptTimeoutMs?: number
+  /** When false, return as soon as Portal submits — do not block on receipt (bridges). */
+  waitForReceipt?: boolean
 }): Promise<string> {
   const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
   const client = opts.sdk.initClient({ token: signingToken })
@@ -92,7 +94,9 @@ async function portalSignAndSend(opts: {
 
   const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
   const transactionHash = hash.replace(/^"(.*)"$/, '$1')
-  await waitForReceipt(opts.chain, opts.apiKey, transactionHash, opts.receiptTimeoutMs ?? 90_000)
+  if (opts.waitForReceipt !== false) {
+    await waitForReceipt(opts.chain, opts.apiKey, transactionHash, opts.receiptTimeoutMs ?? 90_000)
+  }
   return transactionHash
 }
 
@@ -111,6 +115,8 @@ export async function runMpcSignJob(opts: {
   sellAmountRaw?: string | null
   logPrefix?: string
   receiptTimeoutMs?: number
+  /** Complete the async job when the tx is submitted, not after receipt (bridge UX). */
+  releaseJobOnSubmit?: boolean
   onSuccess?: (transactionHash: string) => Promise<void>
   onFailure?: () => Promise<void>
 }): Promise<void> {
@@ -165,11 +171,24 @@ export async function runMpcSignJob(opts: {
       chain,
       label: 'Transaction signing',
       receiptTimeoutMs: opts.receiptTimeoutMs,
+      waitForReceipt: !opts.releaseJobOnSubmit,
     })
 
-    if (opts.onSuccess) await opts.onSuccess(transactionHash)
-
     completeSwapJob(jobId, transactionHash)
+    if (opts.onSuccess) {
+      try {
+        await opts.onSuccess(transactionHash)
+      } catch (err) {
+        console.warn(`[${prefix}] job ${jobId.slice(0, 8)} onSuccess failed:`, err instanceof Error ? err.message : err)
+      }
+    }
+
+    if (opts.releaseJobOnSubmit) {
+      void waitForReceipt(chain, apiKey, transactionHash, opts.receiptTimeoutMs ?? 180_000).catch(err => {
+        console.warn(`[${prefix}] job ${jobId.slice(0, 8)} receipt wait:`, err instanceof Error ? err.message : err)
+      })
+    }
+
     console.log(`[${prefix}] job ${jobId.slice(0, 8)} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)
   } catch (err) {
     const message = formatMpcSignError(err)

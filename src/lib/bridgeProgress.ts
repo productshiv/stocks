@@ -2,7 +2,7 @@ export interface BridgeProgress {
   sourceChain: string
   symbol: string
   amount: string
-  sourceTxHash: string
+  sourceTxHash: string | null
   startedAt: string
 }
 

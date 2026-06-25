@@ -6,6 +6,14 @@ export interface NormalizedSwapTx {
   chainId?: number
 }
 
+/** Fresh swap route fields returned when re-quoting before sign. */
+export interface SwapRouteUpdate {
+  tx: NormalizedSwapTx
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
+}
+
 /** Normalize Li.Fi / Tatum tx fields for MPC signing and JSON round-trips. */
 export function normalizeSwapTransaction(
   tx: {

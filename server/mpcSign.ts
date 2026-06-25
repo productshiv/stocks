@@ -1,10 +1,11 @@
 import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
 import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
-import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
+import { type NormalizedSwapTx, type SwapRouteUpdate, toPortalEthSignParams, formatRawAmount } from './swapNormalize.js'
+import { USDC_BY_CHAIN } from './chains.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
+import { erc20Allowance, erc20ApproveCalldata, erc20BalanceRaw, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
 import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError } from './gasSponsorship.js'
 import { tryBridgeRecovery, bridgeRecoveryMessage } from './bridgeRecovery.js'
 
@@ -33,6 +34,7 @@ export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap'): st
   } else {
     base = err instanceof Error ? err.message : 'Transaction failed'
   }
+  if (base.includes('Insufficient USDC')) return base
   if (
     base.includes('TX_BUILD_FAILED')
     || base.includes('execution reverted')
@@ -145,68 +147,102 @@ export async function runMpcSignJob(opts: {
   bridgeSymbol?: string
   onSuccess?: (transactionHash: string) => Promise<void>
   onFailure?: () => Promise<void>
-  /** Re-fetch route calldata after approval, right before the main tx (swaps). */
-  beforeMainTx?: () => Promise<NormalizedSwapTx | null | void>
+  /** Re-fetch route calldata and approval fields before sign (swaps). */
+  beforeMainTx?: () => Promise<SwapRouteUpdate | null | void>
 }): Promise<void> {
   const {
     jobId, sdk, record, walletChain, walletAddress, share, apiKey, chain,
   } = opts
   let tx = opts.tx
+  let approvalAddress = opts.approvalAddress
+  let sellToken = opts.sellToken
+  let sellAmountRaw = opts.sellAmountRaw
   const prefix = opts.logPrefix ?? 'mpc'
   const signKind: MpcSignKind = opts.signKind ?? (prefix === 'bridge' ? 'bridge' : 'swap')
+
+  async function applyRouteUpdate(update: SwapRouteUpdate | null | void): Promise<void> {
+    if (!update) return
+    tx = update.tx
+    if (update.approvalAddress !== undefined) approvalAddress = update.approvalAddress
+    if (update.sellToken !== undefined) sellToken = update.sellToken
+    if (update.sellAmountRaw !== undefined) sellAmountRaw = update.sellAmountRaw
+  }
+
+  async function ensureSellBalance(): Promise<void> {
+    if (!sellToken || !sellAmountRaw || isNativeToken(sellToken)) return
+    const required = BigInt(sellAmountRaw)
+    const balance = await erc20BalanceRaw(chain, apiKey, sellToken, walletAddress)
+    if (balance < required) {
+      const usdc = Object.values(USDC_BY_CHAIN).map(a => a.toLowerCase())
+      const decimals = usdc.includes(sellToken.toLowerCase()) ? 6 : 18
+      const have = formatRawAmount(balance.toString(), decimals)
+      const need = formatRawAmount(required.toString(), decimals)
+      throw new Error(
+        `Insufficient USDC on chain — wallet has ${have} but this swap needs ${need}. `
+        + 'Deposit or bridge USDC to BNB Chain first.',
+      )
+    }
+  }
+
+  async function ensureTokenApproval(): Promise<void> {
+    if (
+      !approvalAddress
+      || !sellToken
+      || !sellAmountRaw
+      || isNativeToken(sellToken)
+    ) return
+
+    const required = BigInt(sellAmountRaw)
+    const allowance = await erc20Allowance(chain, apiKey, sellToken, walletAddress, approvalAddress)
+    if (allowance >= required) return
+
+    console.log(`[${prefix}] job ${jobId.slice(0, 8)} approving token for route…`)
+    const approveTx: NormalizedSwapTx = {
+      to: sellToken,
+      data: erc20ApproveCalldata(approvalAddress, MAX_UINT256),
+      value: '0',
+      gasLimit: '120000',
+      chainId: tx.chainId,
+    }
+    await portalSignAndSend({
+      sdk,
+      record,
+      walletChain,
+      walletAddress,
+      share,
+      tx: approveTx,
+      apiKey,
+      chain,
+      label: 'Token approval',
+      signKind,
+      receiptTimeoutMs: opts.receiptTimeoutMs,
+      waitForReceipt: !opts.releaseJobOnSubmit,
+    })
+    if (opts.releaseJobOnSubmit) {
+      await waitForPredicate(
+        async () => {
+          const current = await erc20Allowance(chain, apiKey, sellToken!, walletAddress, approvalAddress!)
+          return current >= required
+        },
+        opts.receiptTimeoutMs ?? 120_000,
+        2_000,
+        'Approval submitted but allowance not confirmed in time',
+      )
+    }
+  }
+
   try {
     const t0 = Date.now()
     await ensureGasSponsorship(opts.sdk, opts.chain)
 
-    if (
-      opts.approvalAddress
-      && opts.sellToken
-      && opts.sellAmountRaw
-      && !isNativeToken(opts.sellToken)
-    ) {
-      const required = BigInt(opts.sellAmountRaw)
-      const allowance = await erc20Allowance(chain, apiKey, opts.sellToken, walletAddress, opts.approvalAddress)
-      if (allowance < required) {
-        console.log(`[${prefix}] job ${jobId.slice(0, 8)} approving token for route…`)
-        const approveTx: NormalizedSwapTx = {
-          to: opts.sellToken,
-          data: erc20ApproveCalldata(opts.approvalAddress, MAX_UINT256),
-          value: '0',
-          gasLimit: '120000',
-          chainId: tx.chainId,
-        }
-        await portalSignAndSend({
-          sdk,
-          record,
-          walletChain,
-          walletAddress,
-          share,
-          tx: approveTx,
-          apiKey,
-          chain,
-          label: 'Token approval',
-          signKind,
-          receiptTimeoutMs: opts.receiptTimeoutMs,
-          waitForReceipt: !opts.releaseJobOnSubmit,
-        })
-        if (opts.releaseJobOnSubmit) {
-          await waitForPredicate(
-            async () => {
-              const current = await erc20Allowance(chain, apiKey, opts.sellToken!, walletAddress, opts.approvalAddress!)
-              return current >= required
-            },
-            opts.receiptTimeoutMs ?? 120_000,
-            2_000,
-            'Approval submitted but allowance not confirmed in time',
-          )
-        }
-      }
-    }
+    await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx() : null)
+    await ensureSellBalance()
+    await ensureTokenApproval()
 
-    if (opts.beforeMainTx) {
-      const refreshed = await opts.beforeMainTx()
-      if (refreshed) tx = refreshed
-    }
+    // Li.Fi routes expire quickly — refresh again after approval, then re-approve if spender changed.
+    await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx() : null)
+    await ensureSellBalance()
+    await ensureTokenApproval()
 
     let transactionHash: string
     try {
@@ -230,8 +266,9 @@ export async function runMpcSignJob(opts: {
         || msg.includes('would fail')
         || msg.includes('TX_BUILD_FAILED')
       if (retryable && opts.beforeMainTx) {
-        const refreshed = await opts.beforeMainTx()
-        if (refreshed) tx = refreshed
+        await applyRouteUpdate(await opts.beforeMainTx())
+        await ensureSellBalance()
+        await ensureTokenApproval()
         transactionHash = await portalSignAndSend({
           sdk,
           record,

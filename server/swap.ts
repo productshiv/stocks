@@ -138,6 +138,11 @@ function pickBestQuote(quotes: Array<SwapQuoteResult | null>): SwapQuoteResult |
   if (valid.length === 0) return null
 
   return valid.sort((a, b) => {
+    // Tatum DeFi routes tend to execute more reliably through gasless AA wallets.
+    if (a.provider !== b.provider) {
+      if (a.provider === 'tatum') return -1
+      if (b.provider === 'tatum') return 1
+    }
     try {
       const diff = BigInt(b.toAmount) - BigInt(a.toAmount)
       if (diff > 0n) return 1
@@ -244,7 +249,7 @@ async function fetchLifiSwapQuote(opts: {
     fromAddress: opts.walletAddress,
     toAddress: opts.walletAddress,
     integrator: INTEGRATOR,
-    slippage: '0.03',
+    slippage: '0.05',
     order: 'CHEAPEST',
   })
 

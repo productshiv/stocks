@@ -1,6 +1,6 @@
 import { type TatumWalletsSdk, type WalletChain } from '@tatumio/wallet-sdk'
 import { type ClientRecord } from './walletStore.js'
-import { type NormalizedSwapTx } from './swapNormalize.js'
+import { type SwapRouteUpdate } from './swapNormalize.js'
 import { runMpcSignJob } from './mpcSign.js'
 import { fetchSwapQuote } from './swap.js'
 
@@ -12,7 +12,7 @@ export async function runSwapSignInBackground(opts: {
   record: ClientRecord
   walletChain: WalletChain
   chain: string
-  tx: NormalizedSwapTx
+  tx: SwapRouteUpdate['tx']
   walletAddress: string
   share: string
   apiKey: string
@@ -33,21 +33,19 @@ export async function runSwapSignInBackground(opts: {
   let sellToken = opts.sellToken
   let sellAmountRaw = opts.sellAmountRaw
 
-  async function pullFreshRoute(): Promise<NormalizedSwapTx> {
-    if (!opts.quoteRefresh || !opts.tatumGet) return tx
+  async function pullFreshRoute(): Promise<SwapRouteUpdate> {
+    if (!opts.quoteRefresh || !opts.tatumGet) {
+      return { tx, approvalAddress, sellToken, sellAmountRaw }
+    }
     const quote = await fetchSwapQuote(opts.tatumGet, opts.quoteRefresh)
     if (!quote?.transactionRequest) {
-      throw new Error('No swap route right now — tap Buy again to refresh the quote.')
+      throw new Error('No swap route right now — tap Retry with fresh quote.')
     }
     tx = quote.transactionRequest
     approvalAddress = quote.approvalAddress
     sellToken = quote.sellToken
     sellAmountRaw = quote.sellAmountRaw
-    return tx
-  }
-
-  if (opts.quoteRefresh && opts.tatumGet) {
-    await pullFreshRoute()
+    return { tx, approvalAddress, sellToken, sellAmountRaw }
   }
 
   await runMpcSignJob({

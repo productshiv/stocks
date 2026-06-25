@@ -4,7 +4,7 @@ import {
   NATIVE_TOKEN,
   lifiChainId,
 } from './chains.js'
-import { normalizeSwapTransaction } from './swapNormalize.js'
+import { normalizeSwapTransaction, enrichQuoteDisplay } from './swapNormalize.js'
 
 const LIFI_BASE = 'https://li.quest/v1'
 const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
@@ -21,6 +21,7 @@ export interface SwapQuoteResult {
   provider: 'tatum' | 'lifi'
   fromAmount: string
   toAmount: string
+  toAmountHuman: string
   toAmountUsd: string | null
   tool: string | null
   expiresAt: number | null
@@ -178,6 +179,7 @@ async function fetchTatumSwapQuote(
       provider: 'tatum',
       fromAmount: opts.amount,
       toAmount: best.buyAmount,
+      toAmountHuman: '',
       toAmountUsd: null,
       tool: best.protocol,
       expiresAt: best.expiresAt,
@@ -238,6 +240,7 @@ async function fetchLifiSwapQuote(opts: {
       provider: 'lifi',
       fromAmount: opts.amount,
       toAmount: quote.estimate?.toAmount ?? '0',
+      toAmountHuman: '',
       toAmountUsd: quote.estimate?.toAmountUSD ?? null,
       tool: quote.tool ?? 'lifi',
       expiresAt: null,
@@ -262,9 +265,14 @@ export async function fetchSwapQuote(
     walletAddress: string
   },
 ): Promise<SwapQuoteResult | null> {
+  const isBuy = opts.side === 'buy'
+  const buyDecimals = isBuy ? (opts.tokenDecimals ?? 18) : 6
+
   const [tatum, lifi] = await Promise.all([
     fetchTatumSwapQuote(tatumGet, opts),
     fetchLifiSwapQuote(opts),
   ])
-  return pickBestQuote([tatum, lifi])
+  const best = pickBestQuote([tatum, lifi])
+  if (!best) return null
+  return enrichQuoteDisplay(best, { amount: opts.amount, side: opts.side }, buyDecimals)
 }

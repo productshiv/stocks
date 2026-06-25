@@ -109,6 +109,7 @@ export interface SwapQuoteResponse {
   provider?: 'tatum' | 'lifi'
   fromAmount: string
   toAmount: string
+  toAmountHuman?: string
   toAmountUsd: string | null
   tool: string | null
   expiresAt?: number | null
@@ -125,4 +126,16 @@ export interface SwapQuoteResponse {
 
 export interface SwapExecuteResponse {
   transactionHash: string
+}
+
+export interface SwapExecuteStartResponse {
+  jobId: string
+  status: 'pending'
+}
+
+export interface SwapJobResponse {
+  jobId: string
+  status: 'pending' | 'done' | 'failed'
+  transactionHash: string | null
+  error: string | null
 }

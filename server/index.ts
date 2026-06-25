@@ -33,6 +33,8 @@ import { fetchStockProfile } from './yahooProfile.js'
 import { fetchSwapQuote } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { registerNotificationStream } from './notificationHub.js'
+import { createSwapJob, getSwapJob } from './swapJobs.js'
+import { runSwapSignInBackground } from './swapExecute.js'
 
 const STOCK_TICKERS: Record<string, string> = {
   NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
@@ -527,7 +529,7 @@ app.post('/api/swap/quote', async (req, res) => {
   }
 })
 
-// POST /api/swap/execute — sign & broadcast via Tatum MPC wallet
+// POST /api/swap/execute — queue MPC sign (responds before Cloudflare/proxy timeout)
 app.post('/api/swap/execute', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
@@ -573,31 +575,32 @@ app.post('/api/swap/execute', async (req, res) => {
     res.status(400).json({ error: 'Invalid transaction data' }); return
   }
 
-  try {
-    const signingToken = await resolveClientSigningToken(tatumWallets, record)
-    const client = tatumWallets.initClient({ token: signingToken })
-    const result = await client.sign({
-      body: {
-        method: 'eth_sendTransaction',
-        params: [{
-          from: parsed.data.walletAddress,
-          to: tx.to,
-          data: tx.data,
-          value: tx.value,
-          ...(tx.gasLimit ? { gas: tx.gasLimit } : {}),
-        }],
-        share: parsed.data.share,
-        chainId: walletChain,
-        to: parsed.data.walletAddress,
-        sponsorGas: true,
-      },
-    })
+  const job = createSwapJob()
+  res.status(202).json({ jobId: job.id, status: 'pending' })
 
-    const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
-    res.json({ transactionHash: hash.replace(/^"(.*)"$/, '$1') })
-  } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Swap execution failed' })
+  void runSwapSignInBackground({
+    jobId: job.id,
+    sdk: tatumWallets,
+    record,
+    walletChain,
+    tx,
+    walletAddress: parsed.data.walletAddress,
+    share: parsed.data.share,
+  })
+})
+
+// GET /api/swap/jobs/:jobId — poll async swap result
+app.get('/api/swap/jobs/:jobId', (req, res) => {
+  const job = getSwapJob(req.params.jobId)
+  if (!job) {
+    res.status(404).json({ error: 'Swap job not found or expired' }); return
   }
+  res.json({
+    jobId: job.id,
+    status: job.status,
+    transactionHash: job.transactionHash,
+    error: job.error,
+  })
 })
 
 function userIdFromHeader(req: express.Request): string | null {
@@ -918,6 +921,28 @@ app.post('/api/wallet/confirm', async (req, res) => {
   }
 })
 
+// POST /api/wallet/session — mint & cache signing token before a slow MPC sign
+app.post('/api/wallet/session', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({ clientId: z.string().min(1) })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId is required' }); return
+  }
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+  try {
+    await resolveClientSigningToken(tatumWallets, record)
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Session failed' })
+  }
+})
+
 // POST /api/wallet/sync — link restored wallet to user + refresh addresses (no secrets)
 app.post('/api/wallet/sync', async (req, res) => {
   if (!tatumWallets) {
@@ -996,7 +1021,7 @@ if (existsSync(distPath)) {
   console.log(`[server] Serving static build from ${distPath}`)
 }
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)
   void initDb().then(ok => {
     if (ok) {
@@ -1024,3 +1049,7 @@ app.listen(PORT, () => {
       .catch(err => console.warn('[server] Failed to enable Tatum HMAC:', err instanceof Error ? err.message : err))
   }
 })
+
+server.timeout = 120_000
+server.headersTimeout = 125_000
+server.requestTimeout = 120_000

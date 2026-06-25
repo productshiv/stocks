@@ -22,7 +22,10 @@ export async function resolveClientSigningToken(
   record: ClientRecord,
 ): Promise<string> {
   if (record.clientApiKey) return record.clientApiKey
-  return mintClientSigningToken(sdk, record.id)
+  const token = await mintClientSigningToken(sdk, record.id)
+  record.clientApiKey = token
+  await walletStore.set({ ...record, clientApiKey: token })
+  return token
 }
 
 /** Pull client metadata from Tatum custodian API and persist to Postgres (no MPC shares). */

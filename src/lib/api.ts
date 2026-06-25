@@ -1,4 +1,4 @@
-import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse, StockDetail, SwapQuoteResponse, SwapExecuteResponse } from '../types'
+import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse, StockDetail, SwapQuoteResponse, SwapExecuteResponse, SwapExecuteStartResponse, SwapJobResponse } from '../types'
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
@@ -9,6 +9,11 @@ async function readJsonResponse<T>(res: Response, path = 'API'): Promise<T> {
   const text = await res.text()
   const trimmed = text.trim()
   if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+    if (res.status === 502 || res.status === 504) {
+      throw new Error(
+        `${path} timed out (${res.status}) — swap signing can take up to a minute; retry or raise the proxy timeout to 120s`,
+      )
+    }
     throw new Error(
       `${path} returned HTML instead of JSON (${res.status}) — check that the API server is running`,
     )
@@ -174,19 +179,56 @@ export async function fetchSwapQuote(opts: {
   return readJsonResponse<SwapQuoteResponse>(res, 'Swap quote')
 }
 
+export async function warmWalletSession(clientId: string): Promise<void> {
+  const res = await fetch('/api/wallet/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clientId }),
+  })
+  await readJsonResponse<{ ok: boolean }>(res, 'Wallet session')
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
 export async function executeSwap(opts: {
   clientId: string
   share: string
   chain: string
   walletAddress: string
   transactionRequest: NonNullable<SwapQuoteResponse['transactionRequest']>
+  onProgress?: (status: SwapJobResponse['status']) => void
 }): Promise<SwapExecuteResponse> {
   const res = await fetch('/api/swap/execute', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(opts),
   })
-  return readJsonResponse<SwapExecuteResponse>(res, 'Swap execute')
+  const started = await readJsonResponse<SwapExecuteStartResponse | SwapExecuteResponse>(res, 'Swap execute')
+
+  if ('transactionHash' in started && started.transactionHash) {
+    return { transactionHash: started.transactionHash }
+  }
+
+  const { jobId } = started as SwapExecuteStartResponse
+  const deadline = Date.now() + 180_000
+
+  while (Date.now() < deadline) {
+    await sleep(2_000)
+    const statusRes = await fetch(`/api/swap/jobs/${encodeURIComponent(jobId)}`)
+    const job = await readJsonResponse<SwapJobResponse>(statusRes, 'Swap status')
+    opts.onProgress?.(job.status)
+
+    if (job.status === 'done' && job.transactionHash) {
+      return { transactionHash: job.transactionHash }
+    }
+    if (job.status === 'failed') {
+      throw new Error(job.error ?? 'Swap failed')
+    }
+  }
+
+  throw new Error('Swap is still processing — check BaseScan for your wallet or try again')
 }
 
 // Legacy external Uniswap links (prefer in-app SwapModal)

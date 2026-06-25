@@ -54,6 +54,7 @@ export function publicSwapQuotePayload(quote: {
   provider: 'tatum' | 'lifi'
   fromAmount: string
   toAmount: string
+  toAmountHuman: string
   toAmountUsd: string | null
   tool: string | null
   expiresAt: number | null
@@ -65,11 +66,60 @@ export function publicSwapQuotePayload(quote: {
     provider: quote.provider,
     fromAmount: quote.fromAmount,
     toAmount: quote.toAmount,
+    toAmountHuman: quote.toAmountHuman,
     toAmountUsd: quote.toAmountUsd,
     tool: quote.tool,
     expiresAt: quote.expiresAt,
     executionModel: quote.executionModel,
     mevProtected: quote.mevProtected,
     transactionRequest: quote.transactionRequest,
+  }
+}
+
+export function formatRawAmount(raw: string, decimals: number): string {
+  try {
+    const bi = BigInt(raw || '0')
+    const base = 10n ** BigInt(decimals)
+    const whole = bi / base
+    const frac = bi % base
+    if (frac === 0n) return whole.toString()
+    const fracStr = frac.toString().padStart(decimals, '0').replace(/0+$/, '')
+    return `${whole}.${fracStr}`
+  } catch {
+    return '0'
+  }
+}
+
+export function enrichQuoteDisplay(
+  quote: {
+    provider: 'tatum' | 'lifi'
+    fromAmount: string
+    toAmount: string
+    toAmountUsd: string | null
+    tool: string | null
+    expiresAt: number | null
+    executionModel: string | null
+    mevProtected: boolean
+    transactionRequest: NormalizedSwapTx | null
+  },
+  opts: { amount: string; side: 'buy' | 'sell' },
+  buyDecimals: number,
+) {
+  const toAmountHuman = formatRawAmount(quote.toAmount, buyDecimals)
+  const fromUsd = parseFloat(opts.amount)
+  let toAmountUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : null
+
+  if (opts.side === 'buy' && !Number.isNaN(fromUsd)) {
+    // USDC in ≈ USD out; cap bogus aggregator USD (common on xStocks)
+    if (toAmountUsd == null || toAmountUsd > fromUsd * 1.02 || toAmountUsd < fromUsd * 0.5) {
+      toAmountUsd = fromUsd
+    }
+  }
+
+  return {
+    ...quote,
+    fromAmount: opts.amount,
+    toAmountHuman,
+    toAmountUsd: toAmountUsd != null && !Number.isNaN(toAmountUsd) ? String(toAmountUsd) : null,
   }
 }

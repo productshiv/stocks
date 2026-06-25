@@ -1,0 +1,157 @@
+import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
+import { resolveClientSigningToken } from './walletRehydrate.js'
+import { type ClientRecord } from './walletStore.js'
+import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
+import { withTimeout } from './timeout.js'
+import { completeSwapJob, failSwapJob } from './swapJobs.js'
+import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, portalSignRpcUrl } from './evmRpc.js'
+import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError } from './gasSponsorship.js'
+
+const MAX_UINT256 = (2n ** 256n - 1n)
+
+const NATIVE_SENTINELS = new Set([
+  '0x0000000000000000000000000000000000000000',
+  '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+])
+
+function isNativeToken(address: string): boolean {
+  return NATIVE_SENTINELS.has(address.toLowerCase())
+}
+
+export function formatMpcSignError(err: unknown): string {
+  if (err instanceof GasSponsorshipNotReadyError) return err.message
+  const gasHint = formatGasSponsorshipHint(err)
+  if (err instanceof WalletsApiError) {
+    const detail = err.body != null
+      ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
+      : ''
+    const base = detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
+    return gasHint ? `${gasHint} (${base})` : base
+  }
+  const base = err instanceof Error ? err.message : 'Transaction failed'
+  return gasHint ? `${gasHint} (${base})` : base
+}
+
+async function portalSignAndSend(opts: {
+  sdk: TatumWalletsSdk
+  record: ClientRecord
+  walletChain: WalletChain
+  walletAddress: string
+  share: string
+  tx: NormalizedSwapTx
+  apiKey: string
+  chain: string
+  label: string
+}): Promise<string> {
+  const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
+  const client = opts.sdk.initClient({ token: signingToken })
+  const details = await client.getClientDetails()
+  if (!details.isAccountAbstracted) {
+    throw new Error(
+      'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
+      + 'Create a new account to transact without holding native gas.',
+    )
+  }
+
+  const txParams = toPortalEthSignParams(opts.tx)
+
+  const result = await withTimeout(120_000, opts.label, () => client.sign({
+    body: {
+      method: 'eth_sendTransaction',
+      params: txParams,
+      share: opts.share,
+      chainId: opts.walletChain,
+      to: txParams.to,
+      rpcUrl: portalSignRpcUrl(opts.chain),
+      sponsorGas: true,
+    },
+  }))
+
+  const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
+  const transactionHash = hash.replace(/^"(.*)"$/, '$1')
+  await waitForReceipt(opts.chain, opts.apiKey, transactionHash)
+  return transactionHash
+}
+
+export async function runMpcSignJob(opts: {
+  jobId: string
+  sdk: TatumWalletsSdk
+  record: ClientRecord
+  walletChain: WalletChain
+  chain: string
+  tx: NormalizedSwapTx
+  walletAddress: string
+  share: string
+  apiKey: string
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
+  logPrefix?: string
+  onSuccess?: (transactionHash: string) => Promise<void>
+  onFailure?: () => Promise<void>
+}): Promise<void> {
+  const {
+    jobId, sdk, record, walletChain, tx, walletAddress, share, apiKey, chain,
+  } = opts
+  const prefix = opts.logPrefix ?? 'mpc'
+  try {
+    const t0 = Date.now()
+    await ensureGasSponsorship(opts.sdk, opts.chain)
+
+    if (
+      opts.approvalAddress
+      && opts.sellToken
+      && opts.sellAmountRaw
+      && !isNativeToken(opts.sellToken)
+    ) {
+      const required = BigInt(opts.sellAmountRaw)
+      const allowance = await erc20Allowance(chain, apiKey, opts.sellToken, walletAddress, opts.approvalAddress)
+      if (allowance < required) {
+        console.log(`[${prefix}] job ${jobId.slice(0, 8)} approving token for route…`)
+        const approveTx: NormalizedSwapTx = {
+          to: opts.sellToken,
+          data: erc20ApproveCalldata(opts.approvalAddress, MAX_UINT256),
+          value: '0',
+          gasLimit: '120000',
+          chainId: tx.chainId,
+        }
+        await portalSignAndSend({
+          sdk,
+          record,
+          walletChain,
+          walletAddress,
+          share,
+          tx: approveTx,
+          apiKey,
+          chain,
+          label: 'Token approval',
+        })
+      }
+    }
+
+    const transactionHash = await portalSignAndSend({
+      sdk,
+      record,
+      walletChain,
+      walletAddress,
+      share,
+      tx,
+      apiKey,
+      chain,
+      label: 'Transaction signing',
+    })
+
+    if (opts.onSuccess) await opts.onSuccess(transactionHash)
+
+    completeSwapJob(jobId, transactionHash)
+    console.log(`[${prefix}] job ${jobId.slice(0, 8)} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)
+  } catch (err) {
+    const message = formatMpcSignError(err)
+    if (opts.onFailure) await opts.onFailure()
+    failSwapJob(jobId, message)
+    console.warn(`[${prefix}] job ${jobId.slice(0, 8)} failed:`, message)
+    if (err instanceof WalletsApiError && err.body != null) {
+      console.warn(`[${prefix}] portal body:`, err.body)
+    }
+  }
+}

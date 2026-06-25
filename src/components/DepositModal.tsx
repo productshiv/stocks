@@ -83,7 +83,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
             </div>
             {!isSolana && (
               <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
-                Same address on all EVM chains. Deposits on other networks are auto-queued to bridge to BNB Chain for xStock trading.
+                Same address on all EVM chains. Deposits on other networks show a one-click bridge to BNB Chain (USDC).
               </p>
             )}
             {isSolana && !solanaAddress && (
@@ -142,7 +142,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
           </div>
 
           <p className="text-ink-muted text-xs text-center leading-relaxed">
-            Funds appear in your portfolio once confirmed. Cross-chain deposits are bridged to BNB Chain automatically.
+            Funds appear once confirmed on-chain. Cross-chain deposits can be bridged in-app from your Wallet.
           </p>
 
           <div className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-caption border ${

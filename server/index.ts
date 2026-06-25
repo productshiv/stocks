@@ -15,7 +15,9 @@ import {
 } from './walletRehydrate.js'
 import { notificationStore } from './notificationStore.js'
 import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
-import { createBridgeAction, listDepositActions } from './depositActions.js'
+import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
+import { fetchBridgeExecutableQuote, publicBridgeQuotePayload, isInAppBridgeable } from './bridge.js'
+import { runBridgeSignInBackground } from './bridgeExecute.js'
 import { linkSolanaToEvm, evmForSolana, loadWalletLinks } from './walletLinks.js'
 import { enableTatumWebhookHmac, verifyWebhookDigest } from './webhookHmac.js'
 import {
@@ -505,6 +507,113 @@ app.get('/api/deposits/actions', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load deposit actions' })
   }
+})
+
+// POST /api/bridge/quote — Li.Fi cross-chain route to BSC USDC (MPC-signable)
+app.post('/api/bridge/quote', async (req, res) => {
+  const schema = z.object({
+    sourceChain: z.string(),
+    symbol: z.string(),
+    amount: z.string(),
+    amountRaw: z.string().optional().nullable(),
+    walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    actionId: z.number().int().optional(),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid bridge quote request' }); return
+  }
+
+  if (!isInAppBridgeable(parsed.data.sourceChain, parsed.data.symbol)) {
+    res.status(400).json({ error: 'In-app bridging is not available for this chain or asset' }); return
+  }
+
+  if (parsed.data.actionId != null) {
+    const action = await getDepositAction(parsed.data.actionId, parsed.data.walletAddress)
+    if (!action) {
+      res.status(404).json({ error: 'Deposit action not found' }); return
+    }
+  }
+
+  try {
+    const quote = await fetchBridgeExecutableQuote(parsed.data)
+    if (!quote?.transactionRequest) {
+      res.status(404).json({ error: 'No bridge route found — try again or use Jumper manually' }); return
+    }
+    res.json(publicBridgeQuotePayload(quote))
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Bridge quote failed' })
+  }
+})
+
+// POST /api/bridge/execute — sign bridge tx on source chain via MPC
+app.post('/api/bridge/execute', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const txSchema = z.object({
+    to: z.string(),
+    data: z.string(),
+    value: z.union([z.string(), z.number()]).transform(v => String(v)),
+    gasLimit: z.union([z.string(), z.number()]).optional().transform(v => (v == null ? undefined : String(v))),
+    chainId: z.union([z.string(), z.number()]).optional().transform(v => (v == null ? undefined : Number(v))),
+  })
+  const schema = z.object({
+    clientId: z.string().min(1),
+    share: z.string().min(1),
+    sourceChain: z.string(),
+    walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    transactionRequest: txSchema,
+    approvalAddress: z.string().optional().nullable(),
+    sellToken: z.string().optional().nullable(),
+    sellAmountRaw: z.string().optional().nullable(),
+    actionId: z.number().int().optional().nullable(),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid bridge execute request' }); return
+  }
+
+  const record = tatumWallets
+    ? await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+      ?? await walletStore.getByEvmAddress(parsed.data.walletAddress)
+    : await walletStore.get(parsed.data.clientId)
+      ?? await walletStore.getByEvmAddress(parsed.data.walletAddress)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+
+  if (parsed.data.actionId != null) {
+    const action = await getDepositAction(parsed.data.actionId, parsed.data.walletAddress)
+    if (!action) {
+      res.status(404).json({ error: 'Deposit action not found' }); return
+    }
+  }
+
+  const walletChain = walletChainForId(parsed.data.sourceChain)
+  const tx = normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.sourceChain))
+  if (!tx) {
+    res.status(400).json({ error: 'Invalid transaction data' }); return
+  }
+
+  const job = createSwapJob()
+  res.status(202).json({ jobId: job.id, status: 'pending' })
+
+  void runBridgeSignInBackground({
+    jobId: job.id,
+    sdk: tatumWallets,
+    record,
+    walletChain,
+    sourceChain: parsed.data.sourceChain,
+    tx,
+    walletAddress: parsed.data.walletAddress,
+    share: parsed.data.share,
+    apiKey: TATUM_API_KEY,
+    approvalAddress: parsed.data.approvalAddress,
+    sellToken: parsed.data.sellToken,
+    sellAmountRaw: parsed.data.sellAmountRaw,
+    actionId: parsed.data.actionId,
+  })
 })
 
 // GET /api/stock/:symbol — profile, about, and news

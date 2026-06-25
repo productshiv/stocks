@@ -138,6 +138,24 @@ export interface SwapExecuteStartResponse {
   status: 'pending'
 }
 
+export interface BridgeQuoteResponse {
+  sourceChain: string
+  destChain: string
+  fromSymbol: string
+  toSymbol: string
+  fromAmount: string
+  fromAmountRaw: string
+  toAmount: string | null
+  toAmountHuman: string
+  toAmountUsd: string | null
+  tool: string | null
+  transactionRequest: SwapQuoteResponse['transactionRequest']
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
+  bridgeUrl?: string | null
+}
+
 export interface SwapJobResponse {
   jobId: string
   status: 'pending' | 'done' | 'failed'

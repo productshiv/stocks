@@ -1,4 +1,4 @@
-import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse, StockDetail, SwapQuoteResponse, SwapExecuteResponse, SwapExecuteStartResponse, SwapJobResponse } from '../types'
+import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse, StockDetail, SwapQuoteResponse, SwapExecuteResponse, SwapExecuteStartResponse, SwapJobResponse, BridgeQuoteResponse } from '../types'
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
@@ -215,23 +215,71 @@ export async function executeSwap(opts: {
   }
 
   const { jobId } = started as SwapExecuteStartResponse
-  const deadline = Date.now() + 180_000
+  return pollSignJob(jobId, opts.onProgress)
+}
 
+async function pollSignJob(
+  jobId: string,
+  onProgress?: (status: SwapJobResponse['status']) => void,
+): Promise<{ transactionHash: string }> {
+  const deadline = Date.now() + 180_000
   while (Date.now() < deadline) {
     await sleep(2_000)
     const statusRes = await fetch(`/api/swap/jobs/${encodeURIComponent(jobId)}`)
-    const job = await readJsonResponse<SwapJobResponse>(statusRes, 'Swap status')
-    opts.onProgress?.(job.status)
+    const job = await readJsonResponse<SwapJobResponse>(statusRes, 'Job status')
+    onProgress?.(job.status)
 
     if (job.status === 'done' && job.transactionHash) {
       return { transactionHash: job.transactionHash }
     }
     if (job.status === 'failed') {
-      throw new Error(job.error ?? 'Swap failed')
+      throw new Error(job.error ?? 'Transaction failed')
     }
   }
+  throw new Error('Transaction is still processing — check your wallet explorer or try again')
+}
 
-  throw new Error('Swap is still processing — check BscScan for your wallet or try again')
+export async function fetchBridgeQuote(opts: {
+  sourceChain: string
+  symbol: string
+  amount: string
+  amountRaw?: string | null
+  walletAddress: string
+  actionId?: number
+}): Promise<BridgeQuoteResponse> {
+  const res = await fetch('/api/bridge/quote', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  return readJsonResponse<BridgeQuoteResponse>(res, 'Bridge quote')
+}
+
+export async function executeBridge(opts: {
+  clientId: string
+  share: string
+  sourceChain: string
+  walletAddress: string
+  transactionRequest: NonNullable<BridgeQuoteResponse['transactionRequest']>
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
+  actionId?: number
+  onProgress?: (status: SwapJobResponse['status']) => void
+}): Promise<SwapExecuteResponse> {
+  const res = await fetch('/api/bridge/execute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  const started = await readJsonResponse<SwapExecuteStartResponse | SwapExecuteResponse>(res, 'Bridge execute')
+
+  if ('transactionHash' in started && started.transactionHash) {
+    return { transactionHash: started.transactionHash }
+  }
+
+  const { jobId } = started as SwapExecuteStartResponse
+  return pollSignJob(jobId, opts.onProgress)
 }
 
 export async function executeWithdraw(opts: {

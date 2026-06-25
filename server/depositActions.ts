@@ -81,7 +81,7 @@ export async function createBridgeAction(opts: {
   const status: DepositActionStatus = quote ? 'ready' : 'pending'
   const message = opts.sourceChain === 'solana-mainnet'
     ? 'Solana deposit detected — bridge to BNB Chain to trade stocks'
-    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge to BNB Chain for trading`
+    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge in-app to BNB Chain USDC`
 
   const { rows } = await pool.query(
     `INSERT INTO deposit_actions (
@@ -113,4 +113,40 @@ export async function markDepositActionCompleted(id: number): Promise<void> {
     `UPDATE deposit_actions SET status = 'completed', updated_at = NOW() WHERE id = $1`,
     [id],
   )
+}
+
+export async function markDepositActionFailed(id: number): Promise<void> {
+  if (!pool || !isDbReady()) return
+  await pool.query(
+    `UPDATE deposit_actions SET status = 'failed', updated_at = NOW() WHERE id = $1`,
+    [id],
+  )
+}
+
+export async function getDepositAction(id: number, evmAddress: string): Promise<DepositAction | null> {
+  if (!pool || !isDbReady()) return null
+  const { rows } = await pool.query(
+    `SELECT * FROM deposit_actions WHERE id = $1 AND LOWER(evm_address) = LOWER($2) LIMIT 1`,
+    [id, evmAddress],
+  )
+  if (!rows.length) return null
+  return rowToAction(rows[0] as Record<string, unknown>)
+}
+
+export async function setDepositActionFailed(id: number): Promise<void> {
+  if (!pool || !isDbReady()) return
+  await pool.query(
+    `UPDATE deposit_actions SET status = 'failed', updated_at = NOW() WHERE id = $1`,
+    [id],
+  )
+}
+
+export async function getDepositAction(id: number, evmAddress: string): Promise<DepositAction | null> {
+  if (!pool || !isDbReady()) return null
+  const { rows } = await pool.query(
+    `SELECT * FROM deposit_actions WHERE id = $1 AND LOWER(evm_address) = LOWER($2) LIMIT 1`,
+    [id, evmAddress],
+  )
+  if (!rows.length) return null
+  return rowToAction(rows[0] as Record<string, unknown>)
 }

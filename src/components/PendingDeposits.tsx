@@ -3,16 +3,17 @@ import type { DepositAction } from '../types'
 
 interface PendingDepositsProps {
   actions: DepositAction[]
+  onBridge: (action: DepositAction) => void
 }
 
-export default function PendingDeposits({ actions }: PendingDepositsProps) {
+export default function PendingDeposits({ actions, onBridge }: PendingDepositsProps) {
   if (actions.length === 0) return null
 
   return (
     <div className="card overflow-hidden border-primary/20">
       <div className="px-5 py-3 border-b border-hairline bg-primary-muted/30">
-        <h2 className="text-ink-primary font-semibold text-sm">Pending cross-chain moves</h2>
-        <p className="text-ink-muted text-xs mt-0.5">Bridge to BNB Chain to trade xStocks</p>
+        <h2 className="text-ink-primary font-semibold text-sm">Bridge to BNB Chain</h2>
+        <p className="text-ink-muted text-xs mt-0.5">Move cross-chain deposits in-app to start trading</p>
       </div>
       <div className="divide-y divide-surface-border">
         {actions.map(action => (
@@ -24,16 +25,25 @@ export default function PendingDeposits({ actions }: PendingDepositsProps) {
               </p>
               <p className="text-ink-muted text-xs mt-0.5">{action.message}</p>
             </div>
-            {action.bridgeUrl && (
-              <a
-                href={action.bridgeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="shrink-0 text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all"
+            <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onBridge(action)}
+                className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all"
               >
-                Bridge to BNB Chain ↗
-              </a>
-            )}
+                Bridge now
+              </button>
+              {action.bridgeUrl && action.sourceChain === 'solana-mainnet' && (
+                <a
+                  href={action.bridgeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-center text-xs font-medium px-4 py-2 rounded-xl border border-hairline text-ink-muted hover:text-ink-primary"
+                >
+                  External bridge ↗
+                </a>
+              )}
+            </div>
           </div>
         ))}
       </div>

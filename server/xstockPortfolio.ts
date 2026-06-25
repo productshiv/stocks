@@ -124,7 +124,11 @@ export async function enrichPortfolioToken(
       valueUsd: tokenBalance * stockPriceUsd,
       balanceUnit: 'tokens',
     }
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[portfolio] enrich failed ${symbol ?? tokenAddress ?? chain}:`,
+      err instanceof Error ? err.message : err,
+    )
     return { ...t, chain, symbol, priceUsd: null, valueUsd: null }
   }
 }

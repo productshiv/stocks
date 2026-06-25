@@ -34,6 +34,7 @@ import { fetchSwapQuote } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { ensureGasSponsorship } from './gasSponsorship.js'
 import { enrichPortfolioToken } from './xstockPortfolio.js'
+import { fetchPortfolioWithRpcBalances } from './portfolioBalances.js'
 import { createSwapJob, getSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 
@@ -145,7 +146,7 @@ async function getNativePrice(symbol: string): Promise<number> {
   return value
 }
 
-// Tatum requires separate calls per token type — "native,fungible" is invalid
+// Tatum discovers which tokens a wallet holds; balances are read from chain RPC.
 async function fetchWalletPortfolio(chain: string, addresses: string): Promise<unknown[]> {
   const fetchType = async (tokenTypes: string) => {
     const data = await tatum(
@@ -158,7 +159,24 @@ async function fetchWalletPortfolio(chain: string, addresses: string): Promise<u
     fetchType('native'),
     fetchType('fungible'),
   ])
-  return [...nativeItems, ...fungibleItems]
+  const tatumItems = [...nativeItems, ...fungibleItems]
+
+  if (!TATUM_API_KEY) return tatumItems
+
+  return fetchPortfolioWithRpcBalances({
+    chain,
+    addresses,
+    apiKey: TATUM_API_KEY,
+    tatumItems,
+  })
+}
+
+function resolvePortfolioSymbol(
+  chain: string,
+  tokenAddress: string | null,
+): string | null {
+  if (!tokenAddress) return chain === 'polygon-mainnet' ? 'POL' : 'ETH'
+  return CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? null
 }
 
 const CONTRACT_SYMBOLS = Object.fromEntries(
@@ -742,22 +760,21 @@ app.get('/api/portfolio', async (req, res) => {
     const items = await fetchWalletPortfolio(chain, addresses)
 
     // Enrich each token with a USD price where we can
-    const enriched = await Promise.all(
+    const enriched = (await Promise.all(
       items.map(async (item: unknown) => {
         const t = item as Record<string, unknown>
         const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
-        const symbol = tokenAddress
-          ? (CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? t.symbol ?? null)
-          : 'ETH'
+        const symbol = resolvePortfolioSymbol(chain, tokenAddress)
+        if (!symbol) return null
         return enrichPortfolioToken(t, {
           chain,
-          symbol: symbol ? String(symbol) : null,
+          symbol,
           tokenAddress,
           getNativePrice,
           getContractPrice,
         })
       }),
-    )
+    )).filter((row): row is Record<string, unknown> => row != null)
 
     const totalUsd = enriched.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
     res.json({ portfolio: enriched, totalUsd, chain, addresses })
@@ -785,26 +802,23 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
         }
       })
     )
-    const allItems = (
-      await Promise.all(
+    const allItems = (await Promise.all(
         byChain.flatMap(({ chain, items }) =>
           items.map(async (item) => {
             const t = item as Record<string, unknown>
             const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
-            const symbol = tokenAddress
-              ? (CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? t.symbol ?? null)
-              : chain === 'polygon-mainnet' ? 'POL' : 'ETH'
+            const symbol = resolvePortfolioSymbol(chain, tokenAddress)
+            if (!symbol) return null
             return enrichPortfolioToken(t, {
               chain,
-              symbol: symbol ? String(symbol) : null,
+              symbol,
               tokenAddress,
               getNativePrice,
               getContractPrice,
             })
           }),
         ),
-      )
-    )
+    )).filter((row): row is Record<string, unknown> => row != null)
     const totalUsd = allItems.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
     res.json({ portfolio: allItems, chains: SUPPORTED_CHAINS, totalUsd })
   } catch (err) {

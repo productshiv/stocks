@@ -20,21 +20,57 @@ function rpcUrl(chain: string, apiKey: string): string {
   return tatumRpcUrl(chain, apiKey)
 }
 
-async function ethCall(chain: string, apiKey: string, to: string, data: string): Promise<string> {
+async function rpcRequest<T>(chain: string, apiKey: string, method: string, params: unknown[]): Promise<T> {
   const res = await fetch(rpcUrl(chain, apiKey), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'eth_call',
-      params: [{ to, data }, 'latest'],
-    }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(15_000),
   })
-  const json = await res.json() as { result?: string; error?: { message?: string } }
-  if (json.error) throw new Error(json.error.message ?? 'eth_call failed')
-  return json.result ?? '0x0'
+  const json = await res.json() as { result?: T; error?: { message?: string } }
+  if (json.error) throw new Error(json.error.message ?? `${method} failed`)
+  return json.result as T
+}
+
+async function ethCall(chain: string, apiKey: string, to: string, data: string): Promise<string> {
+  return rpcRequest<string>(chain, apiKey, 'eth_call', [{ to, data }, 'latest'])
+}
+
+const decimalsCache = new Map<string, number>()
+
+export function rawToHuman(raw: bigint, decimals: number): number {
+  if (raw === 0n) return 0
+  const base = 10n ** BigInt(decimals)
+  const whole = raw / base
+  const frac = raw % base
+  if (frac === 0n) return Number(whole)
+  return Number(whole) + Number(frac) / Number(base)
+}
+
+export async function nativeBalanceWei(chain: string, apiKey: string, address: string): Promise<bigint> {
+  const hex = await rpcRequest<string>(chain, apiKey, 'eth_getBalance', [address, 'latest'])
+  return BigInt(hex || '0x0')
+}
+
+export async function erc20BalanceRaw(
+  chain: string,
+  apiKey: string,
+  token: string,
+  owner: string,
+): Promise<bigint> {
+  const data = `0x70a08231${padAddress(owner)}`
+  const result = await ethCall(chain, apiKey, token, data)
+  return BigInt(result || '0x0')
+}
+
+export async function erc20Decimals(chain: string, apiKey: string, token: string): Promise<number> {
+  const key = `${chain}:${token.toLowerCase()}`
+  const cached = decimalsCache.get(key)
+  if (cached != null) return cached
+  const result = await ethCall(chain, apiKey, token, '0x313ce567')
+  const decimals = Number(BigInt(result || '0x12'))
+  decimalsCache.set(key, decimals)
+  return decimals
 }
 
 function padAddress(addr: string): string {

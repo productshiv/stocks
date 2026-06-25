@@ -258,19 +258,17 @@ async function refreshMarketsDataFresh(): Promise<MarketRow[]> {
       symbol: s.symbol,
       batchId: s.symbol,
     }))),
-    Promise.all(
-      mapWithConcurrency(
-        STOCKS.filter(s => s.sector === 'xStocks'),
-        12,
-        async s => {
-          try {
-            const change24h = await getYahooChange(s.symbol)
-            return [s.symbol, change24h] as const
-          } catch {
-            return [s.symbol, null] as const
-          }
-        },
-      ),
+    mapWithConcurrency(
+      STOCKS.filter(s => s.sector === 'xStocks'),
+      12,
+      async s => {
+        try {
+          const change24h = await getYahooChange(s.symbol)
+          return [s.symbol, change24h] as const
+        } catch {
+          return [s.symbol, null] as const
+        }
+      },
     ).then(entries => new Map(entries)),
   ])
 

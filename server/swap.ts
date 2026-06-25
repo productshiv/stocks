@@ -328,9 +328,37 @@ export async function fetchSwapQuote(
     fetchLifiSwapQuote(execOpts),
   ])
   const best = pickBestQuote([tatum, lifi])
-  if (!best) return null
+  if (!best) {
+    const stock = STOCKS.find(
+      s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
+    )
+    if (stock?.sector === 'xStocks') {
+      throw new Error(
+        `No BNB Chain liquidity for ${stock.symbol} at this size — Tatum and Li.Fi found no pool. `
+        + 'Try a larger amount or a major name like AAPLx / NVDAx.',
+      )
+    }
+    return null
+  }
   const sector = STOCKS.find(
     s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
   )?.sector ?? null
   return enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
+}
+
+export async function resolveSwapExecuteQuote(
+  tatumGet: (path: string) => Promise<unknown>,
+  opts: {
+    side: 'buy' | 'sell'
+    chain: string
+    tokenContract: string
+    amount: string
+    walletAddress: string
+  },
+): Promise<SwapQuoteResult> {
+  const quote = await fetchSwapQuote(tatumGet, opts)
+  if (!quote?.transactionRequest) {
+    throw new Error('Swap route expired — click Confirm swap again to fetch a fresh quote.')
+  }
+  return quote
 }

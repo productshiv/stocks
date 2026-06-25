@@ -36,7 +36,7 @@ import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from './chains.js'
 import { fetchStockProfile } from './yahooProfile.js'
-import { fetchSwapQuote } from './swap.js'
+import { fetchSwapQuote, resolveSwapExecuteQuote } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { ensureGasSponsorship } from './gasSponsorship.js'
 import { enrichPortfolioToken } from './xstockPortfolio.js'
@@ -786,7 +786,9 @@ app.post('/api/swap/quote', async (req, res) => {
     }
     res.json(publicSwapQuotePayload(quote))
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Quote failed' })
+    const message = err instanceof Error ? err.message : 'Quote failed'
+    const status = message.includes('No BNB Chain liquidity') || message.includes('Amount too small') ? 404 : 502
+    res.status(status).json({ error: message })
   }
 })
 
@@ -811,6 +813,9 @@ app.post('/api/swap/execute', async (req, res) => {
     approvalAddress: z.string().optional().nullable(),
     sellToken: z.string().optional().nullable(),
     sellAmountRaw: z.string().optional().nullable(),
+    side: z.enum(['buy', 'sell']).optional(),
+    tokenContract: z.string().optional(),
+    amount: z.string().optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -827,7 +832,36 @@ app.post('/api/swap/execute', async (req, res) => {
   }
 
   const walletChain = walletChainForId(parsed.data.chain)
-  const tx = normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.chain))
+  let tx = normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.chain))
+  let approvalAddress = parsed.data.approvalAddress
+  let sellToken = parsed.data.sellToken
+  let sellAmountRaw = parsed.data.sellAmountRaw
+
+  if (
+    parsed.data.side
+    && parsed.data.tokenContract
+    && parsed.data.amount
+  ) {
+    try {
+      const fresh = await resolveSwapExecuteQuote(tatum, {
+        side: parsed.data.side,
+        chain: parsed.data.chain,
+        tokenContract: parsed.data.tokenContract,
+        amount: parsed.data.amount,
+        walletAddress: parsed.data.walletAddress,
+      })
+      tx = fresh.transactionRequest
+      approvalAddress = fresh.approvalAddress
+      sellToken = fresh.sellToken
+      sellAmountRaw = fresh.sellAmountRaw
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Could not prepare swap transaction',
+      })
+      return
+    }
+  }
+
   if (!tx) {
     res.status(400).json({ error: 'Invalid transaction data' }); return
   }
@@ -845,9 +879,9 @@ app.post('/api/swap/execute', async (req, res) => {
     walletAddress: parsed.data.walletAddress,
     share: parsed.data.share,
     apiKey: TATUM_API_KEY,
-    approvalAddress: parsed.data.approvalAddress,
-    sellToken: parsed.data.sellToken,
-    sellAmountRaw: parsed.data.sellAmountRaw,
+    approvalAddress,
+    sellToken,
+    sellAmountRaw,
   })
 })
 

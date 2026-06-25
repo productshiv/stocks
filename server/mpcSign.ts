@@ -19,7 +19,9 @@ function isNativeToken(address: string): boolean {
   return NATIVE_SENTINELS.has(address.toLowerCase())
 }
 
-export function formatMpcSignError(err: unknown): string {
+export type MpcSignKind = 'swap' | 'bridge'
+
+export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap'): string {
   if (err instanceof GasSponsorshipNotReadyError) return err.message
   const gasHint = formatGasSponsorshipHint(err)
   let base: string
@@ -36,11 +38,18 @@ export function formatMpcSignError(err: unknown): string {
     || base.includes('execution reverted')
     || base.includes('would fail on-chain')
   ) {
-    return 'Bridge route expired or could not be executed — click Bridge again to fetch a fresh route. '
-      + 'Your funds stay on the source chain until the bridge succeeds.'
+    if (kind === 'bridge') {
+      return 'Bridge route expired or could not be executed — click Bridge again to fetch a fresh route. '
+        + 'Your funds stay on the source chain until the bridge succeeds.'
+    }
+    return 'Swap could not be executed — the route may have expired. Click Confirm swap again for a fresh quote. '
+      + 'Your USDC stays in your wallet until the swap succeeds.'
   }
   if (base.includes('Timed out waiting for transaction confirmation')) {
-    return 'Confirmation is slow — check your portfolio; the bridge may still complete in a few minutes.'
+    if (kind === 'bridge') {
+      return 'Confirmation is slow — check your portfolio; the bridge may still complete in a few minutes.'
+    }
+    return 'Swap confirmation is slow — check your portfolio or BscScan in a minute.'
   }
   return gasHint ? `${gasHint} (${base})` : base
 }
@@ -55,6 +64,7 @@ async function portalSignAndSend(opts: {
   apiKey: string
   chain: string
   label: string
+  signKind?: MpcSignKind
   receiptTimeoutMs?: number
   /** When false, return as soon as Portal submits — do not block on receipt (bridges). */
   waitForReceipt?: boolean
@@ -76,9 +86,16 @@ async function portalSignAndSend(opts: {
   } catch (simErr) {
     const simMsg = simErr instanceof Error ? simErr.message : String(simErr)
     if (simMsg.includes('revert') || simMsg.includes('execution')) {
+      const kind = opts.signKind ?? 'swap'
+      if (kind === 'bridge') {
+        throw new Error(
+          'Bridge transaction would fail on-chain (route may have expired or balance is too low). '
+          + 'Try again — we refresh the route automatically.',
+        )
+      }
       throw new Error(
-        'Bridge transaction would fail on-chain (route may have expired or balance is too low). '
-        + 'Try again — we refresh the route automatically.',
+        'Swap would fail on-chain (route may have expired or balance is too low). '
+        + 'Try Confirm swap again for a fresh quote.',
       )
     }
     throw simErr
@@ -121,6 +138,7 @@ export async function runMpcSignJob(opts: {
   sellToken?: string | null
   sellAmountRaw?: string | null
   logPrefix?: string
+  signKind?: MpcSignKind
   receiptTimeoutMs?: number
   /** Complete the async job when the tx is submitted, not after receipt (bridge UX). */
   releaseJobOnSubmit?: boolean
@@ -133,6 +151,7 @@ export async function runMpcSignJob(opts: {
     jobId, sdk, record, walletChain, tx, walletAddress, share, apiKey, chain,
   } = opts
   const prefix = opts.logPrefix ?? 'mpc'
+  const signKind: MpcSignKind = opts.signKind ?? (prefix === 'bridge' ? 'bridge' : 'swap')
   try {
     const t0 = Date.now()
     await ensureGasSponsorship(opts.sdk, opts.chain)
@@ -164,6 +183,7 @@ export async function runMpcSignJob(opts: {
           apiKey,
           chain,
           label: 'Token approval',
+          signKind,
           receiptTimeoutMs: opts.receiptTimeoutMs,
           waitForReceipt: !opts.releaseJobOnSubmit,
         })
@@ -191,6 +211,7 @@ export async function runMpcSignJob(opts: {
       apiKey,
       chain,
       label: 'Transaction signing',
+      signKind,
       receiptTimeoutMs: opts.receiptTimeoutMs,
       waitForReceipt: !opts.releaseJobOnSubmit,
     })
@@ -235,7 +256,7 @@ export async function runMpcSignJob(opts: {
       }
     }
 
-    const message = formatMpcSignError(err)
+    const message = formatMpcSignError(err, signKind)
     if (opts.onFailure) await opts.onFailure()
     failSwapJob(jobId, message)
     console.warn(`[${prefix}] job ${jobId.slice(0, 8)} failed:`, message)

@@ -7,6 +7,7 @@ import { getEvmAddress } from '../lib/wallets'
 import { getAssetLabel } from '../lib/logos'
 import AssetIcon from './AssetIcon'
 import { tokenColor } from '../lib/assets'
+import { explorerTxUrl } from '../lib/chains'
 import type { Stock } from '../types'
 
 interface SwapModalProps {
@@ -128,6 +129,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         approvalAddress: q.approvalAddress,
         sellToken: q.sellToken,
         sellAmountRaw: q.sellAmountRaw,
+        side,
+        tokenContract: stock.contract,
+        amount,
         onProgress: status => {
           if (status === 'pending') setSigningStatus('pending')
         },
@@ -189,7 +193,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
             <p className="text-ink-primary font-semibold">Swap submitted</p>
             {txHash && (
               <a
-                href={`https://basescan.org/tx/${txHash}`}
+                href={explorerTxUrl(stock.chain, txHash)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-primary text-xs font-mono hover:underline block truncate"

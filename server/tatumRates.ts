@@ -17,6 +17,18 @@ interface OhlcvCandle {
   close: string
 }
 
+const CONTRACT_BATCH_MAX = 25
+const SYMBOL_BATCH_MAX = 25
+
+function mergeRateItems(out: Map<string, number>, data: RateItem[]): void {
+  for (const item of data) {
+    if (item.batchId && item.value) {
+      const v = parseFloat(item.value)
+      if (!isNaN(v)) out.set(item.batchId, v)
+    }
+  }
+}
+
 export async function fetchContractRatesBatch(
   post: TatumPost,
   items: Array<{ chain: string; contractAddress: string; batchId: string }>,
@@ -24,18 +36,15 @@ export async function fetchContractRatesBatch(
   const out = new Map<string, number>()
   if (!items.length) return out
 
-  const data = await post('/v4/data/rate/contract/batch', items.map(i => ({
-    chain: i.chain,
-    contractAddress: i.contractAddress,
-    basePair: 'USD',
-    batchId: i.batchId,
-  }))) as RateItem[]
-
-  for (const item of data) {
-    if (item.batchId && item.value) {
-      const v = parseFloat(item.value)
-      if (!isNaN(v)) out.set(item.batchId, v)
-    }
+  for (let i = 0; i < items.length; i += CONTRACT_BATCH_MAX) {
+    const chunk = items.slice(i, i + CONTRACT_BATCH_MAX)
+    const data = await post('/v4/data/rate/contract/batch', chunk.map(item => ({
+      chain: item.chain,
+      contractAddress: item.contractAddress,
+      basePair: 'USD',
+      batchId: item.batchId,
+    }))) as RateItem[]
+    mergeRateItems(out, data)
   }
   return out
 }
@@ -47,17 +56,14 @@ export async function fetchSymbolRatesBatch(
   const out = new Map<string, number>()
   if (!items.length) return out
 
-  const data = await post('/v4/data/rate/symbol/batch', items.map(i => ({
-    symbol: i.symbol,
-    basePair: 'USD',
-    batchId: i.batchId,
-  }))) as RateItem[]
-
-  for (const item of data) {
-    if (item.batchId && item.value) {
-      const v = parseFloat(item.value)
-      if (!isNaN(v)) out.set(item.batchId, v)
-    }
+  for (let i = 0; i < items.length; i += SYMBOL_BATCH_MAX) {
+    const chunk = items.slice(i, i + SYMBOL_BATCH_MAX)
+    const data = await post('/v4/data/rate/symbol/batch', chunk.map(item => ({
+      symbol: item.symbol,
+      basePair: 'USD',
+      batchId: item.batchId,
+    }))) as RateItem[]
+    mergeRateItems(out, data)
   }
   return out
 }

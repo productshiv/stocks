@@ -12,8 +12,8 @@ export default function PendingDeposits({ actions, onBridge }: PendingDepositsPr
   return (
     <div className="card overflow-hidden border-primary/20">
       <div className="px-5 py-3 border-b border-hairline bg-primary-muted/30">
-        <h2 className="text-ink-primary font-semibold text-sm">Bridge to BNB Chain</h2>
-        <p className="text-ink-muted text-xs mt-0.5">Move cross-chain deposits in-app to start trading</p>
+        <h2 className="text-ink-primary font-semibold text-sm">Bridge reminder</h2>
+        <p className="text-ink-muted text-xs mt-0.5">You dismissed the bridge prompt — finish moving funds to BNB Chain</p>
       </div>
       <div className="divide-y divide-surface-border">
         {actions.map(action => (

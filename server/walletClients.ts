@@ -147,6 +147,19 @@ export async function fetchWalletClientByUser(userId: string): Promise<WalletCli
   return rowToRecord(rows[0] as Record<string, unknown>)
 }
 
+export async function deleteAllWalletClients(): Promise<number> {
+  if (!pool || !isDbReady()) return 0
+  const result = await pool.query(`DELETE FROM wallet_clients`)
+  return result.rowCount ?? 0
+}
+
+export async function completeAllDepositActions(): Promise<number> {
+  if (!pool || !isDbReady()) return 0
+  const result = await pool.query(
+    `UPDATE deposit_actions SET status = 'completed', updated_at = NOW() WHERE status != 'completed'`,
+  )
+  return result.rowCount ?? 0
+}
 export async function updateWalletClientMeta(
   clientId: string,
   updates: {

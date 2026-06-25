@@ -16,6 +16,9 @@ import {
 import { notificationStore } from './notificationStore.js'
 import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
+import { reconcileDepositActions } from './depositReconcile.js'
+import { walletAaStatus } from './walletAa.js'
+import { deleteAllWalletClients, completeAllDepositActions } from './walletClients.js'
 import { fetchBridgeExecutableQuote, publicBridgeQuotePayload, isInAppBridgeable } from './bridge.js'
 import { runBridgeSignInBackground } from './bridgeExecute.js'
 import { linkSolanaToEvm, evmForSolana, loadWalletLinks } from './walletLinks.js'
@@ -502,7 +505,14 @@ app.get('/api/deposits/actions', async (req, res) => {
     res.status(400).json({ error: 'address query param is required' }); return
   }
   try {
-    const actions = await listDepositActions(address)
+    let actions = await listDepositActions(address)
+    if (TATUM_API_KEY) {
+      actions = await reconcileDepositActions({
+        evmAddress: address,
+        apiKey: TATUM_API_KEY,
+        actions,
+      })
+    }
     res.json({ actions })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load deposit actions' })
@@ -1108,9 +1118,53 @@ app.post('/api/wallet/withdraw', async (req, res) => {
         toAddress: parsed.data.toAddress,
       },
     })
+    const wallet = parsed.data.walletAddress ?? record.addresses?.['ethereum-mainnet']
+    if (wallet && TATUM_API_KEY) {
+      const pending = await listDepositActions(wallet)
+      await reconcileDepositActions({
+        evmAddress: wallet,
+        apiKey: TATUM_API_KEY,
+        actions: pending,
+      })
+    }
     res.json({ transactionHash: hash })
   } catch (err) {
     res.status(502).json({ error: formatWithdrawError(err) })
+  }
+})
+
+// GET /api/wallet/aa-check?clientId= — gasless / account-abstraction status
+app.get('/api/wallet/aa-check', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const { clientId } = req.query as Record<string, string>
+  if (!clientId) {
+    res.status(400).json({ error: 'clientId is required' }); return
+  }
+  try {
+    const status = await walletAaStatus({ sdk: tatumWallets, clientId })
+    res.json(status)
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'AA check failed' })
+  }
+})
+
+// POST /api/admin/reset-wallets — wipe tracked wallets + close deposit actions (ADMIN_SECRET)
+app.post('/api/admin/reset-wallets', async (req, res) => {
+  const secret = process.env.ADMIN_SECRET
+  if (!secret || req.header('x-admin-secret') !== secret) {
+    res.status(401).json({ error: 'Unauthorized' }); return
+  }
+  if (!isDbReady()) {
+    res.status(503).json({ error: 'Database not configured' }); return
+  }
+  try {
+    const walletsRemoved = await deleteAllWalletClients()
+    const depositsClosed = await completeAllDepositActions()
+    res.json({ ok: true, walletsRemoved, depositsClosed })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Reset failed' })
   }
 })
 

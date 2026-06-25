@@ -22,6 +22,14 @@ import { useDepositActions } from './hooks/useDepositActions'
 import { dispatchDepositRefresh } from './lib/depositEvents'
 import type { DepositAction } from './types'
 
+function bridgeDismissKey(actionId: number): string {
+  return `bridge-dismissed-${actionId}`
+}
+
+function isBridgeDismissed(actionId: number): boolean {
+  return sessionStorage.getItem(bridgeDismissKey(actionId)) === '1'
+}
+
 function AppInner() {
   const [nav, setNav] = useState<NavKey>('crypto')
   const [depositOpen, setDepositOpen] = useState(false)
@@ -49,21 +57,29 @@ function AppInner() {
 
   const { actions: pendingDeposits, refresh: refreshDeposits } = useDepositActions(evmAddress)
 
+  const bridgeableDeposits = pendingDeposits.filter(
+    a => a.sourceChain !== 'solana-mainnet' && a.status !== 'failed',
+  )
+  const dismissedBridgeDeposits = bridgeableDeposits.filter(a => isBridgeDismissed(a.id))
+
   useEffect(() => {
-    if (!walletReady || pendingDeposits.length === 0) return
-    const next = pendingDeposits.find(
-      a => a.sourceChain !== 'solana-mainnet' && a.status !== 'failed',
-    )
+    if (!walletReady || bridgeableDeposits.length === 0 || bridgeAction) return
+    const next = bridgeableDeposits.find(a => !isBridgeDismissed(a.id))
     if (!next) return
-    const key = `bridge-prompt-${next.id}`
-    if (sessionStorage.getItem(key)) return
-    sessionStorage.setItem(key, '1')
     setBridgeAction(next)
-  }, [pendingDeposits, walletReady])
+  }, [bridgeableDeposits, walletReady, bridgeAction])
+
+  function closeBridgeModal(dismissed: boolean) {
+    if (bridgeAction && dismissed) {
+      sessionStorage.setItem(bridgeDismissKey(bridgeAction.id), '1')
+    }
+    setBridgeAction(null)
+  }
 
   useEffect(() => {
     if (
       walletStatus === 'needs-create' ||
+      walletStatus === 'needs-recreate' ||
       walletStatus === 'needs-restore' ||
       walletStatus === 'provisioning' ||
       walletStatus === 'restoring'
@@ -117,7 +133,7 @@ function AppInner() {
                 {page === 'wallet'    && (
                   <WalletPage
                     onDeposit={() => setDepositOpen(true)}
-                    pendingDeposits={pendingDeposits}
+                    pendingDeposits={dismissedBridgeDeposits}
                     onBridge={setBridgeAction}
                   />
                 )}
@@ -129,13 +145,23 @@ function AppInner() {
 
       {setupActive && (
         <SetupModal
-          mode={walletStatus === 'needs-restore' || walletStatus === 'restoring' ? 'restore' : 'create'}
+          mode={
+            walletStatus === 'needs-restore' || walletStatus === 'restoring'
+              ? 'restore'
+              : walletStatus === 'needs-recreate'
+                ? 'recreate'
+                : 'create'
+          }
           userName={user.name}
           walletStatus={walletStatus}
           error={walletError}
           onSubmit={password => {
             setWalletError('')
-            if (walletStatus === 'needs-create' || walletStatus === 'provisioning') {
+            if (
+              walletStatus === 'needs-create'
+              || walletStatus === 'needs-recreate'
+              || walletStatus === 'provisioning'
+            ) {
               void createWallet(password)
             } else {
               void restoreWallet(password)
@@ -156,10 +182,12 @@ function AppInner() {
       {bridgeAction && (
         <BridgeModal
           action={bridgeAction}
-          onClose={() => setBridgeAction(null)}
+          onClose={() => closeBridgeModal(true)}
           onSuccess={() => {
+            sessionStorage.removeItem(bridgeDismissKey(bridgeAction.id))
             void refreshDeposits()
             dispatchDepositRefresh()
+            closeBridgeModal(false)
           }}
         />
       )}

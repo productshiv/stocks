@@ -9,7 +9,7 @@ import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
 import WithdrawModal from '../components/WithdrawModal'
 import { getAssetLabel } from '../lib/logos'
-import { DEPOSIT_REFRESH_EVENT } from '../lib/depositEvents'
+import { DEPOSIT_REFRESH_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
 import type { PortfolioItem, Stock, DepositAction } from '../types'
 
 interface WalletPageProps {
@@ -203,7 +203,10 @@ export default function WalletPage({
         <WithdrawModal
           evmAddress={evmAddress}
           onClose={() => setWithdrawOpen(false)}
-          onSuccess={() => { void loadPortfolio() }}
+          onSuccess={() => {
+            void loadPortfolio()
+            dispatchDepositRefresh()
+          }}
         />
       )}
     </div>

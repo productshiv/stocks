@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import type { WalletStatus } from '../contexts/AuthContext'
 
 interface SetupModalProps {
-  mode: 'create' | 'restore'
+  mode: 'create' | 'restore' | 'recreate'
   userName: string
   walletStatus: WalletStatus
   error?: string
@@ -29,7 +29,7 @@ export default function SetupModal({
   const wasBusy = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const isCreate = mode === 'create'
+  const isCreate = mode === 'create' || mode === 'recreate'
   const isBusy = walletStatus === 'provisioning' || walletStatus === 'restoring'
   const showForm = !isBusy && !showSuccess && walletStatus !== 'ready'
 
@@ -81,15 +81,21 @@ export default function SetupModal({
           <>
             <div className="px-6 pt-6 pb-4 text-center">
               <div className="w-14 h-14 rounded-2xl bg-primary-muted border border-primary/15 flex items-center justify-center mx-auto mb-4 text-2xl">
-                {isCreate ? '✨' : '👋'}
+                {mode === 'recreate' ? '⚡' : isCreate ? '✨' : '👋'}
               </div>
               <h2 className="text-ink-primary font-bold text-xl">
-                {isCreate ? `Welcome, ${userName.split(' ')[0]}!` : 'Welcome back'}
+                {mode === 'recreate'
+                  ? 'Upgrade your wallet'
+                  : isCreate
+                    ? `Welcome, ${userName.split(' ')[0]}!`
+                    : 'Welcome back'}
               </h2>
               <p className="text-ink-secondary text-sm mt-1">
-                {isCreate
-                  ? 'Pick a password to secure your account.'
-                  : 'Enter your password to continue.'}
+                {mode === 'recreate'
+                  ? 'Create a new gasless wallet. Withdraw funds from your old address first — the deposit address will change.'
+                  : isCreate
+                    ? 'Pick a password to secure your account.'
+                    : 'Enter your password to continue.'}
               </p>
             </div>
 
@@ -135,7 +141,7 @@ export default function SetupModal({
                 disabled={!password || (isCreate && password !== confirm)}
                 className="w-full bg-neon-cyan text-[#04121A] disabled:opacity-40 font-semibold py-3 rounded-xl transition-all text-sm mt-1 shadow-glow hover:brightness-110"
               >
-                {isCreate ? 'Continue' : 'Sign in'}
+                {mode === 'recreate' ? 'Create new wallet' : isCreate ? 'Continue' : 'Sign in'}
               </button>
 
               {isCreate && (

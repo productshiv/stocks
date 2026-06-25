@@ -40,6 +40,7 @@ export type WalletStatus =
   | 'checking'        // fetching Drive backup
   | 'needs-create'    // new user — show create-password modal
   | 'needs-restore'   // returning user — show enter-password modal
+  | 'needs-recreate'  // legacy wallet — must provision AA-enabled wallet
   | 'provisioning'    // calling Tatum + encrypting + saving Drive
   | 'restoring'       // decrypting from Drive
   | 'ready'           // wallet unlocked
@@ -161,6 +162,24 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       }),
     }).catch(() => {})
   }, [walletStatus, walletBackup?.clientId, user?.sub, wallets])
+
+  // Legacy wallets (pre–gasless) must be re-provisioned with account abstraction.
+  useEffect(() => {
+    if (walletStatus !== 'ready' || !walletBackup?.clientId) return
+    let cancelled = false
+    void fetch(`/api/wallet/aa-check?clientId=${encodeURIComponent(walletBackup.clientId)}`)
+      .then(res => res.json() as Promise<{ needsRecreate?: boolean }>)
+      .then(data => {
+        if (!cancelled && data.needsRecreate) {
+          setWalletStatus('needs-recreate')
+          setWalletError(
+            'Your wallet was created before gasless mode. Create a new wallet to bridge and trade — withdraw any funds from your old address first.',
+          )
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [walletStatus, walletBackup?.clientId])
 
   // ── Google sign-in callback ────────────────────────────────────────────────
   const handleGoogleSuccess = useCallback(async (tokenResponse: { access_token: string }) => {
@@ -305,9 +324,9 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       setWalletStatus('ready')
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : 'Wallet creation failed')
-      setWalletStatus('needs-create')
+      setWalletStatus(pendingBackup ? 'needs-recreate' : 'needs-create')
     }
-  }, [accessToken, user?.sub])
+  }, [accessToken, user?.sub, pendingBackup])
 
   // ── Restore existing wallet (returning user) ──────────────────────────────
   const restoreWallet = useCallback(async (password: string) => {
@@ -332,6 +351,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       saveWalletBackup(backupRef)
       setWalletBackup(backupRef)
       setWalletStatus('ready')
+      setWalletError('')
 
       try {
         await fetch('/api/wallet/rehydrate', {

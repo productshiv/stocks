@@ -1,0 +1,68 @@
+import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
+import { tokenDecimalsForBridge } from './bridge.js'
+import { erc20BalanceRaw, erc20Decimals, nativeBalanceWei, rawToHuman } from './evmRpc.js'
+import { type DepositAction, markDepositActionCompleted } from './depositActions.js'
+
+const NATIVE_ONLY = new Set(['BNB', 'ETH', 'POL', 'MATIC', 'MON'])
+
+function tokenAddressFor(chain: string, symbol: string): string | null {
+  const upper = symbol.toUpperCase()
+  if (upper === 'USDC') return USDC_BY_CHAIN[chain] ?? null
+  if (upper === 'USDT') return USDT_BY_CHAIN[chain] ?? null
+  if (upper === 'WETH') return WETH_BY_CHAIN[chain] ?? null
+  return null
+}
+
+async function onChainBalanceHuman(opts: {
+  chain: string
+  symbol: string
+  walletAddress: string
+  apiKey: string
+}): Promise<number> {
+  const sym = opts.symbol.toUpperCase()
+  if (NATIVE_ONLY.has(sym)) {
+    const wei = await nativeBalanceWei(opts.chain, opts.apiKey, opts.walletAddress)
+    return rawToHuman(wei, 18)
+  }
+  const token = tokenAddressFor(opts.chain, sym)
+  if (!token) return 0
+  const [raw, decimals] = await Promise.all([
+    erc20BalanceRaw(opts.chain, opts.apiKey, token, opts.walletAddress),
+    erc20Decimals(opts.chain, opts.apiKey, token).catch(() => tokenDecimalsForBridge(opts.chain, sym)),
+  ])
+  return rawToHuman(raw, decimals)
+}
+
+/** Close stale bridge prompts when funds left the source chain (withdrawn or already bridged). */
+export async function reconcileDepositActions(opts: {
+  evmAddress: string
+  apiKey: string
+  actions: DepositAction[]
+}): Promise<DepositAction[]> {
+  if (!opts.apiKey || opts.actions.length === 0) return opts.actions
+
+  const remaining: DepositAction[] = []
+  for (const action of opts.actions) {
+    try {
+      const expected = parseFloat(action.amount)
+      const balance = await onChainBalanceHuman({
+        chain: action.sourceChain,
+        symbol: action.symbol,
+        walletAddress: opts.evmAddress,
+        apiKey: opts.apiKey,
+      })
+      const dust = Math.max(0.0001, expected * 0.02)
+      if (balance <= dust) {
+        await markDepositActionCompleted(action.id)
+        continue
+      }
+    } catch (err) {
+      console.warn(
+        `[deposits] reconcile skip ${action.id}:`,
+        err instanceof Error ? err.message : err,
+      )
+    }
+    remaining.push(action)
+  }
+  return remaining
+}

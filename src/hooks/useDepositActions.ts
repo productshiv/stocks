@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { fetchDepositActions } from '../lib/api'
+import { DEPOSIT_REFRESH_EVENT } from '../lib/depositEvents'
 import type { DepositAction } from '../types'
 
 export function useDepositActions(evmAddress: string | undefined) {
@@ -23,10 +24,18 @@ export function useDepositActions(evmAddress: string | undefined) {
   }, [evmAddress])
 
   useEffect(() => { void refresh() }, [refresh])
+
   useEffect(() => {
     if (!evmAddress) return
     const id = setInterval(() => { void refresh() }, 15_000)
     return () => clearInterval(id)
+  }, [evmAddress, refresh])
+
+  useEffect(() => {
+    if (!evmAddress) return
+    const onDeposit = () => { void refresh() }
+    window.addEventListener(DEPOSIT_REFRESH_EVENT, onDeposit)
+    return () => window.removeEventListener(DEPOSIT_REFRESH_EVENT, onDeposit)
   }, [evmAddress, refresh])
 
   return { actions, loading, refresh }

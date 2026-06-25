@@ -971,6 +971,7 @@ app.get('/api/logo/:ticker', async (req, res) => {
   if (!ticker) { res.status(400).end(); return }
 
   const sources = [
+    `https://assets.parqet.com/logos/symbol/${ticker}?format=png&padding=0`,
     `https://financialmodelingprep.com/image-stock/${ticker}.png`,
     `https://assets.parqet.com/logos/symbol/${ticker}?format=png`,
   ]

@@ -6,9 +6,17 @@ interface AssetIconProps {
   size?: number
   className?: string
   fallbackColor?: string
+  /** circle = rounded avatar; transparent = logo on clear background */
+  variant?: 'circle' | 'transparent'
 }
 
-export default function AssetIcon({ symbol, size = 36, className = '', fallbackColor }: AssetIconProps) {
+export default function AssetIcon({
+  symbol,
+  size = 36,
+  className = '',
+  fallbackColor,
+  variant = 'circle',
+}: AssetIconProps) {
   const [srcIndex, setSrcIndex] = useState(0)
   const [failed, setFailed] = useState(false)
 
@@ -19,11 +27,14 @@ export default function AssetIcon({ symbol, size = 36, className = '', fallbackC
 
   const color = fallbackColor ?? '#3b82f6'
   const currentSrc = sources[srcIndex]
+  const isStock = primary?.startsWith('/api/logo/')
 
   useEffect(() => {
     setSrcIndex(0)
     setFailed(false)
   }, [symbol])
+
+  const useTransparent = variant === 'transparent' || isStock
 
   if (!currentSrc || failed) {
     return (
@@ -49,7 +60,11 @@ export default function AssetIcon({ symbol, size = 36, className = '', fallbackC
       alt={symbol}
       width={size}
       height={size}
-      className={`rounded-full object-cover flex-shrink-0 bg-white/5 ${className}`}
+      className={`flex-shrink-0 ${
+        useTransparent
+          ? 'object-contain bg-transparent'
+          : 'rounded-full object-cover bg-white/5'
+      } ${className}`}
       onError={() => {
         if (srcIndex < sources.length - 1) {
           setSrcIndex(i => i + 1)

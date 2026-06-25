@@ -16,7 +16,7 @@ import WalletPage from './pages/WalletPage'
 import StockDetailPage from './pages/StockDetailPage'
 import { useNotifications } from './hooks/useNotifications'
 import { useUI } from './contexts/UIContext'
-import { pageForNav, type NavKey } from './lib/nav'
+import { pageForNav, NAV_TO_PAGE, type NavKey } from './lib/nav'
 import { getEvmAddress, getSolanaAddress } from './lib/wallets'
 import { useDepositActions } from './hooks/useDepositActions'
 import { dispatchDepositRefresh, dispatchBridgeProgressRefresh } from './lib/depositEvents'
@@ -43,7 +43,13 @@ function AppInner() {
   const evmAddress = getEvmAddress(wallets)
   const solanaAddress = getSolanaAddress(wallets)
   const page = pageForNav(nav)
-  const { selectedStock } = useUI()
+  const { selectedStock, goBack } = useUI()
+
+  const handleNavigate = useCallback((key: NavKey) => {
+    if (NAV_TO_PAGE[key] === null) return
+    goBack()
+    setNav(key)
+  }, [goBack])
 
   const {
     notifications,
@@ -104,12 +110,12 @@ function AppInner() {
       </div>
 
       <div className="relative z-10 flex">
-        <Sidebar nav={nav} onNavigate={setNav} />
+        <Sidebar nav={nav} onNavigate={handleNavigate} />
 
         <div className="flex-1 min-w-0 flex flex-col">
           <TopBar
             nav={nav}
-            onNavigate={setNav}
+            onNavigate={handleNavigate}
             onDeposit={() => setDepositOpen(true)}
             notifications={notifications}
             unreadCount={unreadCount}
@@ -132,7 +138,7 @@ function AppInner() {
             ) : (
               <>
                 {page === 'markets'   && <MarketsPage />}
-                {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => setNav('crypto')} />}
+                {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => handleNavigate('crypto')} />}
                 {page === 'wallet'    && (
                   <WalletPage
                     onDeposit={() => setDepositOpen(true)}

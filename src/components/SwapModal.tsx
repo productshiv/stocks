@@ -178,7 +178,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center gap-3">
-          <AssetIcon symbol={stock.symbol} size={40} fallbackColor={color} />
+          <AssetIcon symbol={stock.symbol} size={40} fallbackColor={color} variant="transparent" />
           <div className="flex-1 min-w-0">
             <h2 className="text-ink-primary font-semibold font-display">
               {side === 'buy' ? 'Buy' : 'Sell'} {label}

@@ -38,12 +38,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
 
         <div className="relative flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="rounded-2xl p-[2px]"
-              style={{ background: `linear-gradient(135deg, ${color}55, transparent)` }}
-            >
-              <AssetIcon symbol={stock.symbol} size={44} fallbackColor={color} />
-            </div>
+            <AssetIcon symbol={stock.symbol} size={44} fallbackColor={color} variant="transparent" />
             <div className="min-w-0">
               <p className="text-ink-primary font-semibold text-base leading-tight truncate font-display">
                 {getAssetLabel(stock.symbol)}

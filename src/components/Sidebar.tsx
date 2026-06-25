@@ -31,7 +31,9 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-hairline bg-panel backdrop-blur-2xl">
       {/* Logo — same h-14 as TopBar */}
       <div className="h-14 px-5 flex items-center border-b border-hairline shrink-0">
-        <StonksLogo variant="compact" size="lg" />
+        <button type="button" onClick={() => onNavigate('home')} className="hover:opacity-90 transition-opacity">
+          <StonksLogo variant="compact" size="lg" />
+        </button>
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-6">

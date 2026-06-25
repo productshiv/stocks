@@ -33,6 +33,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   const [status, setStatus] = useState('')
 
   const isSolana = action.sourceChain === 'solana-mainnet'
+  const blockDismiss = executing || Boolean(error)
 
   useEffect(() => {
     if (!walletBackup?.clientId) return
@@ -66,11 +67,12 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
     }
     setExecuting(true)
     setError('')
-    setStatus('Preparing…')
+    setStatus('Unlocking wallet…')
     try {
       const enc = walletBackup.encryptedShares.secp256k1
       if (!enc) throw new Error('Signing key not available')
       const share = await decrypt(enc, password)
+      setStatus('Submitting on ' + chainLabel(action.sourceChain) + '…')
       const result = await executeBridge({
         clientId: walletBackup.clientId,
         share,
@@ -82,30 +84,49 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
         sellAmountRaw: quote.sellAmountRaw,
         actionId: action.id,
         onProgress: s => {
-          if (s === 'pending') setStatus('Bridging…')
+          if (s === 'pending') {
+            setStatus('Confirming on ' + chainLabel(action.sourceChain) + ' — cross-chain delivery can take a few minutes after this…')
+          }
         },
       })
       setTxHash(result.transactionHash)
       window.dispatchEvent(new Event(DEPOSIT_REFRESH_EVENT))
       onSuccess?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Bridge failed')
+      const msg = err instanceof Error ? err.message : 'Bridge failed'
+      setError(
+        msg.includes('still processing')
+          ? msg
+          : `${msg} Your ${action.amount} ${action.symbol} is still on ${chainLabel(action.sourceChain)} — you can retry.`,
+      )
+      setStatus('')
+      sessionStorage.removeItem(`bridge-dismissed-${action.id}`)
+      window.dispatchEvent(new Event(DEPOSIT_REFRESH_EVENT))
     } finally {
       setExecuting(false)
-      setStatus('')
     }
   }
 
-  const receiveLabel = quote?.toAmountHuman
-    ? `${quote.toAmountHuman} USDC on BNB Chain`
-  : quote?.toAmountUsd
-    ? `~${formatUsd(parseFloat(quote.toAmountUsd))} USDC on BNB Chain`
-    : 'USDC on BNB Chain'
+  function receiveLabel(): string {
+    if (quote?.toAmountUsd) {
+      const usd = parseFloat(quote.toAmountUsd)
+      if (usd > 0.01) return `~${formatUsd(usd)} USDC on BNB Chain`
+    }
+    if (quote?.toAmountHuman && parseFloat(quote.toAmountHuman) > 0.0001) {
+      return `${quote.toAmountHuman} USDC on BNB Chain`
+    }
+    return `~${action.amount} USDC on BNB Chain`
+  }
+
+  function handleBackdropClick() {
+    if (blockDismiss) return
+    onClose()
+  }
 
   return createPortal(
     <div
       className="fixed inset-0 bg-black/70 backdrop-blur-md flex items-center justify-center z-[70] p-4 animate-fade-in"
-      onClick={onClose}
+      onClick={handleBackdropClick}
     >
       <div
         className="bg-surface-card border border-hairline rounded-2xl w-full max-w-md shadow-card-hover max-h-[90vh] overflow-hidden flex flex-col"
@@ -118,8 +139,9 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="text-ink-muted hover:text-ink-primary w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-raised"
+            onClick={() => { if (!blockDismiss) onClose() }}
+            disabled={blockDismiss}
+            className="text-ink-muted hover:text-ink-primary disabled:opacity-30 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-raised"
           >
             ✕
           </button>
@@ -130,7 +152,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
             <SuccessView
               chain={action.sourceChain}
               txHash={txHash}
-              receiveLabel={receiveLabel}
+              receiveLabel={receiveLabel()}
               onClose={onClose}
             />
           ) : isSolana ? (
@@ -156,7 +178,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
                     {CHAIN_LOGOS['bsc-mainnet'] && (
                       <img src={CHAIN_LOGOS['bsc-mainnet']} alt="" className="w-4 h-4 rounded-full" />
                     )}
-                    {receiveLabel}
+                    {receiveLabel()}
                   </span>
                 </div>
                 {quote?.tool && (
@@ -165,7 +187,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
               </div>
 
               <p className="text-ink-muted text-xs leading-relaxed">
-                ETH and other native deposits bridge to <strong className="text-ink-secondary">USDC on BNB Chain</strong> so you can trade without holding BNB. Gas on {chainLabel(action.sourceChain)} is sponsored.
+                Step 1 signs on {chainLabel(action.sourceChain)} (gas sponsored). Step 2 delivers USDC on BNB Chain — usually 2–10 minutes via the bridge. You can close this after step 1 confirms.
               </p>
 
               <div>
@@ -174,16 +196,20 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
                   type="password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  className="w-full bg-surface-raised border border-hairline rounded-xl px-4 py-2.5 text-ink-primary text-sm focus:outline-none focus:border-primary/50"
+                  disabled={executing}
+                  className="w-full bg-surface-raised border border-hairline rounded-xl px-4 py-2.5 text-ink-primary text-sm focus:outline-none focus:border-primary/50 disabled:opacity-50"
                 />
               </div>
 
               {error && (
-                <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>
+                <div className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2 space-y-2">
+                  <p>{error}</p>
+                  <p className="text-ink-muted text-xs">Funds remain on {chainLabel(action.sourceChain)} until the bridge succeeds.</p>
+                </div>
               )}
 
               {status && (
-                <p className="text-primary text-sm text-center">{status}</p>
+                <p className="text-primary text-sm text-center leading-relaxed">{status}</p>
               )}
 
               <button
@@ -192,7 +218,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
                 disabled={executing || !password || !quote?.transactionRequest}
                 className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-[#04140C] font-semibold py-3 rounded-xl transition-all"
               >
-                {executing ? 'Bridging…' : 'Bridge now'}
+                {executing ? 'Bridging…' : error ? 'Try again' : 'Bridge now'}
               </button>
 
               {action.bridgeUrl && (
@@ -225,9 +251,11 @@ function SuccessView({
   return (
     <div className="space-y-4 text-center py-2">
       <div className="text-4xl">✓</div>
-      <p className="text-ink-primary font-semibold">Bridge submitted</p>
+      <p className="text-ink-primary font-semibold">Bridge started on {chainLabel(chain)}</p>
       <p className="text-ink-muted text-sm">{receiveLabel}</p>
-      <p className="text-ink-muted text-xs">Cross-chain delivery can take a few minutes.</p>
+      <p className="text-ink-muted text-xs leading-relaxed">
+        Source transaction confirmed. USDC on BNB Chain typically arrives in 2–10 minutes — refresh your portfolio to check.
+      </p>
       <a
         href={explorerTxUrl(chain, txHash)}
         target="_blank"

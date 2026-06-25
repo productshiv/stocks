@@ -41,7 +41,7 @@ export interface BridgeExecutableQuote {
 
 interface LifiQuote {
   estimate?: { toAmount?: string; toAmountUSD?: string; approvalAddress?: string }
-  action?: { fromToken?: { address?: string; decimals?: number }; fromAmount?: string }
+  action?: { fromToken?: { address?: string; decimals?: number }; fromAmount?: string; toToken?: { address?: string; decimals?: number } }
   tool?: string
   transactionRequest?: {
     to?: string
@@ -214,6 +214,7 @@ export async function fetchBridgeExecutableQuote(opts: {
     if (!tx) return null
 
     const toAmount = quote.estimate?.toAmount ?? null
+    const quoteToDecimals = quote.action?.toToken?.decimals ?? toDecimals
     const sellTokenAddr = quote.action?.fromToken?.address ?? fromTokenAddr
     const sellTokenForApproval = fromToken === NATIVE_TOKEN ? null : sellTokenAddr
 
@@ -225,7 +226,7 @@ export async function fetchBridgeExecutableQuote(opts: {
       fromAmount,
       fromAmountRaw,
       toAmount,
-      toAmountHuman: toAmount ? formatRawAmount(toAmount, toDecimals) : '',
+      toAmountHuman: toAmount ? formatRawAmount(toAmount, quoteToDecimals) : '',
       toAmountUsd: quote.estimate?.toAmountUSD ?? null,
       tool: quote.tool ?? 'lifi',
       transactionRequest: tx,

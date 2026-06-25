@@ -221,8 +221,9 @@ export async function executeSwap(opts: {
 async function pollSignJob(
   jobId: string,
   onProgress?: (status: SwapJobResponse['status']) => void,
+  timeoutMs = 180_000,
 ): Promise<{ transactionHash: string }> {
-  const deadline = Date.now() + 180_000
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await sleep(2_000)
     const statusRes = await fetch(`/api/swap/jobs/${encodeURIComponent(jobId)}`)
@@ -279,7 +280,7 @@ export async function executeBridge(opts: {
   }
 
   const { jobId } = started as SwapExecuteStartResponse
-  return pollSignJob(jobId, opts.onProgress)
+  return pollSignJob(jobId, opts.onProgress, 300_000)
 }
 
 export async function executeWithdraw(opts: {

@@ -123,6 +123,14 @@ export async function markDepositActionFailed(id: number): Promise<void> {
   )
 }
 
+export async function markDepositActionReady(id: number): Promise<void> {
+  if (!pool || !isDbReady()) return
+  await pool.query(
+    `UPDATE deposit_actions SET status = 'ready', updated_at = NOW() WHERE id = $1`,
+    [id],
+  )
+}
+
 export async function getDepositAction(id: number, evmAddress: string): Promise<DepositAction | null> {
   if (!pool || !isDbReady()) return null
   const { rows } = await pool.query(

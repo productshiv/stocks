@@ -42,6 +42,7 @@ async function portalSignAndSend(opts: {
   apiKey: string
   chain: string
   label: string
+  receiptTimeoutMs?: number
 }): Promise<string> {
   const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
   const client = opts.sdk.initClient({ token: signingToken })
@@ -69,7 +70,7 @@ async function portalSignAndSend(opts: {
 
   const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
   const transactionHash = hash.replace(/^"(.*)"$/, '$1')
-  await waitForReceipt(opts.chain, opts.apiKey, transactionHash)
+  await waitForReceipt(opts.chain, opts.apiKey, transactionHash, opts.receiptTimeoutMs ?? 90_000)
   return transactionHash
 }
 
@@ -87,6 +88,7 @@ export async function runMpcSignJob(opts: {
   sellToken?: string | null
   sellAmountRaw?: string | null
   logPrefix?: string
+  receiptTimeoutMs?: number
   onSuccess?: (transactionHash: string) => Promise<void>
   onFailure?: () => Promise<void>
 }): Promise<void> {
@@ -125,6 +127,7 @@ export async function runMpcSignJob(opts: {
           apiKey,
           chain,
           label: 'Token approval',
+          receiptTimeoutMs: opts.receiptTimeoutMs,
         })
       }
     }
@@ -139,6 +142,7 @@ export async function runMpcSignJob(opts: {
       apiKey,
       chain,
       label: 'Transaction signing',
+      receiptTimeoutMs: opts.receiptTimeoutMs,
     })
 
     if (opts.onSuccess) await opts.onSuccess(transactionHash)

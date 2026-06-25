@@ -58,9 +58,8 @@ function AppInner() {
   const { actions: pendingDeposits, refresh: refreshDeposits } = useDepositActions(evmAddress)
 
   const bridgeableDeposits = pendingDeposits.filter(
-    a => a.sourceChain !== 'solana-mainnet' && a.status !== 'failed',
+    a => a.sourceChain !== 'solana-mainnet' && a.status !== 'completed',
   )
-  const dismissedBridgeDeposits = bridgeableDeposits.filter(a => isBridgeDismissed(a.id))
 
   useEffect(() => {
     if (!walletReady || bridgeableDeposits.length === 0 || bridgeAction) return
@@ -137,7 +136,8 @@ function AppInner() {
                 {page === 'wallet'    && (
                   <WalletPage
                     onDeposit={() => setDepositOpen(true)}
-                    pendingDeposits={dismissedBridgeDeposits}
+                    pendingDeposits={bridgeableDeposits.filter(a => isBridgeDismissed(a.id) || a.status === 'failed')}
+                    bridgeableCount={bridgeableDeposits.length}
                     onBridge={setBridgeAction}
                   />
                 )}

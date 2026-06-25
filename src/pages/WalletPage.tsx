@@ -15,11 +15,12 @@ import type { PortfolioItem, Stock, DepositAction } from '../types'
 interface WalletPageProps {
   onDeposit: () => void
   pendingDeposits: DepositAction[]
+  bridgeableCount: number
   onBridge: (action: DepositAction) => void
 }
 
 export default function WalletPage({
-  onDeposit, pendingDeposits, onBridge,
+  onDeposit, pendingDeposits, bridgeableCount, onBridge,
 }: WalletPageProps) {
   const { user, wallets } = useAuth()
   const { openStock } = useUI()
@@ -132,6 +133,8 @@ export default function WalletPage({
 
       <PendingDeposits actions={pendingDeposits} onBridge={onBridge} />
 
+      <CrossChainHoldingsBanner holdings={sorted} pendingCount={bridgeableCount} onBridge={onBridge} />
+
       {!isEmpty && (
         <div className="card overflow-hidden">
           <div className="px-5 py-3 border-b border-surface-border bg-surface-raised/40">
@@ -209,6 +212,67 @@ export default function WalletPage({
           }}
         />
       )}
+    </div>
+  )
+}
+
+function CrossChainHoldingsBanner({
+  holdings, pendingCount, onBridge,
+}: {
+  holdings: PortfolioItem[]
+  pendingCount: number
+  onBridge: (action: DepositAction) => void
+}) {
+  if (pendingCount > 0) return null
+
+  const stable = holdings.find(h => {
+    const sym = String(h.symbol ?? '').toUpperCase()
+    const chain = String(h.chain ?? '')
+    return chain !== 'bsc-mainnet'
+      && chain !== 'solana-mainnet'
+      && (sym === 'USDC' || sym === 'USDT')
+      && parseFloat(String(h.balance ?? 0)) > 0
+  })
+  if (!stable) return null
+
+  const sym = String(stable.symbol ?? 'USDC')
+  const chain = String(stable.chain ?? 'base-mainnet')
+  const amount = String(stable.balance ?? '0')
+
+  return (
+    <div className="card overflow-hidden border-primary/20">
+      <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="text-ink-primary text-sm font-medium">
+            {amount} {sym} on {chainLabel(chain)}
+          </p>
+          <p className="text-ink-muted text-xs mt-0.5">
+            Bridge to BNB Chain to trade stocks — takes a few minutes after signing.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onBridge({
+            id: 0,
+            evmAddress: '',
+            sourceChain: chain,
+            destChain: 'bsc-mainnet',
+            symbol: sym,
+            amount,
+            amountRaw: null,
+            txId: null,
+            actionType: 'bridge',
+            status: 'ready',
+            bridgeUrl: null,
+            message: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          })}
+          className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all shrink-0"
+        >
+          Bridge now
+        </button>
+      </div>
     </div>
   )
 }

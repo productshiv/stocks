@@ -1,7 +1,7 @@
 import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { tokenDecimalsForBridge } from './bridge.js'
 import { erc20BalanceRaw, erc20Decimals, nativeBalanceWei, rawToHuman } from './evmRpc.js'
-import { type DepositAction, markDepositActionCompleted } from './depositActions.js'
+import { type DepositAction, markDepositActionCompleted, markDepositActionReady } from './depositActions.js'
 
 const NATIVE_ONLY = new Set(['BNB', 'ETH', 'POL', 'MATIC', 'MON'])
 
@@ -54,6 +54,11 @@ export async function reconcileDepositActions(opts: {
       const dust = Math.max(0.0001, expected * 0.02)
       if (balance <= dust) {
         await markDepositActionCompleted(action.id)
+        continue
+      }
+      if (action.status === 'failed') {
+        await markDepositActionReady(action.id)
+        remaining.push({ ...action, status: 'ready' })
         continue
       }
     } catch (err) {

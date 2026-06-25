@@ -1,9 +1,12 @@
+import { useEffect } from 'react'
 import type { AppNotification } from '../types'
 
 interface NotificationToastsProps {
   toasts: AppNotification[]
   onDismiss: (id: string) => void
 }
+
+const AUTO_DISMISS_MS = 10_000
 
 function kindStyles(kind: AppNotification['kind']) {
   switch (kind) {
@@ -16,42 +19,58 @@ function kindStyles(kind: AppNotification['kind']) {
   }
 }
 
+function ToastCard({
+  n, index, onDismiss,
+}: {
+  n: AppNotification
+  index: number
+  onDismiss: (id: string) => void
+}) {
+  const style = kindStyles(n.kind)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => onDismiss(n.id), AUTO_DISMISS_MS)
+    return () => window.clearTimeout(timer)
+  }, [n.id, onDismiss])
+
+  return (
+    <div
+      className={`pointer-events-auto ${style.bg} ${style.border} border rounded-xl shadow-card-hover p-4 animate-slide-up flex gap-3 backdrop-blur-xl`}
+      style={{ animationDelay: `${index * 50}ms` }}
+      role="status"
+    >
+      <div className={`w-9 h-9 rounded-lg bg-surface-raised border ${style.border} flex items-center justify-center flex-shrink-0 ${style.accent} font-semibold text-sm`}>
+        {style.icon}
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-ink-primary text-sm font-semibold">{n.title}</p>
+        <p className="text-ink-secondary text-caption mt-0.5">{n.message}</p>
+        {n.txId && (
+          <p className="text-ink-muted text-caption font-mono mt-1 truncate">
+            {n.txId.slice(0, 10)}…{n.txId.slice(-6)}
+          </p>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => onDismiss(n.id)}
+        className="text-ink-muted hover:text-ink-primary flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-panel-2"
+        aria-label="Dismiss"
+      >
+        ✕
+      </button>
+    </div>
+  )
+}
+
 export default function NotificationToasts({ toasts, onDismiss }: NotificationToastsProps) {
   if (toasts.length === 0) return null
 
   return (
-    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 w-full max-w-sm px-4 sm:px-0 pointer-events-none">
-      {toasts.map((n, i) => {
-        const style = kindStyles(n.kind)
-        return (
-          <div
-            key={n.id}
-            className={`pointer-events-auto ${style.bg} ${style.border} border rounded-xl shadow-card-hover p-4 animate-slide-up flex gap-3`}
-            style={{ animationDelay: `${i * 50}ms` }}
-          >
-            <div className={`w-9 h-9 rounded-lg bg-surface-raised border ${style.border} flex items-center justify-center flex-shrink-0 ${style.accent} font-semibold text-sm`}>
-              {style.icon}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-ink-primary text-sm font-semibold">{n.title}</p>
-              <p className="text-ink-secondary text-caption mt-0.5">{n.message}</p>
-              {n.txId && (
-                <p className="text-ink-muted text-caption font-mono mt-1 truncate">
-                  {n.txId.slice(0, 10)}…{n.txId.slice(-6)}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => onDismiss(n.id)}
-              className="text-ink-muted hover:text-ink-primary flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-panel-2"
-              aria-label="Dismiss"
-            >
-              ✕
-            </button>
-          </div>
-        )
-      })}
+    <div className="fixed top-16 left-4 lg:left-[calc(15rem+1rem)] z-[100] flex flex-col gap-2 w-[min(100%,22rem)] pointer-events-none">
+      {toasts.map((n, i) => (
+        <ToastCard key={n.id} n={n} index={i} onDismiss={onDismiss} />
+      ))}
     </div>
   )
 }

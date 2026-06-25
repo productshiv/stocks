@@ -7,6 +7,7 @@ import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import DepositModal from './components/DepositModal'
 import SetupModal from './components/SetupModal'
+import BridgeModal from './components/BridgeModal'
 import NotificationToasts from './components/NotificationToasts'
 import LandingPage from './pages/LandingPage'
 import MarketsPage from './pages/MarketsPage'
@@ -17,11 +18,15 @@ import { useNotifications } from './hooks/useNotifications'
 import { useUI } from './contexts/UIContext'
 import { pageForNav, type NavKey } from './lib/nav'
 import { getEvmAddress, getSolanaAddress } from './lib/wallets'
+import { useDepositActions } from './hooks/useDepositActions'
+import { dispatchDepositRefresh } from './lib/depositEvents'
+import type { DepositAction } from './types'
 
 function AppInner() {
   const [nav, setNav] = useState<NavKey>('crypto')
   const [depositOpen, setDepositOpen] = useState(false)
   const [setupActive, setSetupActive] = useState(false)
+  const [bridgeAction, setBridgeAction] = useState<DepositAction | null>(null)
 
   const { user, wallets, walletStatus, walletError, createWallet, restoreWallet, setWalletError } = useAuth()
 
@@ -41,6 +46,20 @@ function AppInner() {
     markAllRead,
     subscribe,
   } = useNotifications(evmAddress, solanaAddress, walletReady)
+
+  const { actions: pendingDeposits, refresh: refreshDeposits } = useDepositActions(evmAddress)
+
+  useEffect(() => {
+    if (!walletReady || pendingDeposits.length === 0) return
+    const next = pendingDeposits.find(
+      a => a.sourceChain !== 'solana-mainnet' && a.status !== 'failed',
+    )
+    if (!next) return
+    const key = `bridge-prompt-${next.id}`
+    if (sessionStorage.getItem(key)) return
+    sessionStorage.setItem(key, '1')
+    setBridgeAction(next)
+  }, [pendingDeposits, walletReady])
 
   useEffect(() => {
     if (
@@ -95,7 +114,13 @@ function AppInner() {
               <>
                 {page === 'markets'   && <MarketsPage />}
                 {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => setNav('crypto')} />}
-                {page === 'wallet'    && <WalletPage onDeposit={() => setDepositOpen(true)} />}
+                {page === 'wallet'    && (
+                  <WalletPage
+                    onDeposit={() => setDepositOpen(true)}
+                    pendingDeposits={pendingDeposits}
+                    onBridge={setBridgeAction}
+                  />
+                )}
               </>
             )}
           </main>
@@ -125,6 +150,17 @@ function AppInner() {
           onClose={() => setDepositOpen(false)}
           trackingEnabled={subscribed}
           onEnableTracking={() => { void subscribe() }}
+        />
+      )}
+
+      {bridgeAction && (
+        <BridgeModal
+          action={bridgeAction}
+          onClose={() => setBridgeAction(null)}
+          onSuccess={() => {
+            void refreshDeposits()
+            dispatchDepositRefresh()
+          }}
         />
       )}
 

@@ -8,13 +8,19 @@ import { CHAIN_LOGOS } from '../lib/logos'
 import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
 import WithdrawModal from '../components/WithdrawModal'
-import BridgeModal from '../components/BridgeModal'
-import { useDepositActions } from '../hooks/useDepositActions'
 import { getAssetLabel } from '../lib/logos'
 import { DEPOSIT_REFRESH_EVENT } from '../lib/depositEvents'
 import type { PortfolioItem, Stock, DepositAction } from '../types'
 
-export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
+interface WalletPageProps {
+  onDeposit: () => void
+  pendingDeposits: DepositAction[]
+  onBridge: (action: DepositAction) => void
+}
+
+export default function WalletPage({
+  onDeposit, pendingDeposits, onBridge,
+}: WalletPageProps) {
   const { user, wallets } = useAuth()
   const { openStock } = useUI()
   const evmAddress = getEvmAddress(wallets)
@@ -27,8 +33,6 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   const [picks, setPicks] = useState<Stock[]>([])
   const [allStocks, setAllStocks] = useState<Stock[]>([])
   const [withdrawOpen, setWithdrawOpen] = useState(false)
-  const [bridgeAction, setBridgeAction] = useState<DepositAction | null>(null)
-  const { actions: pendingDeposits, refresh: refreshDeposits } = useDepositActions(evmAddress)
 
   const loadPortfolio = useCallback(async () => {
     if (!evmAddress) return
@@ -126,7 +130,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
         </div>
       )}
 
-      <PendingDeposits actions={pendingDeposits} onBridge={setBridgeAction} />
+      <PendingDeposits actions={pendingDeposits} onBridge={onBridge} />
 
       {!isEmpty && (
         <div className="card overflow-hidden">
@@ -193,17 +197,6 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             </div>
           </div>
         </div>
-      )}
-
-      {bridgeAction && (
-        <BridgeModal
-          action={bridgeAction}
-          onClose={() => setBridgeAction(null)}
-          onSuccess={() => {
-            void refreshDeposits()
-            void loadPortfolio()
-          }}
-        />
       )}
 
       {withdrawOpen && (

@@ -13,7 +13,13 @@ export function useNotifications(
   const [unreadCount, setUnreadCount] = useState(0)
   const [subscribed, setSubscribed] = useState(false)
   const seenIds = useRef(new Set<string>())
-  const sessionStart = useRef(new Date().toISOString())
+  const toastedIds = useRef(new Set<string>())
+
+  const pushToast = useCallback((n: AppNotification) => {
+    if (toastedIds.current.has(n.id)) return
+    toastedIds.current.add(n.id)
+    setToasts(prev => [n, ...prev.filter(t => t.id !== n.id)].slice(0, 5))
+  }, [])
 
   const subscribe = useCallback(async () => {
     if (!evmAddress || !enabled) return
@@ -34,10 +40,16 @@ export function useNotifications(
       setUnreadCount(data.unreadCount)
       setNotifications(data.notifications)
       for (const n of data.notifications) seenIds.current.add(n.id)
+
+      // Bell can show unread from before this tab opened — surface them as popups too.
+      const unread = data.notifications.filter(n => !n.read)
+      for (const n of unread.slice(0, 3)) {
+        pushToast(n)
+      }
     } catch {
       // Ignore transient load errors
     }
-  }, [evmAddress, solanaAddress, enabled])
+  }, [evmAddress, solanaAddress, enabled, pushToast])
 
   const handleIncoming = useCallback((n: AppNotification) => {
     if (seenIds.current.has(n.id)) return
@@ -45,14 +57,12 @@ export function useNotifications(
 
     setNotifications(prev => [n, ...prev])
     setUnreadCount(c => c + 1)
+    pushToast(n)
 
-    if (n.createdAt >= sessionStart.current) {
-      setToasts(prev => [n, ...prev].slice(0, 5))
-      if (n.kind === 'deposit') {
-        dispatchDepositRefresh()
-      }
+    if (n.kind === 'deposit') {
+      dispatchDepositRefresh()
     }
-  }, [])
+  }, [pushToast])
 
   const dismissToast = useCallback((id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id))
@@ -60,6 +70,7 @@ export function useNotifications(
       void markNotificationsRead(evmAddress, [id], solanaAddress || undefined).catch(() => {})
     }
     setUnreadCount(c => Math.max(0, c - 1))
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)))
   }, [evmAddress, solanaAddress])
 
   const markAllRead = useCallback(async () => {
@@ -68,6 +79,7 @@ export function useNotifications(
       await markNotificationsRead(evmAddress, undefined, solanaAddress || undefined)
       setUnreadCount(0)
       setNotifications(prev => prev.map(n => ({ ...n, read: true })))
+      setToasts([])
     } catch {
       // ignore
     }
@@ -77,7 +89,7 @@ export function useNotifications(
     if (!evmAddress || !enabled) return
 
     seenIds.current.clear()
-    sessionStart.current = new Date().toISOString()
+    toastedIds.current.clear()
     setNotifications([])
     setToasts([])
 

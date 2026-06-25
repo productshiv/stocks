@@ -12,6 +12,7 @@ export default function StonksLogo({ className = '', variant = 'full', size = 's
   const { theme } = useTheme()
   const isLight = theme === 'light'
   const src = isLight ? LOGO.light : LOGO.dark
+  const markSrc = isLight ? LOGO.markLight : LOGO.markDark
 
   if (variant === 'compact') {
     const icon = size === 'lg' ? 'h-12 w-12' : size === 'md' ? 'h-9 w-9' : 'h-8 w-8'
@@ -22,19 +23,13 @@ export default function StonksLogo({ className = '', variant = 'full', size = 's
       : 'from-[#22d3ee] via-[#38bdf8] to-[#a855f7]'
     return (
       <div className={`flex items-center ${gap} shrink-0 min-w-0 ${className}`}>
-        <div
-          className={`relative ${icon} shrink-0 overflow-hidden rounded-[10px] ring-1 ring-hairline ${
-            isLight ? 'bg-white shadow-sm' : 'bg-surface-card'
-          }`}
-        >
-          <img
-            src={src}
-            alt=""
-            aria-hidden
-            className="absolute left-0 top-0 h-[64%] w-full object-cover object-top select-none"
-            draggable={false}
-          />
-        </div>
+        <img
+          src={markSrc}
+          alt=""
+          aria-hidden
+          className={`${icon} shrink-0 object-contain select-none`}
+          draggable={false}
+        />
         <span
           className={`font-display font-bold ${text} tracking-tight lowercase whitespace-nowrap bg-gradient-to-r ${wordmark} bg-clip-text text-transparent`}
         >

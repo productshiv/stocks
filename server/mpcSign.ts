@@ -42,8 +42,7 @@ export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap'): st
       return 'Bridge route expired or could not be executed — click Bridge again to fetch a fresh route. '
         + 'Your funds stay on the source chain until the bridge succeeds.'
     }
-    return 'Swap could not be executed — the route may have expired. Click Confirm swap again for a fresh quote. '
-      + 'Your USDC stays in your wallet until the swap succeeds.'
+    return 'Couldn\'t complete the swap — the quote may have moved. Tap Buy again; your USDC is still in your wallet.'
   }
   if (base.includes('Timed out waiting for transaction confirmation')) {
     if (kind === 'bridge') {
@@ -146,10 +145,13 @@ export async function runMpcSignJob(opts: {
   bridgeSymbol?: string
   onSuccess?: (transactionHash: string) => Promise<void>
   onFailure?: () => Promise<void>
+  /** Re-fetch route calldata after approval, right before the main tx (swaps). */
+  beforeMainTx?: () => Promise<NormalizedSwapTx | null | void>
 }): Promise<void> {
   const {
-    jobId, sdk, record, walletChain, tx, walletAddress, share, apiKey, chain,
+    jobId, sdk, record, walletChain, walletAddress, share, apiKey, chain,
   } = opts
+  let tx = opts.tx
   const prefix = opts.logPrefix ?? 'mpc'
   const signKind: MpcSignKind = opts.signKind ?? (prefix === 'bridge' ? 'bridge' : 'swap')
   try {
@@ -201,20 +203,53 @@ export async function runMpcSignJob(opts: {
       }
     }
 
-    const transactionHash = await portalSignAndSend({
-      sdk,
-      record,
-      walletChain,
-      walletAddress,
-      share,
-      tx,
-      apiKey,
-      chain,
-      label: 'Transaction signing',
-      signKind,
-      receiptTimeoutMs: opts.receiptTimeoutMs,
-      waitForReceipt: !opts.releaseJobOnSubmit,
-    })
+    if (opts.beforeMainTx) {
+      const refreshed = await opts.beforeMainTx()
+      if (refreshed) tx = refreshed
+    }
+
+    let transactionHash: string
+    try {
+      transactionHash = await portalSignAndSend({
+        sdk,
+        record,
+        walletChain,
+        walletAddress,
+        share,
+        tx,
+        apiKey,
+        chain,
+        label: 'Transaction signing',
+        signKind,
+        receiptTimeoutMs: opts.receiptTimeoutMs,
+        waitForReceipt: !opts.releaseJobOnSubmit,
+      })
+    } catch (firstErr) {
+      const msg = firstErr instanceof Error ? firstErr.message : String(firstErr)
+      const retryable = msg.includes('revert')
+        || msg.includes('would fail')
+        || msg.includes('TX_BUILD_FAILED')
+      if (retryable && opts.beforeMainTx) {
+        const refreshed = await opts.beforeMainTx()
+        if (refreshed) tx = refreshed
+        transactionHash = await portalSignAndSend({
+          sdk,
+          record,
+          walletChain,
+          walletAddress,
+          share,
+          tx,
+          apiKey,
+          chain,
+          label: 'Transaction signing (retry)',
+          signKind,
+          receiptTimeoutMs: opts.receiptTimeoutMs,
+          waitForReceipt: !opts.releaseJobOnSubmit,
+        })
+      } else {
+        throw firstErr
+      }
+    }
 
     completeSwapJob(jobId, transactionHash)
     if (opts.onSuccess) {

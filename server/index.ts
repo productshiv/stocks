@@ -869,6 +869,18 @@ app.post('/api/swap/execute', async (req, res) => {
   const job = createSwapJob()
   res.status(202).json({ jobId: job.id, status: 'pending' })
 
+  const quoteRefresh = (
+    parsed.data.side
+    && parsed.data.tokenContract
+    && parsed.data.amount
+  ) ? {
+    side: parsed.data.side,
+    chain: parsed.data.chain,
+    tokenContract: parsed.data.tokenContract,
+    amount: parsed.data.amount,
+    walletAddress: parsed.data.walletAddress,
+  } : undefined
+
   void runSwapSignInBackground({
     jobId: job.id,
     sdk: tatumWallets,
@@ -882,6 +894,8 @@ app.post('/api/swap/execute', async (req, res) => {
     approvalAddress,
     sellToken,
     sellAmountRaw,
+    quoteRefresh,
+    tatumGet: tatum,
   })
 })
 

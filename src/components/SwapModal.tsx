@@ -10,6 +10,24 @@ import { tokenColor } from '../lib/assets'
 import { explorerTxUrl } from '../lib/chains'
 import type { Stock } from '../types'
 
+const BUY_PROGRESS = [
+  'Unlocking your wallet…',
+  'Finding the best route…',
+  'Grabbing your financial assets…',
+  'Signing on BNB Chain…',
+  'Almost there…',
+  'Confirming your purchase…',
+]
+
+const SELL_PROGRESS = [
+  'Unlocking your wallet…',
+  'Finding the best route…',
+  'Preparing your sell order…',
+  'Signing on BNB Chain…',
+  'Almost there…',
+  'Confirming on chain…',
+]
+
 interface SwapModalProps {
   stock: Stock
   side: 'buy' | 'sell'
@@ -27,10 +45,13 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const [error, setError] = useState('')
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof fetchSwapQuote>> | null>(null)
   const [txHash, setTxHash] = useState<string | null>(null)
-  const [signingStatus, setSigningStatus] = useState<'idle' | 'pending' | 'done'>('idle')
+  const [progressIdx, setProgressIdx] = useState(0)
   const quoteGen = useRef(0)
 
   const quoteMatchesAmount = quote != null && quote.fromAmount === amount
+  const progressMessages = side === 'buy' ? BUY_PROGRESS : SELL_PROGRESS
+  const purchasing = loading && step === 'confirm'
+  const progressMessage = purchasing ? progressMessages[progressIdx] : null
 
   function quoteIsFresh(q: SwapQuoteResponse | null): boolean {
     if (!q?.transactionRequest) return false
@@ -42,6 +63,17 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     if (step !== 'confirm' || !walletBackup?.clientId) return
     void warmWalletSession(walletBackup.clientId)
   }, [step, walletBackup?.clientId])
+
+  useEffect(() => {
+    if (!purchasing) {
+      setProgressIdx(0)
+      return
+    }
+    const id = setInterval(() => {
+      setProgressIdx(i => Math.min(i + 1, progressMessages.length - 1))
+    }, 2800)
+    return () => clearInterval(id)
+  }, [purchasing, progressMessages.length])
 
   useEffect(() => {
     if (side !== 'sell' || stock.sector !== 'xStocks' || !evmAddress) return
@@ -101,6 +133,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     }
     setLoading(true)
     setError('')
+    setProgressIdx(0)
     try {
       const enc = walletBackup.encryptedShares.secp256k1
       if (!enc) throw new Error('Signing key not available')
@@ -132,16 +165,14 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         side,
         tokenContract: stock.contract,
         amount,
-        onProgress: status => {
-          if (status === 'pending') setSigningStatus('pending')
+        onProgress: () => {
+          setProgressIdx(i => Math.min(i + 2, progressMessages.length - 1))
         },
       })
-      setSigningStatus('done')
       setTxHash(result.transactionHash)
       setStep('done')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Swap failed')
-      setSigningStatus('idle')
     } finally {
       setLoading(false)
     }
@@ -149,6 +180,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
 
   const color = tokenColor(stock.symbol)
   const label = getAssetLabel(stock.symbol)
+  const actionLabel = side === 'buy' ? `Buy ${label}` : `Sell ${label}`
 
   const receiveLabel = (() => {
     if (!quote || !quoteMatchesAmount) return null
@@ -190,7 +222,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         {step === 'done' ? (
           <div className="text-center space-y-3 py-4">
             <p className="text-gain text-2xl">✓</p>
-            <p className="text-ink-primary font-semibold">Swap submitted</p>
+            <p className="text-ink-primary font-semibold">
+              {side === 'buy' ? `You bought ${label}` : `You sold ${label}`}
+            </p>
             {txHash && (
               <a
                 href={explorerTxUrl(stock.chain, txHash)}
@@ -220,14 +254,16 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   step="any"
                   value={amount}
                   onChange={e => setAmount(e.target.value)}
-                  className="input-elegant w-full text-lg font-mono"
+                  disabled={purchasing}
+                  className="input-elegant w-full text-lg font-mono disabled:opacity-60"
                   placeholder={side === 'sell' && stock.sector === 'xStocks' ? '0.000746' : undefined}
                 />
                 {side === 'sell' && maxShares && stock.sector === 'xStocks' && (
                   <button
                     type="button"
                     onClick={() => setAmount(maxShares)}
-                    className="btn-ghost border border-hairline text-xs px-3 shrink-0"
+                    disabled={purchasing}
+                    className="btn-ghost border border-hairline text-xs px-3 shrink-0 disabled:opacity-40"
                   >
                     Max
                   </button>
@@ -240,7 +276,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                 <div className="flex justify-between gap-3">
                   <span className="text-ink-muted shrink-0">You receive ≈</span>
                   <span className="text-ink-primary font-medium text-right">
-                    {loading && !quoteMatchesAmount
+                    {loading && !quoteMatchesAmount && step === 'quote'
                       ? 'Fetching quote…'
                       : receiveLabel ?? '—'}
                   </span>
@@ -262,14 +298,38 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   placeholder="Unlock to sign"
-                  className="input-elegant w-full mt-1.5"
+                  disabled={purchasing}
+                  className="input-elegant w-full mt-1.5 disabled:opacity-60"
                   autoFocus
                 />
               </div>
             )}
 
+            {progressMessage && (
+              <div className="flex items-center gap-3 rounded-xl border border-primary/25 bg-primary-muted px-3 py-2.5">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="text-primary animate-spin shrink-0">
+                  <circle cx="7" cy="7" r="5.5" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.3" />
+                  <path d="M7 1.5A5.5 5.5 0 0 1 12.5 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+                <p className="text-primary text-sm font-medium">{progressMessage}</p>
+              </div>
+            )}
+
             {error && (
-              <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-lg px-3 py-2">{error}</p>
+              <div className="space-y-2">
+                <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-lg px-3 py-2">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('')
+                    setStep('quote')
+                    void loadQuote(amount, quoteGen.current)
+                  }}
+                  className="text-primary text-sm font-medium hover:underline"
+                >
+                  Refresh quote and try again
+                </button>
+              </div>
             )}
 
             <div className="grid grid-cols-2 gap-3">
@@ -284,11 +344,16 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                       : 'bg-loss text-[#1A0608]'
                   }`}
                 >
-                  {loading ? 'Fetching quote…' : `Review ${side}`}
+                  {loading ? 'Fetching quote…' : actionLabel}
                 </button>
               ) : (
                 <>
-                  <button type="button" onClick={() => setStep('quote')} className="btn-ghost border border-hairline">
+                  <button
+                    type="button"
+                    onClick={() => setStep('quote')}
+                    disabled={purchasing}
+                    className="btn-ghost border border-hairline disabled:opacity-40"
+                  >
                     Back
                   </button>
                   <button
@@ -297,7 +362,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                     onClick={() => { void handleSwap() }}
                     className="bg-neon-cyan text-[#04121A] font-semibold rounded-xl disabled:opacity-40"
                   >
-                    {loading ? (signingStatus === 'pending' ? 'Signing on chain…' : 'Signing…') : 'Confirm swap'}
+                    {purchasing ? (progressMessage ?? actionLabel) : actionLabel}
                   </button>
                 </>
               )}

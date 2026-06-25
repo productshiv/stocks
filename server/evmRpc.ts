@@ -5,9 +5,13 @@ const RPC_NETWORK: Record<string, string> = {
   'polygon-mainnet': 'polygon-mainnet',
 }
 
-function rpcUrl(chain: string, apiKey: string): string {
+export function tatumRpcUrl(chain: string, apiKey: string): string {
   const network = RPC_NETWORK[chain] ?? 'base-mainnet'
   return `https://${network}.gateway.tatum.io/${apiKey}`
+}
+
+function rpcUrl(chain: string, apiKey: string): string {
+  return tatumRpcUrl(chain, apiKey)
 }
 
 async function ethCall(chain: string, apiKey: string, to: string, data: string): Promise<string> {

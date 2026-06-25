@@ -4,7 +4,7 @@ import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { erc20Allowance, erc20ApproveCalldata, waitForReceipt } from './evmRpc.js'
+import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, tatumRpcUrl } from './evmRpc.js'
 
 const MAX_UINT256 = (2n ** 256n - 1n)
 
@@ -36,10 +36,12 @@ async function portalSignAndSend(opts: {
   const result = await withTimeout(120_000, opts.label, () => client.sign({
     body: {
       method: 'eth_sendTransaction',
-      params: [txParams],
+      // Portal Enclave expects the tx object directly — not JSON-RPC params: [tx]
+      params: txParams,
       share: opts.share,
       chainId: opts.walletChain,
       to: txParams.to,
+      rpcUrl: tatumRpcUrl(opts.chain, opts.apiKey),
       sponsorGas: true,
     },
   }))

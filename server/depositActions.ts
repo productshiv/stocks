@@ -132,21 +132,3 @@ export async function getDepositAction(id: number, evmAddress: string): Promise<
   if (!rows.length) return null
   return rowToAction(rows[0] as Record<string, unknown>)
 }
-
-export async function setDepositActionFailed(id: number): Promise<void> {
-  if (!pool || !isDbReady()) return
-  await pool.query(
-    `UPDATE deposit_actions SET status = 'failed', updated_at = NOW() WHERE id = $1`,
-    [id],
-  )
-}
-
-export async function getDepositAction(id: number, evmAddress: string): Promise<DepositAction | null> {
-  if (!pool || !isDbReady()) return null
-  const { rows } = await pool.query(
-    `SELECT * FROM deposit_actions WHERE id = $1 AND LOWER(evm_address) = LOWER($2) LIMIT 1`,
-    [id, evmAddress],
-  )
-  if (!rows.length) return null
-  return rowToAction(rows[0] as Record<string, unknown>)
-}

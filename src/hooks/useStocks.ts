@@ -2,17 +2,18 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { fetchStocks } from '../lib/api'
 import type { Stock } from '../types'
 
-export function useStocks(pollMs = 30_000) {
+export function useStocks(pollMs = 15_000) {
   const [stocks, setStocks] = useState<Stock[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
   const [flashMap, setFlashMap] = useState<Record<string, 'gain' | 'loss'>>({})
   const prevPrices = useRef<Record<string, number>>({})
+  const hasLoaded = useRef(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const load = useCallback(async (background = false) => {
+    if (!background && !hasLoaded.current) setLoading(true)
+    if (!background) setError('')
     try {
       const data = await fetchStocks()
       const next = data.stocks
@@ -34,19 +35,22 @@ export function useStocks(pollMs = 30_000) {
         next.filter(s => s.price !== null).map(s => [s.symbol, s.price as number]),
       )
       setStocks(next)
-      setLastRefresh(new Date())
+      setLastRefresh(data.updatedAt ? new Date(data.updatedAt) : new Date())
+      hasLoaded.current = true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load market data')
+      if (!background || !hasLoaded.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load market data')
+      }
     } finally {
       setLoading(false)
     }
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(false) }, [load])
   useEffect(() => {
-    const id = setInterval(() => { void load() }, pollMs)
+    const id = setInterval(() => { void load(true) }, pollMs)
     return () => clearInterval(id)
   }, [load, pollMs])
 
-  return { stocks, loading, error, lastRefresh, flashMap, reload: load }
+  return { stocks, loading, error, lastRefresh, flashMap, reload: () => load(false) }
 }

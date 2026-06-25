@@ -35,6 +35,7 @@ export interface PortfolioResponse {
 
 export interface StocksResponse {
   stocks: Stock[]
+  updatedAt?: string | null
 }
 
 export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock'

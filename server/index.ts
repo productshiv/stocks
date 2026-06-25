@@ -31,7 +31,7 @@ import {
   fetchOhlcvCloses,
 } from './tatumRates.js'
 import { fetchYahooChange24h, fetchYahooStockChart } from './yahooStocks.js'
-import { STOCKS } from './stocks.js'
+import { STOCKS, stockTicker } from './stocks.js'
 import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from './chains.js'
@@ -46,11 +46,12 @@ import { createSwapJob, getSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { executeWithdraw, formatWithdrawError } from './withdraw.js'
-
-const STOCK_TICKERS: Record<string, string> = {
-  NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
-  GOOGLx: 'GOOGL', SPYx: 'SPY', QQQx: 'QQQ',
-}
+import {
+  readChartCache,
+  writeChartCache,
+  type CachedChartPayload,
+} from './marketCacheDb.js'
+import { getMarketsSnapshot, startMarketRefreshLoop } from './marketRefresh.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -194,8 +195,26 @@ const CRYPTO_SYMBOLS = new Set(['ETH', 'WBTC', 'LINK', 'UNI', 'AAVE', 'USDT', 'U
 const yahooCache = new Map<string, { change24h: number | null; ts: number }>()
 const YAHOO_TTL = 60_000
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  async function worker() {
+    for (;;) {
+      const i = next++
+      if (i >= items.length) break
+      results[i] = await fn(items[i])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()))
+  return results
+}
+
 async function getYahooChange(symbol: string): Promise<number | null> {
-  const ticker = STOCK_TICKERS[symbol]
+  const ticker = stockTicker(symbol)
   if (!ticker) return null
 
   const cached = yahooCache.get(symbol)
@@ -206,16 +225,12 @@ async function getYahooChange(symbol: string): Promise<number | null> {
   return quote
 }
 
-// ── Markets cache (30s TTL) ───────────────────────────────────────────────────
+// ── Markets cache (memory + Postgres) ───────────────────────────────────────
 type MarketRow = typeof STOCKS[number] & { price: number | null; change24h: number | null; error: string | null }
-let marketsCache: { rows: MarketRow[]; ts: number } | null = null
+let marketsMemoryCache: { rows: MarketRow[]; ts: number } | null = null
 const MARKETS_TTL = 30_000
 
-async function fetchMarketsData(): Promise<MarketRow[]> {
-  if (marketsCache && Date.now() - marketsCache.ts < MARKETS_TTL) {
-    return marketsCache.rows
-  }
-
+async function refreshMarketsDataFresh(): Promise<MarketRow[]> {
   const contracts = STOCKS.filter(s => !s.isNative)
   const natives = STOCKS.filter(s => s.isNative)
   const cryptoForChange = STOCKS.filter(s =>
@@ -244,14 +259,18 @@ async function fetchMarketsData(): Promise<MarketRow[]> {
       batchId: s.symbol,
     }))),
     Promise.all(
-      STOCKS.filter(s => s.sector === 'xStocks').map(async s => {
-        try {
-          const change24h = await getYahooChange(s.symbol)
-          return [s.symbol, change24h] as const
-        } catch {
-          return [s.symbol, null] as const
-        }
-      }),
+      mapWithConcurrency(
+        STOCKS.filter(s => s.sector === 'xStocks'),
+        12,
+        async s => {
+          try {
+            const change24h = await getYahooChange(s.symbol)
+            return [s.symbol, change24h] as const
+          } catch {
+            return [s.symbol, null] as const
+          }
+        },
+      ),
     ).then(entries => new Map(entries)),
   ])
 
@@ -288,31 +307,39 @@ async function fetchMarketsData(): Promise<MarketRow[]> {
     }
   })
 
-  marketsCache = { rows, ts: Date.now() }
+  marketsMemoryCache = { rows, ts: Date.now() }
   return rows
 }
 
-// ── Chart cache (10 min TTL) ─────────────────────────────────────────────────
-const chartCache = new Map<string, { closes: number[]; sparkline: number[]; change24h: number | null; ts: number }>()
-const CHART_TTL = 10 * 60_000
-
-async function getChartCloses(symbol: string, sector: string, candles: number): Promise<{
-  closes: number[]
-  sparkline: number[]
-  change24h: number | null
-}> {
-  const key = `${symbol}:${candles}`
-  const cached = chartCache.get(key)
-  if (cached && Date.now() - cached.ts < CHART_TTL) {
-    return { closes: cached.closes, sparkline: cached.sparkline, change24h: cached.change24h }
+async function fetchMarketsData(): Promise<{ rows: MarketRow[]; updatedAt: string | null }> {
+  if (marketsMemoryCache && Date.now() - marketsMemoryCache.ts < MARKETS_TTL) {
+    return { rows: marketsMemoryCache.rows, updatedAt: new Date(marketsMemoryCache.ts).toISOString() }
   }
 
+  const snapshot = await getMarketsSnapshot(
+    refreshMarketsDataFresh,
+    marketsMemoryCache?.rows ?? null,
+  )
+  marketsMemoryCache = { rows: snapshot.rows as MarketRow[], ts: Date.now() }
+  return { rows: snapshot.rows as MarketRow[], updatedAt: snapshot.updatedAt }
+}
+
+// ── Chart cache (memory + Postgres) ───────────────────────────────────────────
+const chartCache = new Map<string, { closes: number[]; sparkline: number[]; change24h: number | null; ts: number }>()
+const CHART_TTL = 10 * 60_000
+const chartRefreshInFlight = new Set<string>()
+
+async function fetchChartDataFresh(
+  symbol: string,
+  sector: string,
+  candles: number,
+): Promise<CachedChartPayload> {
   let closes: number[] = []
   let sparkline: number[] = []
   let change24h: number | null = null
 
   if (sector === 'xStocks') {
-    const ticker = STOCK_TICKERS[symbol]
+    const ticker = stockTicker(symbol)
     if (ticker) {
       const q = await fetchYahooStockChart(ticker, candles)
       closes = q.closes
@@ -332,8 +359,58 @@ async function getChartCloses(symbol: string, sector: string, candles: number): 
     change24h = changes.get(symbol) ?? null
   }
 
-  chartCache.set(key, { closes, sparkline, change24h, ts: Date.now() })
-  return { closes, sparkline, change24h }
+  return { closes, sparkline, change24h, sector }
+}
+
+async function refreshChartInBackground(symbol: string, sector: string, candles: number): Promise<void> {
+  const key = `${symbol}:${candles}`
+  if (chartRefreshInFlight.has(key)) return
+  chartRefreshInFlight.add(key)
+  try {
+    const data = await fetchChartDataFresh(symbol, sector, candles)
+    chartCache.set(key, { ...data, ts: Date.now() })
+    await writeChartCache(symbol, candles, data)
+  } catch (err) {
+    console.warn(`[chart] refresh ${symbol}:`, err instanceof Error ? err.message : err)
+  } finally {
+    chartRefreshInFlight.delete(key)
+  }
+}
+
+async function getChartCloses(symbol: string, sector: string, candles: number): Promise<{
+  closes: number[]
+  sparkline: number[]
+  change24h: number | null
+}> {
+  const key = `${symbol}:${candles}`
+  const mem = chartCache.get(key)
+  if (mem && Date.now() - mem.ts < CHART_TTL) {
+    return { closes: mem.closes, sparkline: mem.sparkline, change24h: mem.change24h }
+  }
+
+  const dbCached = await readChartCache(symbol, candles)
+  if (dbCached) {
+    const age = Date.now() - dbCached.updatedAt.getTime()
+    chartCache.set(key, {
+      closes: dbCached.data.closes,
+      sparkline: dbCached.data.sparkline,
+      change24h: dbCached.data.change24h,
+      ts: dbCached.updatedAt.getTime(),
+    })
+    if (age > CHART_TTL / 2) {
+      void refreshChartInBackground(symbol, sector, candles)
+    }
+    return {
+      closes: dbCached.data.closes,
+      sparkline: dbCached.data.sparkline,
+      change24h: dbCached.data.change24h,
+    }
+  }
+
+  const data = await fetchChartDataFresh(symbol, sector, candles)
+  chartCache.set(key, { ...data, ts: Date.now() })
+  await writeChartCache(symbol, candles, data).catch(() => {})
+  return { closes: data.closes, sparkline: data.sparkline, change24h: data.change24h }
 }
 
 // ── Express app ─────────────────────────────────────────────────────────────
@@ -683,7 +760,7 @@ app.get('/api/stock/:symbol', async (req, res) => {
     res.status(404).json({ error: 'Unknown symbol' }); return
   }
   try {
-    const ticker = STOCK_TICKERS[symbol] ?? symbol.replace(/x$/i, '')
+    const ticker = stockTicker(symbol) ?? symbol.replace(/x$/i, '')
     const profile = await fetchStockProfile(symbol, ticker, stock.name)
     res.json(profile)
   } catch (err) {
@@ -849,8 +926,8 @@ app.delete('/api/watchlist/:symbol', async (req, res) => {
 // GET /api/stocks — curated list with live Tatum prices + 24h change
 app.get('/api/stocks', async (_req, res) => {
   try {
-    const stocks = await fetchMarketsData()
-    res.json({ stocks })
+    const { rows, updatedAt } = await fetchMarketsData()
+    res.json({ stocks: rows, updatedAt })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to fetch stocks' })
   }
@@ -1299,6 +1376,7 @@ if (existsSync(distPath)) {
 const server = app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)
   void initDb().then(ok => {
+    startMarketRefreshLoop(refreshMarketsDataFresh)
     if (ok) {
       void loadWalletLinks()
       if (tatumWallets) {

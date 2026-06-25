@@ -3,15 +3,14 @@
 const COINGECKO = 'https://assets.coingecko.com/coins/images'
 const CRYPTO_ICON = 'https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color'
 
-/** xStock symbol → underlying US ticker */
-export const STOCK_TICKERS: Record<string, string> = {
-  NVDAx: 'NVDA',
-  AAPLx: 'AAPL',
-  TSLAx: 'TSLA',
-  MSFTx: 'MSFT',
-  GOOGLx: 'GOOGL',
-  SPYx: 'SPY',
-  QQQx: 'QQQ',
+/** xStock symbol → underlying US ticker (NVDAx → NVDA). */
+export function getStockTicker(symbol: string): string | null {
+  if (!/x$/i.test(symbol) || symbol.length < 2) return null
+  return symbol.slice(0, -1)
+}
+
+export function isStockSymbol(symbol: string): boolean {
+  return getStockTicker(symbol) != null
 }
 
 export const CRYPTO_LOGOS: Record<string, string> = {
@@ -48,14 +47,6 @@ export const DEPOSIT_ASSETS = [
   { symbol: 'WETH', name: 'Wrapped ETH', logo: CRYPTO_LOGOS.WETH },
 ] as const
 
-export function getStockTicker(symbol: string): string | null {
-  return STOCK_TICKERS[symbol] ?? null
-}
-
-export function isStockSymbol(symbol: string): boolean {
-  return symbol in STOCK_TICKERS
-}
-
 /** Logo URL — stocks proxied through our API for reliability */
 export function getAssetLogo(symbol: string): string | null {
   const ticker = getStockTicker(symbol)
@@ -64,11 +55,7 @@ export function getAssetLogo(symbol: string): string | null {
 }
 
 export function getAssetLabel(symbol: string): string {
-  const labels: Record<string, string> = {
-    NVDAx: 'NVIDIA', AAPLx: 'Apple', TSLAx: 'Tesla', MSFTx: 'Microsoft',
-    GOOGLx: 'Alphabet', SPYx: 'S&P 500', QQQx: 'Nasdaq 100',
-  }
-  return labels[symbol] ?? symbol
+  return getStockTicker(symbol) ?? symbol
 }
 
 /** Tatum OHLCV symbol for a crypto asset */

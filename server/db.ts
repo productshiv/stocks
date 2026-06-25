@@ -105,6 +105,8 @@ export async function initDb(): Promise<boolean> {
     await pool.query(`
       ALTER TABLE deposit_actions ADD COLUMN IF NOT EXISTS bridge_source_tx TEXT
     `).catch(() => { /* column may already exist */ })
+    const { initMarketCacheTables } = await import('./marketCacheDb.js')
+    await initMarketCacheTables()
     ready = true
     console.log('[db] Postgres connected — watchlist, deposits, notifications & wallet clients ready')
     return true

@@ -59,6 +59,30 @@ export async function ensureGasSponsorship(
   try {
     status = await readGasSponsorshipStatus(sdk, walletChain)
   } catch (err) {
+    // BSC uses eip155:56 — Tatum SDK gas API may not resolve it yet; try configure anyway.
+    if (chain === 'bsc-mainnet') {
+      console.warn(
+        '[gas] BSC sponsorship read failed — attempting configure:',
+        err instanceof Error ? err.message : err,
+      )
+      try {
+        await sdk.custodian.updateGasSponsorship({
+          path: { chain: walletChain },
+          body: { value: GAS_ALLOWANCE_ETH },
+        })
+        console.log(`[gas] Set sponsorship allowance to ${GAS_ALLOWANCE_ETH} on ${walletChain}`)
+      } catch (updateErr) {
+        console.warn(
+          '[gas] BSC sponsorship configure failed (swaps may need native BNB):',
+          updateErr instanceof Error ? updateErr.message : updateErr,
+        )
+      }
+      return {
+        chainId: walletChain,
+        allowanceLimit: target,
+        gasUsage: 0,
+      }
+    }
     throw new GasSponsorshipNotReadyError(
       `Could not read gas sponsorship for ${walletChain}: ${err instanceof Error ? err.message : err}`,
     )

@@ -27,7 +27,11 @@ export default function SetupModal({
   const [msgIdx, setMsgIdx] = useState(0)
   const [showSuccess, setShowSuccess] = useState(false)
   const wasBusy = useRef(false)
+  const completedRef = useRef(false)
+  const onCompleteRef = useRef(onComplete)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  onCompleteRef.current = onComplete
 
   const isCreate = mode === 'create' || mode === 'recreate'
   const isBusy = walletStatus === 'provisioning' || walletStatus === 'restoring'
@@ -38,12 +42,13 @@ export default function SetupModal({
   }, [isBusy])
 
   useEffect(() => {
-    if (wasBusy.current && walletStatus === 'ready') {
+    if (wasBusy.current && walletStatus === 'ready' && !completedRef.current) {
+      completedRef.current = true
       setShowSuccess(true)
-      const t = setTimeout(onComplete, 2400)
+      const t = setTimeout(() => onCompleteRef.current(), 2400)
       return () => clearTimeout(t)
     }
-  }, [walletStatus, onComplete])
+  }, [walletStatus])
 
   useEffect(() => {
     if (!isBusy) return

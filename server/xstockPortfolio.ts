@@ -95,6 +95,20 @@ export async function enrichPortfolioToken(
       return { ...t, chain, symbol, priceUsd: stockPriceUsd, valueUsd: balance * stockPriceUsd, balanceUnit: 'tokens' }
     }
 
+    const isJunkToken = symbol?.startsWith('TOKEN-')
+    if (isJunkToken) {
+      const tokenBalance = parseFloat(String(t.balance ?? '0'))
+      return {
+        ...t,
+        chain,
+        symbol,
+        priceUsd: null,
+        valueUsd: null,
+        balance: String(tokenBalance),
+        balanceUnit: 'tokens',
+      }
+    }
+
     stockPriceUsd = await opts.getContractPrice(chain, tokenAddress)
     const tokenBalance = parseFloat(String(t.balance ?? '0'))
     const xstock = xstockForContract(tokenAddress)

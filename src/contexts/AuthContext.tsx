@@ -75,6 +75,7 @@ export const useAuth = () => useContext(AuthContext)
 const USER_KEY = 'tatum_auth_user'
 const WALLETS_KEY = 'tatum_wallets_unlocked'
 const BACKUP_KEY = 'tatum_wallet_backup'
+const AA_VERIFIED_CLIENT_KEY = 'tatum_aa_verified_client'
 
 export interface WalletBackupRef {
   clientId: string
@@ -166,11 +167,17 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // Legacy wallets (pre–gasless) must be re-provisioned with account abstraction.
   useEffect(() => {
     if (walletStatus !== 'ready' || !walletBackup?.clientId) return
+    if (localStorage.getItem(AA_VERIFIED_CLIENT_KEY) === walletBackup.clientId) return
     let cancelled = false
     void fetch(`/api/wallet/aa-check?clientId=${encodeURIComponent(walletBackup.clientId)}`)
-      .then(res => res.json() as Promise<{ needsRecreate?: boolean }>)
+      .then(res => res.json() as Promise<{ needsRecreate?: boolean; isAccountAbstracted?: boolean }>)
       .then(data => {
-        if (!cancelled && data.needsRecreate) {
+        if (cancelled) return
+        if (data.isAccountAbstracted) {
+          localStorage.setItem(AA_VERIFIED_CLIENT_KEY, walletBackup.clientId)
+          return
+        }
+        if (data.needsRecreate) {
           setWalletStatus('needs-recreate')
           setWalletError(
             'Your wallet was created before gasless mode. Create a new wallet to bridge and trade — withdraw any funds from your old address first.',
@@ -244,6 +251,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     localStorage.removeItem(USER_KEY)
     localStorage.removeItem(WALLETS_KEY)
     localStorage.removeItem(BACKUP_KEY)
+    localStorage.removeItem(AA_VERIFIED_CLIENT_KEY)
   }, [])
 
   // ── Create new wallet (new user) ──────────────────────────────────────────
@@ -262,8 +270,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         secp256k1Share: string | null
         ed25519Share: string | null
         addresses: Record<string, string>
+        isAccountAbstracted?: boolean
       }
       if (!provRes.ok) throw new Error((prov as { error?: string }).error ?? 'Provisioning failed')
+      if (prov.isAccountAbstracted === false) {
+        throw new Error('Wallet was not created with gasless mode — try again or contact support')
+      }
 
       // Derive wallet list from all provisioned addresses (EVM + Solana)
       const provisioned = buildWalletsFromAddresses(prov.addresses ?? {})
@@ -321,7 +333,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       }
       saveWalletBackup(backupRef)
       setWalletBackup(backupRef)
+      localStorage.setItem(AA_VERIFIED_CLIENT_KEY, prov.clientId)
+      setPendingBackup(backup)
       setWalletStatus('ready')
+      setWalletError('')
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : 'Wallet creation failed')
       setWalletStatus(pendingBackup ? 'needs-recreate' : 'needs-create')
@@ -352,6 +367,15 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       setWalletBackup(backupRef)
       setWalletStatus('ready')
       setWalletError('')
+
+      void fetch(`/api/wallet/aa-check?clientId=${encodeURIComponent(pendingBackup.clientId)}`)
+        .then(res => res.json() as Promise<{ isAccountAbstracted?: boolean }>)
+        .then(data => {
+          if (data.isAccountAbstracted) {
+            localStorage.setItem(AA_VERIFIED_CLIENT_KEY, pendingBackup.clientId)
+          }
+        })
+        .catch(() => {})
 
       try {
         await fetch('/api/wallet/rehydrate', {

@@ -35,7 +35,8 @@ async function rpcRequest<T>(chain: string, apiKey: string, method: string, para
 }
 
 async function ethCall(chain: string, apiKey: string, to: string, data: string): Promise<string> {
-  return rpcRequest<string>(chain, apiKey, 'eth_call', [{ to, data }, 'latest'])
+  const result = await rpcRequest<string>(chain, apiKey, 'eth_call', [{ to, data }, 'latest'])
+  return result ?? '0x0'
 }
 
 const decimalsCache = new Map<string, number>()
@@ -49,9 +50,14 @@ export function rawToHuman(raw: bigint, decimals: number): number {
   return Number(whole) + Number(frac) / Number(base)
 }
 
+function parseUintHex(hex: string | undefined | null): bigint {
+  if (!hex || hex === '0x' || hex === '0X') return 0n
+  return BigInt(hex)
+}
+
 export async function nativeBalanceWei(chain: string, apiKey: string, address: string): Promise<bigint> {
   const hex = await rpcRequest<string>(chain, apiKey, 'eth_getBalance', [address, 'latest'])
-  return BigInt(hex || '0x0')
+  return parseUintHex(hex)
 }
 
 export async function erc20BalanceRaw(
@@ -62,7 +68,7 @@ export async function erc20BalanceRaw(
 ): Promise<bigint> {
   const data = `0x70a08231${padAddress(owner)}`
   const result = await ethCall(chain, apiKey, token, data)
-  return BigInt(result || '0x0')
+  return parseUintHex(result)
 }
 
 export async function erc20Decimals(chain: string, apiKey: string, token: string): Promise<number> {
@@ -88,7 +94,7 @@ export async function erc20Allowance(
 ): Promise<bigint> {
   const data = `0xdd62ed3e${padAddress(owner)}${padAddress(spender)}`
   const result = await ethCall(chain, apiKey, token, data)
-  return BigInt(result)
+  return parseUintHex(result)
 }
 
 export function erc20ApproveCalldata(spender: string, amountRaw: bigint): string {

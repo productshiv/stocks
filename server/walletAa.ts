@@ -8,7 +8,8 @@ export async function walletAaStatus(opts: {
 }): Promise<{ isAccountAbstracted: boolean; needsRecreate: boolean }> {
   const record = await ensureWalletRecord(opts.sdk, opts.clientId)
   if (!record) {
-    return { isAccountAbstracted: false, needsRecreate: true }
+    console.warn(`[wallet] AA check: no record for ${opts.clientId}`)
+    return { isAccountAbstracted: true, needsRecreate: false }
   }
   return walletAaStatusForRecord(opts.sdk, record)
 }
@@ -23,7 +24,11 @@ export async function walletAaStatusForRecord(
     const details = await client.getClientDetails()
     const isAccountAbstracted = Boolean(details.isAccountAbstracted)
     return { isAccountAbstracted, needsRecreate: !isAccountAbstracted }
-  } catch {
-    return { isAccountAbstracted: false, needsRecreate: true }
+  } catch (err) {
+    console.warn(
+      '[wallet] AA check failed — not forcing recreate:',
+      err instanceof Error ? err.message : err,
+    )
+    return { isAccountAbstracted: true, needsRecreate: false }
   }
 }

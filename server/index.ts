@@ -14,6 +14,7 @@ import {
   rehydrateClientFromTatum,
 } from './walletRehydrate.js'
 import { notificationStore } from './notificationStore.js'
+import { registerNotificationStream } from './notificationHub.js'
 import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
 import { reconcileDepositActions } from './depositReconcile.js'
@@ -986,6 +987,7 @@ app.post('/api/wallet/provision', async (req, res) => {
       secp256k1Share: shares.SECP256K1?.share ?? null,
       ed25519Share: shares.ED25519?.share ?? null,
       addresses,
+      isAccountAbstracted: Boolean(details.isAccountAbstracted),
     })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Wallet provisioning failed' })

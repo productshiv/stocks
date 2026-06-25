@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { UIProvider } from './contexts/UIContext'
@@ -75,6 +75,10 @@ function AppInner() {
     }
     setBridgeAction(null)
   }
+
+  const completeSetup = useCallback(() => {
+    setSetupActive(false)
+  }, [])
 
   useEffect(() => {
     if (
@@ -167,7 +171,7 @@ function AppInner() {
               void restoreWallet(password)
             }
           }}
-          onComplete={() => setSetupActive(false)}
+          onComplete={completeSetup}
         />
       )}
 

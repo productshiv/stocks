@@ -1,5 +1,5 @@
 import { STOCKS } from './stocks.js'
-import { USDC_BY_CHAIN, USDT_BY_CHAIN } from './chains.js'
+import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import {
   erc20BalanceRaw,
   erc20Decimals,
@@ -17,8 +17,10 @@ function curatedContractsForChain(chain: string): string[] {
   const stables: string[] = []
   const usdc = USDC_BY_CHAIN[chain]
   const usdt = USDT_BY_CHAIN[chain]
+  const weth = WETH_BY_CHAIN[chain]
   if (usdc) stables.push(usdc.toLowerCase())
   if (usdt) stables.push(usdt.toLowerCase())
+  if (weth) stables.push(weth.toLowerCase())
   return [...new Set([...fromStocks, ...stables])]
 }
 

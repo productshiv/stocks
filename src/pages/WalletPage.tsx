@@ -107,7 +107,7 @@ export default function WalletPage({
           >
             {loading ? 'Refreshing…' : '↻ Refresh'}
           </button>
-          {!isEmpty && (
+          {evmAddress && (
             <button
               onClick={() => setWithdrawOpen(true)}
               className="btn-ghost border border-hairline"
@@ -199,9 +199,9 @@ export default function WalletPage({
         </div>
       )}
 
-      {withdrawOpen && (
+      {withdrawOpen && evmAddress && (
         <WithdrawModal
-          holdings={sorted}
+          evmAddress={evmAddress}
           onClose={() => setWithdrawOpen(false)}
           onSuccess={() => { void loadPortfolio() }}
         />

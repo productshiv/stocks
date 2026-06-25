@@ -5,7 +5,7 @@ import { ensureGasSponsorship } from './gasSponsorship.js'
 import { withTimeout } from './timeout.js'
 import { tatumRpcUrl } from './evmRpc.js'
 import { walletChainForId } from './walletChains.js'
-import { USDC_BY_CHAIN, USDT_BY_CHAIN } from './chains.js'
+import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
 
 export interface WithdrawRequest {
@@ -21,6 +21,7 @@ function tokenContract(chain: string, token: string): string | null {
   if (upper === 'BNB' || upper === 'ETH' || upper === 'POL' || upper === 'MON') return 'NATIVE'
   if (upper === 'USDC') return USDC_BY_CHAIN[chain] ?? null
   if (upper === 'USDT') return USDT_BY_CHAIN[chain] ?? null
+  if (upper === 'WETH') return WETH_BY_CHAIN[chain] ?? null
   const stock = STOCKS.find(
     s => s.chain === chain && (s.symbol.toUpperCase() === upper || s.contract.toLowerCase() === token.toLowerCase()),
   )

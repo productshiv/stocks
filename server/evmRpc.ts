@@ -4,6 +4,7 @@ const RPC_NETWORK: Record<string, string> = {
   'ethereum-mainnet': 'ethereum-mainnet',
   'arb-one-mainnet': 'arbitrum-one-mainnet',
   'polygon-mainnet': 'polygon-mainnet',
+  'monad-mainnet': 'monad-mainnet',
 }
 
 export function tatumRpcUrl(chain: string, apiKey: string): string {

@@ -2,7 +2,7 @@ import { useState, useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { decrypt } from '../lib/crypto'
-import { executeWithdraw, warmWalletSession, formatBalance } from '../lib/api'
+import { executeWithdraw, warmWalletSession, formatBalance, fetchPortfolioAllChains } from '../lib/api'
 import { getEvmAddress } from '../lib/wallets'
 import { chainLabel, explorerTxUrl } from '../lib/chains'
 import { CHAIN_LOGOS, getAssetLabel } from '../lib/logos'
@@ -10,14 +10,31 @@ import AssetIcon from './AssetIcon'
 import type { PortfolioItem } from '../types'
 
 interface WithdrawModalProps {
-  holdings: PortfolioItem[]
+  evmAddress: string
   onClose: () => void
   onSuccess?: () => void
 }
 
-export default function WithdrawModal({ holdings, onClose, onSuccess }: WithdrawModalProps) {
+const WITHDRAW_CHAINS = new Set([
+  'bsc-mainnet',
+  'base-mainnet',
+  'ethereum-mainnet',
+  'arb-one-mainnet',
+  'polygon-mainnet',
+  'monad-mainnet',
+])
+
+function hasWithdrawableBalance(item: PortfolioItem): boolean {
+  return parseFloat(String(item.balance ?? 0)) > 0
+}
+
+export default function WithdrawModal({ evmAddress, onClose, onSuccess }: WithdrawModalProps) {
   const { wallets, walletBackup } = useAuth()
-  const evmAddress = getEvmAddress(wallets)
+  const walletAddress = getEvmAddress(wallets) ?? evmAddress
+
+  const [holdings, setHoldings] = useState<PortfolioItem[]>([])
+  const [holdingsLoading, setHoldingsLoading] = useState(true)
+  const [holdingsError, setHoldingsError] = useState('')
 
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [amount, setAmount] = useState('')
@@ -39,6 +56,30 @@ export default function WithdrawModal({ holdings, onClose, onSuccess }: Withdraw
   }, [walletBackup?.clientId])
 
   useEffect(() => {
+    let cancelled = false
+    setHoldingsLoading(true)
+    setHoldingsError('')
+    void fetchPortfolioAllChains(evmAddress)
+      .then(data => {
+        if (cancelled) return
+        const items = data.portfolio
+          .filter(item => WITHDRAW_CHAINS.has(String(item.chain ?? '')))
+          .filter(hasWithdrawableBalance)
+          .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
+        setHoldings(items)
+      })
+      .catch(err => {
+        if (cancelled) return
+        setHoldingsError(err instanceof Error ? err.message : 'Could not load wallet balances')
+        setHoldings([])
+      })
+      .finally(() => {
+        if (!cancelled) setHoldingsLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [evmAddress])
+
+  useEffect(() => {
     if (!holding || maxBalance <= 0) {
       setAmount('')
       return
@@ -48,7 +89,7 @@ export default function WithdrawModal({ holdings, onClose, onSuccess }: Withdraw
   }, [selectedIdx, holding, maxBalance, isShares])
 
   async function handleWithdraw() {
-    if (!evmAddress || !walletBackup) {
+    if (!walletAddress || !walletBackup) {
       setError('Wallet not ready — unlock your wallet first')
       return
     }
@@ -79,7 +120,7 @@ export default function WithdrawModal({ holdings, onClose, onSuccess }: Withdraw
         token: holding?.tokenAddress ? String(holding.tokenAddress) : symbol,
         amount,
         toAddress,
-        walletAddress: evmAddress,
+        walletAddress,
       })
       setTxHash(result.transactionHash)
       onSuccess?.()
@@ -90,10 +131,28 @@ export default function WithdrawModal({ holdings, onClose, onSuccess }: Withdraw
     }
   }
 
+  if (holdingsLoading) {
+    return (
+      <ModalShell onClose={onClose} title="Withdraw" subtitle="Send to any external wallet">
+        <p className="text-ink-muted text-sm text-center py-8">Loading wallet balances…</p>
+      </ModalShell>
+    )
+  }
+
+  if (holdingsError) {
+    return (
+      <ModalShell onClose={onClose} title="Withdraw" subtitle="Send to any external wallet">
+        <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{holdingsError}</p>
+      </ModalShell>
+    )
+  }
+
   if (holdings.length === 0) {
     return (
       <ModalShell onClose={onClose} title="Withdraw">
-        <p className="text-ink-muted text-sm text-center py-6">No withdrawable balances yet.</p>
+        <p className="text-ink-muted text-sm text-center py-6">
+          No withdrawable balances yet. If you just deposited, wait for on-chain confirmation and try again.
+        </p>
       </ModalShell>
     )
   }

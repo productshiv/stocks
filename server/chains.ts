@@ -66,6 +66,15 @@ export const USDT_BY_CHAIN: Record<string, string> = {
   'polygon-mainnet': '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
 }
 
+/** Wrapped native gas token per EVM chain (deposits / withdraw). */
+export const WETH_BY_CHAIN: Record<string, string> = {
+  'bsc-mainnet': '0x2170Ed0880ac9A755fd29B2688956BD959F933F8',
+  'ethereum-mainnet': '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+  'base-mainnet': '0x4200000000000000000000000000000000000006',
+  'arb-one-mainnet': '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
+  'polygon-mainnet': '0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619',
+}
+
 export const TARGET_LIFI_CHAIN_ID = 56
 
 export const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000'

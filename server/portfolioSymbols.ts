@@ -1,4 +1,4 @@
-import { chainById, USDC_BY_CHAIN, USDT_BY_CHAIN } from './chains.js'
+import { chainById, USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
 
 const CONTRACT_SYMBOLS = Object.fromEntries(
@@ -12,6 +12,9 @@ for (const [chain, addr] of Object.entries(USDC_BY_CHAIN)) {
 for (const [chain, addr] of Object.entries(USDT_BY_CHAIN)) {
   STABLECOIN_SYMBOL[`${chain}:${addr.toLowerCase()}`] = 'USDT'
 }
+for (const [chain, addr] of Object.entries(WETH_BY_CHAIN)) {
+  STABLECOIN_SYMBOL[`${chain}:${addr.toLowerCase()}`] = 'WETH'
+}
 
 export function nativeSymbolForChain(chain: string): string {
   return chainById(chain)?.nativeSymbol ?? 'ETH'
@@ -22,7 +25,7 @@ export function resolvePortfolioSymbol(
   chain: string,
   tokenAddress: string | null,
   item?: Record<string, unknown>,
-): string | null {
+): string {
   if (!tokenAddress) return nativeSymbolForChain(chain)
 
   const key = tokenAddress.toLowerCase()
@@ -40,5 +43,6 @@ export function resolvePortfolioSymbol(
     if (clean.length > 0 && clean.length <= 20 && !/\s/.test(clean)) return clean
   }
 
-  return null
+  // Never drop fungible balances from portfolio / withdraw — use a short contract label.
+  return `TOKEN-${key.slice(2, 6).toUpperCase()}`
 }

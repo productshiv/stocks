@@ -1,43 +1,101 @@
 import { type TatumWalletsSdk, type WalletChain } from '@tatumio/wallet-sdk'
 import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
-import { type NormalizedSwapTx } from './swapNormalize.js'
+import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
+import { erc20Allowance, erc20ApproveCalldata, waitForReceipt } from './evmRpc.js'
+
+const MAX_UINT256 = (2n ** 256n - 1n)
+
+async function portalSignAndSend(opts: {
+  sdk: TatumWalletsSdk
+  record: ClientRecord
+  walletChain: WalletChain
+  walletAddress: string
+  share: string
+  tx: NormalizedSwapTx
+  apiKey: string
+  chain: string
+  label: string
+}): Promise<string> {
+  const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
+  const client = opts.sdk.initClient({ token: signingToken })
+  const params = toPortalEthSignParams(opts.tx, opts.walletAddress)
+
+  const result = await withTimeout(120_000, opts.label, () => client.sign({
+    body: {
+      method: 'eth_sendTransaction',
+      params: [params],
+      share: opts.share,
+      chainId: opts.walletChain,
+      to: opts.walletAddress,
+      sponsorGas: true,
+    },
+  }))
+
+  const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
+  const transactionHash = hash.replace(/^"(.*)"$/, '$1')
+  await waitForReceipt(opts.chain, opts.apiKey, transactionHash)
+  return transactionHash
+}
 
 export async function runSwapSignInBackground(opts: {
   jobId: string
   sdk: TatumWalletsSdk
   record: ClientRecord
   walletChain: WalletChain
+  chain: string
   tx: NormalizedSwapTx
   walletAddress: string
   share: string
+  apiKey: string
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
 }): Promise<void> {
-  const { jobId, sdk, record, walletChain, tx, walletAddress, share } = opts
+  const { jobId, sdk, record, walletChain, tx, walletAddress, share, apiKey, chain } = opts
   try {
     const t0 = Date.now()
-    const signingToken = await resolveClientSigningToken(sdk, record)
-    const client = sdk.initClient({ token: signingToken })
-    const result = await withTimeout(120_000, 'Swap signing', () => client.sign({
-      body: {
-        method: 'eth_sendTransaction',
-        params: [{
-          from: walletAddress,
-          to: tx.to,
-          data: tx.data,
-          value: tx.value,
-          ...(tx.gasLimit ? { gas: tx.gasLimit } : {}),
-        }],
-        share,
-        chainId: walletChain,
-        to: walletAddress,
-        sponsorGas: true,
-      },
-    }))
 
-    const hash = typeof result.data === 'string' ? result.data : String(result.data ?? '')
-    const transactionHash = hash.replace(/^"(.*)"$/, '$1')
+    if (opts.approvalAddress && opts.sellToken && opts.sellAmountRaw) {
+      const required = BigInt(opts.sellAmountRaw)
+      const allowance = await erc20Allowance(chain, apiKey, opts.sellToken, walletAddress, opts.approvalAddress)
+      if (allowance < required) {
+        console.log(`[swap] job ${jobId.slice(0, 8)} approving USDC for Li.Fi…`)
+        const approveTx: NormalizedSwapTx = {
+          to: opts.sellToken,
+          data: erc20ApproveCalldata(opts.approvalAddress, MAX_UINT256),
+          value: '0',
+          gasLimit: '120000',
+          chainId: tx.chainId ?? 8453,
+        }
+        await portalSignAndSend({
+          sdk,
+          record,
+          walletChain,
+          walletAddress,
+          share,
+          tx: approveTx,
+          apiKey,
+          chain,
+          label: 'USDC approval',
+        })
+      }
+    }
+
+    const transactionHash = await portalSignAndSend({
+      sdk,
+      record,
+      walletChain,
+      walletAddress,
+      share,
+      tx,
+      apiKey,
+      chain,
+      label: 'Swap signing',
+    })
+
     completeSwapJob(jobId, transactionHash)
     console.log(`[swap] job ${jobId.slice(0, 8)} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)
   } catch (err) {

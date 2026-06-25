@@ -50,6 +50,25 @@ export function normalizeSwapTransaction(
   }
 }
 
+function toHexQuantity(value: string | number | bigint): string {
+  if (typeof value === 'string' && value.startsWith('0x')) return value
+  const bi = typeof value === 'bigint' ? value : BigInt(value || '0')
+  return `0x${bi.toString(16)}`
+}
+
+/** Portal / eth_sendTransaction expects hex-encoded numeric fields. */
+export function toPortalEthSignParams(tx: NormalizedSwapTx, from: string) {
+  const data = tx.data.startsWith('0x') ? tx.data : `0x${tx.data}`
+  return {
+    from,
+    to: tx.to,
+    data,
+    value: toHexQuantity(tx.value),
+    ...(tx.gasLimit ? { gas: toHexQuantity(tx.gasLimit) } : {}),
+    ...(tx.chainId != null ? { chainId: tx.chainId } : {}),
+  }
+}
+
 export function publicSwapQuotePayload(quote: {
   provider: 'tatum' | 'lifi'
   fromAmount: string
@@ -61,6 +80,9 @@ export function publicSwapQuotePayload(quote: {
   executionModel: string | null
   mevProtected: boolean
   transactionRequest: NormalizedSwapTx | null
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
 }) {
   return {
     provider: quote.provider,
@@ -73,6 +95,9 @@ export function publicSwapQuotePayload(quote: {
     executionModel: quote.executionModel,
     mevProtected: quote.mevProtected,
     transactionRequest: quote.transactionRequest,
+    approvalAddress: quote.approvalAddress ?? null,
+    sellToken: quote.sellToken ?? null,
+    sellAmountRaw: quote.sellAmountRaw ?? null,
   }
 }
 
@@ -102,19 +127,21 @@ export function enrichQuoteDisplay(
     mevProtected: boolean
     transactionRequest: NormalizedSwapTx | null
   },
-  opts: { amount: string; side: 'buy' | 'sell' },
+  opts: { amount: string; side: 'buy' | 'sell'; sector?: string | null },
   buyDecimals: number,
 ) {
-  const toAmountHuman = formatRawAmount(quote.toAmount, buyDecimals)
   const fromUsd = parseFloat(opts.amount)
   let toAmountUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : null
 
   if (opts.side === 'buy' && !Number.isNaN(fromUsd)) {
-    // USDC in ≈ USD out; cap bogus aggregator USD (common on xStocks)
     if (toAmountUsd == null || toAmountUsd > fromUsd * 1.02 || toAmountUsd < fromUsd * 0.5) {
       toAmountUsd = fromUsd
     }
   }
+
+  // Li.Fi xStock token metadata uses a bogus priceUSD — raw token counts are not human shares.
+  const hideTokenQty = opts.sector === 'xStocks' && opts.side === 'buy'
+  const toAmountHuman = hideTokenQty ? '' : formatRawAmount(quote.toAmount, buyDecimals)
 
   return {
     ...quote,

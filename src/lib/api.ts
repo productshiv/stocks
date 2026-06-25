@@ -198,6 +198,9 @@ export async function executeSwap(opts: {
   chain: string
   walletAddress: string
   transactionRequest: NonNullable<SwapQuoteResponse['transactionRequest']>
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
   onProgress?: (status: SwapJobResponse['status']) => void
 }): Promise<SwapExecuteResponse> {
   const res = await fetch('/api/swap/execute', {

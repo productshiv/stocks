@@ -547,6 +547,9 @@ app.post('/api/swap/execute', async (req, res) => {
     chain: z.string(),
     walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
     transactionRequest: txSchema,
+    approvalAddress: z.string().optional().nullable(),
+    sellToken: z.string().optional().nullable(),
+    sellAmountRaw: z.string().optional().nullable(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -583,9 +586,14 @@ app.post('/api/swap/execute', async (req, res) => {
     sdk: tatumWallets,
     record,
     walletChain,
+    chain: parsed.data.chain,
     tx,
     walletAddress: parsed.data.walletAddress,
     share: parsed.data.share,
+    apiKey: TATUM_API_KEY,
+    approvalAddress: parsed.data.approvalAddress,
+    sellToken: parsed.data.sellToken,
+    sellAmountRaw: parsed.data.sellAmountRaw,
   })
 })
 

@@ -122,6 +122,9 @@ export interface SwapQuoteResponse {
     gasLimit?: string
     chainId?: number
   } | null
+  approvalAddress?: string | null
+  sellToken?: string | null
+  sellAmountRaw?: string | null
 }
 
 export interface SwapExecuteResponse {

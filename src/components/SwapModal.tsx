@@ -107,6 +107,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         chain: stock.chain,
         transactionRequest: q.transactionRequest,
         walletAddress: evmAddress,
+        approvalAddress: q.approvalAddress,
+        sellToken: q.sellToken,
+        sellAmountRaw: q.sellAmountRaw,
         onProgress: status => {
           if (status === 'pending') setSigningStatus('pending')
         },
@@ -127,14 +130,16 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
 
   const receiveLabel = (() => {
     if (!quote || !quoteMatchesAmount) return null
+    const usd = quote.toAmountUsd
+      ? formatUsd(parseFloat(quote.toAmountUsd))
+      : formatUsd(parseFloat(amount))
     if (side === 'buy') {
-      const qty = quote.toAmountHuman
-        ? formatBalance(quote.toAmountHuman, 6)
-        : null
-      const usd = formatUsd(parseFloat(amount))
+      if (stock.sector === 'xStocks') {
+        return `~${usd} of ${stock.symbol}`
+      }
+      const qty = quote.toAmountHuman ? formatBalance(quote.toAmountHuman, 6) : null
       return qty ? `${qty} ${stock.symbol} (~${usd})` : `~${usd} of ${stock.symbol}`
     }
-    const usd = quote.toAmountUsd ? formatUsd(parseFloat(quote.toAmountUsd)) : formatUsd(parseFloat(amount))
     return `${usd} USDC`
   })()
 

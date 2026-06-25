@@ -5,6 +5,7 @@ import {
   lifiChainId,
 } from './chains.js'
 import { normalizeSwapTransaction, enrichQuoteDisplay } from './swapNormalize.js'
+import { STOCKS } from './stocks.js'
 
 const LIFI_BASE = 'https://li.quest/v1'
 const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
@@ -34,6 +35,9 @@ export interface SwapQuoteResult {
     gasLimit?: string
     chainId?: number
   } | null
+  approvalAddress: string | null
+  sellToken: string | null
+  sellAmountRaw: string | null
   quote: unknown
 }
 
@@ -53,7 +57,8 @@ interface TatumSwapRate {
 }
 
 interface LifiQuote {
-  estimate?: { toAmount?: string; toAmountUSD?: string }
+  estimate?: { toAmount?: string; toAmountUSD?: string; approvalAddress?: string }
+  action?: { fromToken?: { address?: string }; fromAmount?: string }
   tool?: string
   transactionRequest?: {
     to?: string
@@ -186,6 +191,9 @@ async function fetchTatumSwapQuote(
       executionModel: best.executionModel,
       mevProtected: best.mevProtected,
       transactionRequest: tx,
+      approvalAddress: null,
+      sellToken: isBuy ? usdc : opts.tokenContract,
+      sellAmountRaw: amount,
       quote: { best, quotes, executable },
     }
   } catch {
@@ -247,6 +255,9 @@ async function fetchLifiSwapQuote(opts: {
       executionModel: 'instant',
       mevProtected: false,
       transactionRequest: tx,
+      approvalAddress: quote.estimate?.approvalAddress ?? null,
+      sellToken: quote.action?.fromToken?.address ?? (isBuy ? usdc : opts.tokenContract),
+      sellAmountRaw: quote.action?.fromAmount ?? fromAmount,
       quote,
     }
   } catch {
@@ -274,5 +285,8 @@ export async function fetchSwapQuote(
   ])
   const best = pickBestQuote([tatum, lifi])
   if (!best) return null
-  return enrichQuoteDisplay(best, { amount: opts.amount, side: opts.side }, buyDecimals)
+  const sector = STOCKS.find(
+    s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
+  )?.sector ?? null
+  return enrichQuoteDisplay(best, { amount: opts.amount, side: opts.side, sector }, buyDecimals)
 }

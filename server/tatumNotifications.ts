@@ -1,5 +1,6 @@
 import { notificationStore, type NotificationKind, type StoredNotification } from './notificationStore.js'
 import { EVM_DEPOSIT_CHAIN_IDS, TARGET_TRADE_CHAIN, USDC_BY_CHAIN } from './chains.js'
+import { normalizeAmountRaw } from './swapNormalize.js'
 
 const DEPOSIT_TYPES = ['INCOMING_NATIVE_TX', 'INCOMING_FUNGIBLE_TX', 'ADDRESS_EVENT'] as const
 
@@ -173,7 +174,9 @@ export function parseWebhookNotification(
     message,
     symbol,
     amount,
-    amountRaw: data.value ?? null,
+    amountRaw: data.value
+      ? normalizeAmountRaw(data.value, decimals)
+      : null,
     txId: data.txId ?? null,
     chain,
     contractAddress: data.contractAddress ?? null,

@@ -102,6 +102,17 @@ export function erc20ApproveCalldata(spender: string, amountRaw: bigint): string
   return `0x095ea7b3${padAddress(spender)}${amountHex}`
 }
 
+export async function simulateTransaction(
+  chain: string,
+  apiKey: string,
+  from: string,
+  tx: { to: string; data: string; value: string },
+): Promise<void> {
+  const data = tx.data.startsWith('0x') ? tx.data : `0x${tx.data}`
+  const value = tx.value === '0' ? '0x0' : `0x${BigInt(tx.value).toString(16)}`
+  await rpcRequest(chain, apiKey, 'eth_call', [{ from, to: tx.to, data, value }, 'latest'])
+}
+
 export async function waitForReceipt(
   chain: string,
   apiKey: string,

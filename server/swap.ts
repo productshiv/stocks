@@ -4,7 +4,7 @@ import {
   NATIVE_TOKEN,
   lifiChainId,
 } from './chains.js'
-import { normalizeSwapTransaction, enrichQuoteDisplay } from './swapNormalize.js'
+import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransaction } from './swapNormalize.js'
 import { STOCKS } from './stocks.js'
 import { xstockForContract, xstockSharesToTokenAmount } from './xstockPortfolio.js'
 
@@ -78,18 +78,6 @@ interface LifiQuote {
       chainId?: number
     }
   }>
-}
-
-function extractLifiTransaction(quote: LifiQuote, chainId: number) {
-  const direct = normalizeSwapTransaction(quote.transactionRequest, chainId)
-  if (direct) return direct
-
-  const steps = quote.includedSteps ?? []
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const tx = normalizeSwapTransaction(steps[i]?.transactionRequest, chainId)
-    if (tx) return tx
-  }
-  return null
 }
 
 function toRawAmount(human: string, decimals: number): string {
@@ -268,7 +256,7 @@ async function fetchLifiSwapQuote(opts: {
     if (!res.ok) return null
 
     const quote = await res.json() as LifiQuote
-    const tx = extractLifiTransaction(quote, chainId)
+    const tx = extractLifiSourceTransaction(quote, chainId)
     if (!tx) return null
 
     return {

@@ -61,27 +61,41 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   }, [action, evmAddress, isSolana])
 
   async function handleBridge() {
-    if (!evmAddress || !walletBackup || !quote?.transactionRequest) {
+    if (!evmAddress || !walletBackup) {
       setError('Bridge not ready')
       return
     }
     setExecuting(true)
     setError('')
-    setStatus('Unlocking wallet…')
+    setStatus('Refreshing bridge route…')
     try {
       const enc = walletBackup.encryptedShares.secp256k1
       if (!enc) throw new Error('Signing key not available')
       const share = await decrypt(enc, password)
+
+      const freshQuote = await fetchBridgeQuote({
+        sourceChain: action.sourceChain,
+        symbol: action.symbol,
+        amount: action.amount,
+        amountRaw: action.amountRaw,
+        walletAddress: evmAddress,
+        actionId: action.id,
+      })
+      if (!freshQuote.transactionRequest) {
+        throw new Error('No bridge route available — try again or use Jumper.')
+      }
+      setQuote(freshQuote)
+
       setStatus('Submitting on ' + chainLabel(action.sourceChain) + '…')
       const result = await executeBridge({
         clientId: walletBackup.clientId,
         share,
         sourceChain: action.sourceChain,
         walletAddress: evmAddress,
-        transactionRequest: quote.transactionRequest,
-        approvalAddress: quote.approvalAddress,
-        sellToken: quote.sellToken,
-        sellAmountRaw: quote.sellAmountRaw,
+        transactionRequest: freshQuote.transactionRequest,
+        approvalAddress: freshQuote.approvalAddress,
+        sellToken: freshQuote.sellToken,
+        sellAmountRaw: freshQuote.sellAmountRaw,
         actionId: action.id,
         onProgress: s => {
           if (s === 'pending') {

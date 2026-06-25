@@ -98,6 +98,77 @@ export function publicSwapQuotePayload(quote: {
   }
 }
 
+export function toRawAmount(human: string, decimals: number): string {
+  const cleaned = human.replace(/,/g, '').trim()
+  const [whole, frac = ''] = cleaned.split('.')
+  const padded = (frac + '0'.repeat(decimals)).slice(0, decimals)
+  return (BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(padded || '0')).toString()
+}
+
+/** Tatum webhooks sometimes send human units (e.g. "2" USDC) instead of base units. */
+export function normalizeAmountRaw(value: string, decimals: number): string {
+  const trimmed = value.trim()
+  if (!trimmed) return '0'
+  try {
+    const raw = trimmed.startsWith('0x') || trimmed.startsWith('0X')
+      ? BigInt(trimmed)
+      : BigInt(trimmed)
+    const smallUnitThreshold = 10n ** BigInt(Math.max(0, decimals - 3))
+    if (raw < smallUnitThreshold) {
+      return toRawAmount(raw.toString(), decimals)
+    }
+    return raw.toString()
+  } catch {
+    return toRawAmount(trimmed, decimals)
+  }
+}
+
+export function extractLifiSourceTransaction(
+  quote: {
+    transactionRequest?: {
+      to?: string
+      data?: string
+      value?: string | number | bigint
+      gasLimit?: string | number
+      chainId?: number
+    }
+    includedSteps?: Array<{
+      transactionRequest?: {
+        to?: string
+        data?: string
+        value?: string | number | bigint
+        gasLimit?: string | number
+        chainId?: number
+      }
+    }>
+  },
+  sourceChainId: number,
+): NormalizedSwapTx | null {
+  const match = (
+    tx: {
+      to?: string
+      data?: string
+      value?: string | number | bigint
+      gasLimit?: string | number
+      chainId?: number
+    } | null | undefined,
+  ): NormalizedSwapTx | null => {
+    const normalized = normalizeSwapTransaction(tx, sourceChainId)
+    if (!normalized) return null
+    if (normalized.chainId != null && normalized.chainId !== sourceChainId) return null
+    return normalized
+  }
+
+  const direct = match(quote.transactionRequest)
+  if (direct) return direct
+
+  for (const step of quote.includedSteps ?? []) {
+    const tx = match(step?.transactionRequest)
+    if (tx) return tx
+  }
+  return null
+}
+
 export function formatRawAmount(raw: string, decimals: number): string {
   try {
     const bi = BigInt(raw || '0')

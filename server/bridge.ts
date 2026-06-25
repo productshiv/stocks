@@ -8,7 +8,15 @@ import {
   chainById,
   TARGET_LIFI_CHAIN_ID,
 } from './chains.js'
-import { normalizeSwapTransaction, formatRawAmount, type NormalizedSwapTx } from './swapNormalize.js'
+import {
+  extractLifiSourceTransaction,
+  formatRawAmount,
+  normalizeAmountRaw,
+  toRawAmount,
+  type NormalizedSwapTx,
+} from './swapNormalize.js'
+import { erc20BalanceRaw, nativeBalanceWei } from './evmRpc.js'
+import { type DepositAction } from './depositActions.js'
 
 const LIFI_BASE = 'https://li.quest/v1'
 const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
@@ -81,29 +89,11 @@ export function tokenDecimalsForBridge(chainId: string, symbol: string): number 
   return 18
 }
 
-function toRawAmount(human: string, decimals: number): string {
-  const [whole, frac = ''] = human.split('.')
-  const padded = (frac + '0'.repeat(decimals)).slice(0, decimals)
-  return (BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(padded || '0')).toString()
-}
-
 function lifiTokenAddress(address: string): string {
   if (address.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee') {
     return NATIVE_TOKEN
   }
   return address
-}
-
-function extractLifiTransaction(quote: LifiQuote, chainId: number): NormalizedSwapTx | null {
-  const direct = normalizeSwapTransaction(quote.transactionRequest, chainId)
-  if (direct) return direct
-
-  const steps = quote.includedSteps ?? []
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const tx = normalizeSwapTransaction(steps[i]?.transactionRequest, chainId)
-    if (tx) return tx
-  }
-  return null
 }
 
 function jumperUrl(params: Record<string, string>): string {
@@ -172,9 +162,9 @@ export async function fetchBridgeExecutableQuote(opts: {
 
   const decimals = tokenDecimalsForBridge(sourceChain, symbol)
   const fromAmountRaw = opts.amountRaw?.trim()
-    ? opts.amountRaw
+    ? normalizeAmountRaw(opts.amountRaw, decimals)
     : toRawAmount(opts.amount, decimals)
-  const fromAmount = opts.amount || formatRawAmount(fromAmountRaw, decimals)
+  const fromAmount = formatRawAmount(fromAmountRaw, decimals)
 
   const fromToken = lifiTokenAddress(fromTokenAddr)
   const toToken = USDC_BY_CHAIN[TARGET_TRADE_CHAIN]!
@@ -210,7 +200,7 @@ export async function fetchBridgeExecutableQuote(opts: {
     if (!res.ok) return null
 
     const quote = await res.json() as LifiQuote
-    const tx = extractLifiTransaction(quote, fromLifi)
+    const tx = extractLifiSourceTransaction(quote, fromLifi)
     if (!tx) return null
 
     const toAmount = quote.estimate?.toAmount ?? null
@@ -238,6 +228,50 @@ export async function fetchBridgeExecutableQuote(opts: {
   } catch {
     return null
   }
+}
+
+const MIN_BRIDGE_RAW = 1000n
+
+export async function resolveBridgeExecuteQuote(opts: {
+  action: DepositAction
+  walletAddress: string
+  apiKey: string
+}): Promise<BridgeExecutableQuote> {
+  const { action, walletAddress, apiKey } = opts
+  const decimals = tokenDecimalsForBridge(action.sourceChain, action.symbol)
+  const requestedRaw = BigInt(
+    normalizeAmountRaw(action.amountRaw ?? action.amount, decimals),
+  )
+
+  const tokenAddr = symbolToTokenAddress(action.sourceChain, action.symbol)
+  let bridgeRaw = requestedRaw
+  if (tokenAddr === NATIVE_TOKEN) {
+    const onChain = await nativeBalanceWei(action.sourceChain, apiKey, walletAddress)
+    if (onChain < bridgeRaw) bridgeRaw = onChain
+  } else if (tokenAddr) {
+    const onChain = await erc20BalanceRaw(action.sourceChain, apiKey, tokenAddr, walletAddress)
+    if (onChain < bridgeRaw) bridgeRaw = onChain
+  }
+
+  if (bridgeRaw < MIN_BRIDGE_RAW) {
+    throw new Error(
+      `Insufficient ${action.symbol} on ${chainLabel(action.sourceChain)} to bridge `
+      + `(need at least ${formatRawAmount(MIN_BRIDGE_RAW.toString(), decimals)}).`,
+    )
+  }
+
+  const quote = await fetchBridgeExecutableQuote({
+    sourceChain: action.sourceChain,
+    symbol: action.symbol,
+    amount: formatRawAmount(bridgeRaw.toString(), decimals),
+    amountRaw: bridgeRaw.toString(),
+    walletAddress,
+    contractAddress: null,
+  })
+  if (!quote?.transactionRequest) {
+    throw new Error('No bridge route available right now — try again in a minute or use Jumper.')
+  }
+  return quote
 }
 
 export function publicBridgeQuotePayload(quote: BridgeExecutableQuote) {

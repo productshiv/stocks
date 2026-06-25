@@ -20,7 +20,7 @@ import { createBridgeAction, listDepositActions, getDepositAction } from './depo
 import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
 import { walletAaStatus } from './walletAa.js'
 import { deleteAllWalletClients, completeAllDepositActions } from './walletClients.js'
-import { fetchBridgeExecutableQuote, publicBridgeQuotePayload, isInAppBridgeable } from './bridge.js'
+import { fetchBridgeExecutableQuote, publicBridgeQuotePayload, isInAppBridgeable, resolveBridgeExecuteQuote } from './bridge.js'
 import { runBridgeSignInBackground } from './bridgeExecute.js'
 import { linkSolanaToEvm, evmForSolana, loadWalletLinks } from './walletLinks.js'
 import { enableTatumWebhookHmac, verifyWebhookDigest } from './webhookHmac.js'
@@ -622,11 +622,38 @@ app.post('/api/bridge/execute', async (req, res) => {
     }
   }
 
-  const walletChain = walletChainForId(parsed.data.sourceChain)
-  const tx = normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.sourceChain))
+  let tx = normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.sourceChain))
+  let approvalAddress = parsed.data.approvalAddress
+  let sellToken = parsed.data.sellToken
+  let sellAmountRaw = parsed.data.sellAmountRaw
+
+  if (parsed.data.actionId != null && TATUM_API_KEY) {
+    const action = await getDepositAction(parsed.data.actionId, parsed.data.walletAddress)
+    if (action) {
+      try {
+        const fresh = await resolveBridgeExecuteQuote({
+          action,
+          walletAddress: parsed.data.walletAddress,
+          apiKey: TATUM_API_KEY,
+        })
+        tx = fresh.transactionRequest
+        approvalAddress = fresh.approvalAddress
+        sellToken = fresh.sellToken
+        sellAmountRaw = fresh.sellAmountRaw
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Could not prepare bridge transaction',
+        })
+        return
+      }
+    }
+  }
+
   if (!tx) {
     res.status(400).json({ error: 'Invalid transaction data' }); return
   }
+
+  const walletChain = walletChainForId(parsed.data.sourceChain)
 
   const job = createSwapJob()
   res.status(202).json({ jobId: job.id, status: 'pending' })
@@ -641,9 +668,9 @@ app.post('/api/bridge/execute', async (req, res) => {
     walletAddress: parsed.data.walletAddress,
     share: parsed.data.share,
     apiKey: TATUM_API_KEY,
-    approvalAddress: parsed.data.approvalAddress,
-    sellToken: parsed.data.sellToken,
-    sellAmountRaw: parsed.data.sellAmountRaw,
+    approvalAddress,
+    sellToken,
+    sellAmountRaw,
     actionId: parsed.data.actionId,
   })
 })

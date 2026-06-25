@@ -4,7 +4,7 @@ import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, portalSignRpcUrl } from './evmRpc.js'
+import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
 import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError } from './gasSponsorship.js'
 
 const MAX_UINT256 = (2n ** 256n - 1n)
@@ -21,14 +21,23 @@ function isNativeToken(address: string): boolean {
 export function formatMpcSignError(err: unknown): string {
   if (err instanceof GasSponsorshipNotReadyError) return err.message
   const gasHint = formatGasSponsorshipHint(err)
+  let base: string
   if (err instanceof WalletsApiError) {
     const detail = err.body != null
       ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
       : ''
-    const base = detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
-    return gasHint ? `${gasHint} (${base})` : base
+    base = detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
+  } else {
+    base = err instanceof Error ? err.message : 'Transaction failed'
   }
-  const base = err instanceof Error ? err.message : 'Transaction failed'
+  if (
+    base.includes('TX_BUILD_FAILED')
+    || base.includes('execution reverted')
+    || base.includes('would fail on-chain')
+  ) {
+    return 'Bridge route expired or could not be executed — click Bridge again to fetch a fresh route. '
+      + 'Your funds stay on the source chain until the bridge succeeds.'
+  }
   return gasHint ? `${gasHint} (${base})` : base
 }
 
@@ -55,6 +64,19 @@ async function portalSignAndSend(opts: {
   }
 
   const txParams = toPortalEthSignParams(opts.tx)
+
+  try {
+    await simulateTransaction(opts.chain, opts.apiKey, opts.walletAddress, opts.tx)
+  } catch (simErr) {
+    const simMsg = simErr instanceof Error ? simErr.message : String(simErr)
+    if (simMsg.includes('revert') || simMsg.includes('execution')) {
+      throw new Error(
+        'Bridge transaction would fail on-chain (route may have expired or balance is too low). '
+        + 'Try again — we refresh the route automatically.',
+      )
+    }
+    throw simErr
+  }
 
   const result = await withTimeout(120_000, opts.label, () => client.sign({
     body: {

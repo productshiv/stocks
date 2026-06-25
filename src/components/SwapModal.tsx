@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { decrypt } from '../lib/crypto'
-import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession } from '../lib/api'
+import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession, fetchPortfolioAllChains } from '../lib/api'
 import type { SwapQuoteResponse } from '../types'
 import { getEvmAddress } from '../lib/wallets'
 import { getAssetLabel } from '../lib/logos'
@@ -18,7 +18,8 @@ interface SwapModalProps {
 export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const { wallets, walletBackup } = useAuth()
   const evmAddress = getEvmAddress(wallets)
-  const [amount, setAmount] = useState(side === 'buy' ? '10' : '1')
+  const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
+  const [maxShares, setMaxShares] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [step, setStep] = useState<'quote' | 'confirm' | 'done'>('quote')
   const [loading, setLoading] = useState(false)
@@ -40,6 +41,23 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     if (step !== 'confirm' || !walletBackup?.clientId) return
     void warmWalletSession(walletBackup.clientId)
   }, [step, walletBackup?.clientId])
+
+  useEffect(() => {
+    if (side !== 'sell' || stock.sector !== 'xStocks' || !evmAddress) return
+    void fetchPortfolioAllChains(evmAddress).then(data => {
+      const holding = data.portfolio.find(
+        p => p.symbol === stock.symbol
+          && p.chain === stock.chain
+          && p.balanceUnit === 'shares',
+      )
+      const shares = holding ? parseFloat(String(holding.balance)) : 0
+      if (shares > 0) {
+        const formatted = shares.toFixed(6).replace(/\.?0+$/, '')
+        setMaxShares(formatted)
+        setAmount(formatted)
+      }
+    }).catch(() => { /* keep empty amount */ })
+  }, [side, stock.symbol, stock.chain, stock.sector, evmAddress])
 
   const loadQuote = useCallback(async (forAmount: string, generation: number) => {
     if (!evmAddress || !forAmount || parseFloat(forAmount) <= 0) return
@@ -140,6 +158,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       const qty = quote.toAmountHuman ? formatBalance(quote.toAmountHuman, 6) : null
       return qty ? `${qty} ${stock.symbol} (~${usd})` : `~${usd} of ${stock.symbol}`
     }
+    if (stock.sector === 'xStocks') {
+      return `${usd} USDC for ${formatBalance(amount, 6)} shares`
+    }
     return `${usd} USDC`
   })()
 
@@ -182,16 +203,32 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
           <>
             <div>
               <label className="text-ink-muted text-xs font-medium">
-                {side === 'buy' ? 'Pay (USDC)' : `Sell (${stock.symbol})`}
+                {side === 'buy'
+                  ? 'Pay (USDC)'
+                  : stock.sector === 'xStocks'
+                    ? `Sell (shares of ${label})`
+                    : `Sell (${stock.symbol})`}
               </label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={amount}
-                onChange={e => setAmount(e.target.value)}
-                className="input-elegant w-full mt-1.5 text-lg font-mono"
-              />
+              <div className="flex gap-2 mt-1.5">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={amount}
+                  onChange={e => setAmount(e.target.value)}
+                  className="input-elegant w-full text-lg font-mono"
+                  placeholder={side === 'sell' && stock.sector === 'xStocks' ? '0.000746' : undefined}
+                />
+                {side === 'sell' && maxShares && stock.sector === 'xStocks' && (
+                  <button
+                    type="button"
+                    onClick={() => setAmount(maxShares)}
+                    className="btn-ghost border border-hairline text-xs px-3 shrink-0"
+                  >
+                    Max
+                  </button>
+                )}
+              </div>
             </div>
 
             {(loading || receiveLabel) && (

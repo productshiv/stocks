@@ -136,6 +136,11 @@ export function enrichQuoteDisplay(
     }
   }
 
+  if (opts.side === 'sell' && opts.sector === 'xStocks' && toAmountUsd == null) {
+    toAmountUsd = parseFloat(formatRawAmount(quote.toAmount, buyDecimals))
+    if (Number.isNaN(toAmountUsd)) toAmountUsd = null
+  }
+
   // Li.Fi xStock token metadata uses a bogus priceUSD — raw token counts are not human shares.
   const hideTokenQty = opts.sector === 'xStocks' && opts.side === 'buy'
   const toAmountHuman = hideTokenQty ? '' : formatRawAmount(quote.toAmount, buyDecimals)

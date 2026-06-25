@@ -10,6 +10,12 @@ export function tatumRpcUrl(chain: string, apiKey: string): string {
   return `https://${network}.gateway.tatum.io/${apiKey}`
 }
 
+/** Portal signing RPC — omit API key so sponsored txs route through Tatum's relayer, not direct broadcast. */
+export function portalSignRpcUrl(chain: string): string {
+  const network = RPC_NETWORK[chain] ?? 'base-mainnet'
+  return `https://${network}.gateway.tatum.io`
+}
+
 function rpcUrl(chain: string, apiKey: string): string {
   return tatumRpcUrl(chain, apiKey)
 }

@@ -4,12 +4,13 @@ import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, toPortalEthSignParams } from './swapNormalize.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, tatumRpcUrl } from './evmRpc.js'
-import { ensureGasSponsorship, formatGasSponsorshipHint } from './gasSponsorship.js'
+import { erc20Allowance, erc20ApproveCalldata, waitForReceipt, portalSignRpcUrl } from './evmRpc.js'
+import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError } from './gasSponsorship.js'
 
 const MAX_UINT256 = (2n ** 256n - 1n)
 
 function formatPortalError(err: unknown): string {
+  if (err instanceof GasSponsorshipNotReadyError) return err.message
   const gasHint = formatGasSponsorshipHint(err)
   if (err instanceof WalletsApiError) {
     const detail = err.body != null
@@ -35,6 +36,14 @@ async function portalSignAndSend(opts: {
 }): Promise<string> {
   const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
   const client = opts.sdk.initClient({ token: signingToken })
+  const details = await client.getClientDetails()
+  if (!details.isAccountAbstracted) {
+    throw new Error(
+      'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
+      + 'Create a new account to swap without holding ETH on Base.',
+    )
+  }
+
   const txParams = toPortalEthSignParams(opts.tx)
 
   const result = await withTimeout(120_000, opts.label, () => client.sign({
@@ -45,7 +54,8 @@ async function portalSignAndSend(opts: {
       share: opts.share,
       chainId: opts.walletChain,
       to: txParams.to,
-      rpcUrl: tatumRpcUrl(opts.chain, opts.apiKey),
+      // Bare gateway URL — API key in path forces direct RPC broadcast and bypasses gas relayer.
+      rpcUrl: portalSignRpcUrl(opts.chain),
       sponsorGas: true,
     },
   }))

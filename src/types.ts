@@ -20,6 +20,8 @@ export interface PortfolioItem {
   logo?: string
   priceUsd: number | null
   valueUsd: number | null
+  /** shares for xStocks, tokens otherwise */
+  balanceUnit?: 'shares' | 'tokens'
   // Tatum may return additional fields
   [key: string]: unknown
 }

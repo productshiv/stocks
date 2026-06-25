@@ -6,6 +6,7 @@ import {
 } from './chains.js'
 import { normalizeSwapTransaction, enrichQuoteDisplay } from './swapNormalize.js'
 import { STOCKS } from './stocks.js'
+import { xstockForContract, xstockSharesToTokenAmount } from './xstockPortfolio.js'
 
 const LIFI_BASE = 'https://li.quest/v1'
 const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
@@ -95,6 +96,31 @@ function toRawAmount(human: string, decimals: number): string {
   const padded = (frac + '0'.repeat(decimals)).slice(0, decimals)
   return (BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(padded || '0')).toString()
 }
+
+/** Enough precision for large xStock token counts (e.g. 455677.7). */
+function tokenHumanToAmountString(tokenHuman: number): string {
+  if (!Number.isFinite(tokenHuman) || tokenHuman <= 0) return '0'
+  return tokenHuman.toFixed(6).replace(/\.?0+$/, '') || '0'
+}
+
+async function getXStockSharePrice(
+  tatumGet: (path: string) => Promise<unknown>,
+  chain: string,
+  contract: string,
+): Promise<number | null> {
+  try {
+    const data = await tatumGet(
+      `/v4/data/rate/contract?chain=${chain}&contractAddress=${contract}&basePair=USD`,
+    ) as { value?: string }
+    const v = parseFloat(data?.value ?? '0')
+    return v > 0 ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Li.Fi NVDAx pools need ~1000+ on-chain token units; below that returns no route. */
+const MIN_XSTOCK_TOKEN_SELL = 1000
 
 function lifiTokenAddress(address: string): string {
   if (address.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee') {
@@ -278,15 +304,44 @@ export async function fetchSwapQuote(
 ): Promise<SwapQuoteResult | null> {
   const isBuy = opts.side === 'buy'
   const buyDecimals = isBuy ? (opts.tokenDecimals ?? 18) : 6
+  const xstock = xstockForContract(opts.tokenContract)
+  const displayAmount = opts.amount
+
+  let execOpts = opts
+  if (!isBuy && xstock) {
+    const stockPrice = await getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)
+    if (!stockPrice) return null
+
+    const converted = await xstockSharesToTokenAmount({
+      shareAmount: opts.amount,
+      tokenAddress: opts.tokenContract,
+      stockPriceUsd: stockPrice,
+    })
+    if (!converted) return null
+
+    if (converted.tokenHuman < MIN_XSTOCK_TOKEN_SELL) {
+      const minShares = MIN_XSTOCK_TOKEN_SELL * converted.tokenUnitPriceUsd / stockPrice
+      throw new Error(
+        `Amount too small to sell — try at least ${minShares.toFixed(6)} shares `
+        + `(~$${(minShares * stockPrice).toFixed(2)} of ${xstock.symbol})`,
+      )
+    }
+
+    execOpts = {
+      ...opts,
+      amount: tokenHumanToAmountString(converted.tokenHuman),
+      tokenDecimals: 18,
+    }
+  }
 
   const [tatum, lifi] = await Promise.all([
-    fetchTatumSwapQuote(tatumGet, opts),
-    fetchLifiSwapQuote(opts),
+    fetchTatumSwapQuote(tatumGet, execOpts),
+    fetchLifiSwapQuote(execOpts),
   ])
   const best = pickBestQuote([tatum, lifi])
   if (!best) return null
   const sector = STOCKS.find(
     s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
   )?.sector ?? null
-  return enrichQuoteDisplay(best, { amount: opts.amount, side: opts.side, sector }, buyDecimals)
+  return enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
 }

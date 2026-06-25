@@ -11,44 +11,87 @@ const WALLET_CHAIN: Record<string, WalletChain> = {
 /** Custodian gas allowance per period (native units, e.g. ETH on Base). */
 const GAS_ALLOWANCE_ETH = process.env.TATUM_GAS_ALLOWANCE_ETH ?? '1'
 
+export interface GasSponsorshipStatus {
+  chainId: WalletChain
+  allowanceLimit: number
+  gasUsage: number
+}
+
 export function walletChainFor(chain: string): WalletChain {
   return WALLET_CHAIN[chain] ?? WalletChain.BASE_MAINNET
+}
+
+async function readGasSponsorshipStatus(
+  sdk: TatumWalletsSdk,
+  walletChain: WalletChain,
+): Promise<GasSponsorshipStatus> {
+  const chains = await sdk.custodian.getGasSponsorshipChains({
+    query: { chains: [walletChain] },
+  })
+  const entry = Array.isArray(chains)
+    ? chains.find(c => c.chainId === walletChain) ?? chains[0]
+    : null
+  return {
+    chainId: walletChain,
+    allowanceLimit: parseFloat(entry?.currentPeriod?.gasAllowanceLimit ?? '0'),
+    gasUsage: parseFloat(entry?.currentPeriod?.gasUsage ?? '0'),
+  }
+}
+
+export class GasSponsorshipNotReadyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'GasSponsorshipNotReadyError'
+  }
 }
 
 /** Ensure custodian gas sponsorship is configured for the chain (required for sponsorGas: true). */
 export async function ensureGasSponsorship(
   sdk: TatumWalletsSdk,
   chain: string,
-): Promise<void> {
+): Promise<GasSponsorshipStatus> {
   const walletChain = walletChainFor(chain)
+  const target = parseFloat(GAS_ALLOWANCE_ETH)
 
-  let needsUpdate = true
+  let status: GasSponsorshipStatus
   try {
-    const chains = await sdk.custodian.getGasSponsorshipChains({
-      query: { chains: [walletChain] },
-    })
-    const entry = Array.isArray(chains)
-      ? chains.find(c => c.chainId === walletChain) ?? chains[0]
-      : null
-    const limit = parseFloat(entry?.currentPeriod?.gasAllowanceLimit ?? '0')
-    const usage = parseFloat(entry?.currentPeriod?.gasUsage ?? '0')
-    needsUpdate = limit < parseFloat(GAS_ALLOWANCE_ETH) || usage >= limit * 0.95
-    if (!needsUpdate) {
-      console.log(`[gas] Sponsorship ok on ${walletChain} (${usage}/${limit} used)`)
-      return
-    }
+    status = await readGasSponsorshipStatus(sdk, walletChain)
   } catch (err) {
-    console.warn(
-      `[gas] Could not read sponsorship status for ${walletChain}:`,
-      err instanceof Error ? err.message : err,
+    throw new GasSponsorshipNotReadyError(
+      `Could not read gas sponsorship for ${walletChain}: ${err instanceof Error ? err.message : err}`,
     )
   }
 
-  await sdk.custodian.updateGasSponsorship({
-    path: { chain: walletChain },
-    body: { value: GAS_ALLOWANCE_ETH },
-  })
-  console.log(`[gas] Set sponsorship allowance to ${GAS_ALLOWANCE_ETH} on ${walletChain}`)
+  const needsUpdate = status.allowanceLimit < target
+    || (status.allowanceLimit > 0 && status.gasUsage >= status.allowanceLimit * 0.95)
+
+  if (!needsUpdate && status.allowanceLimit > 0) {
+    console.log(`[gas] Sponsorship ok on ${walletChain} (${status.gasUsage}/${status.allowanceLimit} used)`)
+    return status
+  }
+
+  try {
+    await sdk.custodian.updateGasSponsorship({
+      path: { chain: walletChain },
+      body: { value: GAS_ALLOWANCE_ETH },
+    })
+    console.log(`[gas] Set sponsorship allowance to ${GAS_ALLOWANCE_ETH} on ${walletChain}`)
+  } catch (err) {
+    throw new GasSponsorshipNotReadyError(
+      `Failed to set gas sponsorship on ${walletChain}: ${err instanceof Error ? err.message : err}. `
+      + 'Contact Tatum support to enable gas sponsorship on your custodian account.',
+    )
+  }
+
+  status = await readGasSponsorshipStatus(sdk, walletChain)
+  if (status.allowanceLimit <= 0) {
+    throw new GasSponsorshipNotReadyError(
+      `Gas sponsorship allowance on ${walletChain} is still 0 after updateGasSponsorship. `
+      + 'Your Tatum custodian account likely does not have gas sponsorship enabled — contact Tatum support.',
+    )
+  }
+
+  return status
 }
 
 export function formatGasSponsorshipHint(err: unknown): string | null {
@@ -58,6 +101,7 @@ export function formatGasSponsorshipHint(err: unknown): string | null {
   }
   if (!msg.includes('insufficient funds for gas')) return null
   return 'Gas sponsorship did not cover this transaction — your wallet has 0 ETH on Base. '
-    + 'Account abstraction is enabled, but Tatum custodian gas sponsorship must be active '
-    + `(allowance via updateGasSponsorship). Server sets ${GAS_ALLOWANCE_ETH} ETH allowance on Base before swaps.`
+    + 'This usually means Tatum custodian gas sponsorship is not active (allowance is 0) or this wallet '
+    + 'was created without account abstraction. Swaps require both isAccountAbstracted: true and a non-zero '
+    + `gas allowance via updateGasSponsorship (server targets ${GAS_ALLOWANCE_ETH} ETH on Base).`
 }

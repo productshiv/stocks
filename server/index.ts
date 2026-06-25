@@ -33,6 +33,7 @@ import { fetchStockProfile } from './yahooProfile.js'
 import { fetchSwapQuote } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { ensureGasSponsorship } from './gasSponsorship.js'
+import { enrichPortfolioToken } from './xstockPortfolio.js'
 import { createSwapJob, getSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 
@@ -748,19 +749,14 @@ app.get('/api/portfolio', async (req, res) => {
         const symbol = tokenAddress
           ? (CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? t.symbol ?? null)
           : 'ETH'
-        try {
-          let price = 0
-          if (!tokenAddress) {
-            price = await getNativePrice('ETH')
-          } else {
-            price = await getContractPrice(chain, tokenAddress)
-          }
-          const balance = parseFloat(String(t.balance ?? '0'))
-          return { ...t, symbol, priceUsd: price, valueUsd: balance * price }
-        } catch {
-          return { ...t, symbol, priceUsd: null, valueUsd: null }
-        }
-      })
+        return enrichPortfolioToken(t, {
+          chain,
+          symbol: symbol ? String(symbol) : null,
+          tokenAddress,
+          getNativePrice,
+          getContractPrice,
+        })
+      }),
     )
 
     const totalUsd = enriched.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
@@ -798,18 +794,13 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
             const symbol = tokenAddress
               ? (CONTRACT_SYMBOLS[tokenAddress.toLowerCase()] ?? t.symbol ?? null)
               : chain === 'polygon-mainnet' ? 'POL' : 'ETH'
-            try {
-              let price = 0
-              if (!tokenAddress) {
-                price = await getNativePrice(chain === 'polygon-mainnet' ? 'POL' : 'ETH')
-              } else {
-                price = await getContractPrice(chain, tokenAddress)
-              }
-              const balance = parseFloat(String(t.balance ?? '0'))
-              return { ...t, chain, symbol, priceUsd: price, valueUsd: balance * price }
-            } catch {
-              return { ...t, chain, symbol, priceUsd: null, valueUsd: null }
-            }
+            return enrichPortfolioToken(t, {
+              chain,
+              symbol: symbol ? String(symbol) : null,
+              tokenAddress,
+              getNativePrice,
+              getContractPrice,
+            })
           }),
         ),
       )
@@ -1042,6 +1033,13 @@ const server = app.listen(PORT, () => {
         void syncWalletClientsOnStartup(tatumWallets).catch(err => {
           console.warn('[wallet] Startup wallet sync failed:', err instanceof Error ? err.message : err)
         })
+        void ensureGasSponsorship(tatumWallets, 'base-mainnet')
+          .then(status => {
+            console.log(`[gas] Base sponsorship ready (${status.gasUsage}/${status.allowanceLimit} ETH used)`)
+          })
+          .catch(err => {
+            console.warn('[gas] Base sponsorship not ready — swaps will fail until enabled:', err instanceof Error ? err.message : err)
+          })
       }
     }
   })

@@ -141,6 +141,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
                   key={`${token.chain}-${token.tokenAddress ?? 'native'}-${i}`}
                   symbol={String(token.symbol ?? '???')}
                   balance={token.balance}
+                  balanceUnit={token.balanceUnit}
                   priceUsd={token.priceUsd}
                   valueUsd={token.valueUsd}
                   chain={String(token.chain ?? 'base-mainnet')}
@@ -186,10 +187,11 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
 }
 
 function HoldingRow({
-  symbol, balance, priceUsd, valueUsd, chain, contractAddress, onTrade,
+  symbol, balance, balanceUnit, priceUsd, valueUsd, chain, contractAddress, onTrade,
 }: {
   symbol: string
   balance: string | number
+  balanceUnit?: 'shares' | 'tokens'
   priceUsd: number | null
   valueUsd: number | null
   chain: string
@@ -197,6 +199,10 @@ function HoldingRow({
   onTrade?: () => void
 }) {
   const chainLogo = CHAIN_LOGOS[chain]
+  const isShares = balanceUnit === 'shares'
+  const qtyLabel = isShares
+    ? `${formatBalance(balance, 6)} shares`
+    : `${formatBalance(balance, 4)} ${symbol}`
 
   return (
     <div className="flex items-center gap-4 px-5 py-4 hover:bg-surface-hover/40 transition-all">
@@ -209,10 +215,11 @@ function HoldingRow({
             {chainLabel(chain)}
           </span>
         </div>
-        <p className="text-ink-muted text-xs">{formatBalance(balance, 4)} {symbol}</p>
+        <p className="text-ink-muted text-xs">{qtyLabel}</p>
       </div>
       <div className="text-right hidden sm:block">
         <p className="text-ink-secondary text-sm font-mono">{priceUsd !== null ? formatUsd(priceUsd) : '—'}</p>
+        {isShares && <p className="text-[10px] text-ink-muted">per share</p>}
       </div>
       <div className="text-right min-w-[72px]">
         <p className="text-ink-primary font-semibold text-sm font-mono">

@@ -1,10 +1,9 @@
 export const BRAND_NAME = 'Stonks'
 
-/** Logo assets in /public — transparent variants for UI overlays. */
+/** Logo assets in /public — use solid PNGs per theme (transparent light asset has a black bg). */
 export const LOGO = {
-  dark: '/logoDarkTransparent.png',
-  light: '/logoLightTransparent.png',
-  darkSolid: '/logoDark.png',
-  lightSolid: '/logoLight.png',
-  favicon: '/logoDark.png',
+  dark: '/logoDark.png',
+  light: '/logoLight.png',
+  faviconDark: '/logoDark.png',
+  faviconLight: '/logoLight.png',
 } as const

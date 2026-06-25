@@ -42,6 +42,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const [password, setPassword] = useState('')
   const [step, setStep] = useState<'quote' | 'confirm' | 'done'>('quote')
   const [loading, setLoading] = useState(false)
+  const [refreshingQuote, setRefreshingQuote] = useState(false)
   const [error, setError] = useState('')
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof fetchSwapQuote>> | null>(null)
   const [txHash, setTxHash] = useState<string | null>(null)
@@ -126,7 +127,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     return () => clearTimeout(t)
   }, [amount, loadQuote])
 
-  async function handleSwap() {
+  async function handleSwap(prefetched?: SwapQuoteResponse | null) {
     if (!evmAddress || !walletBackup) {
       setError('Wallet not ready — unlock your wallet first')
       return
@@ -139,15 +140,17 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       if (!enc) throw new Error('Signing key not available')
 
       const [q, share] = await Promise.all([
-        quoteMatchesAmount && quoteIsFresh(quote)
-          ? Promise.resolve(quote)
-          : fetchSwapQuote({
-              side,
-              chain: stock.chain,
-              tokenContract: stock.contract,
-              amount,
-              walletAddress: evmAddress,
-            }),
+        prefetched
+          ? Promise.resolve(prefetched)
+          : quoteMatchesAmount && quoteIsFresh(quote)
+            ? Promise.resolve(quote)
+            : fetchSwapQuote({
+                side,
+                chain: stock.chain,
+                tokenContract: stock.contract,
+                amount,
+                walletAddress: evmAddress,
+              }),
         decrypt(enc, password),
       ])
       if (!q?.transactionRequest) throw new Error('Quote expired — try again')
@@ -175,6 +178,34 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       setError(err instanceof Error ? err.message : 'Swap failed')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleRetry() {
+    if (!evmAddress) return
+    setError('')
+    setRefreshingQuote(true)
+    quoteGen.current += 1
+    try {
+      const q = await fetchSwapQuote({
+        side,
+        chain: stock.chain,
+        tokenContract: stock.contract,
+        amount,
+        walletAddress: evmAddress,
+      })
+      if (!q?.transactionRequest) {
+        throw new Error('No swap route found — try a different amount or wait a moment.')
+      }
+      setQuote(q)
+      setStep('confirm')
+      if (password && walletBackup) {
+        await handleSwap(q)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not refresh quote')
+    } finally {
+      setRefreshingQuote(false)
     }
   }
 
@@ -320,14 +351,11 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                 <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-lg px-3 py-2">{error}</p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setError('')
-                    setStep('quote')
-                    void loadQuote(amount, quoteGen.current)
-                  }}
-                  className="text-primary text-sm font-medium hover:underline"
+                  disabled={refreshingQuote || purchasing}
+                  onClick={() => { void handleRetry() }}
+                  className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold hover:bg-primary/15 transition-colors disabled:opacity-40"
                 >
-                  Refresh quote and try again
+                  {refreshingQuote ? 'Fetching fresh quote…' : 'Retry with fresh quote'}
                 </button>
               </div>
             )}
@@ -358,7 +386,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   </button>
                   <button
                     type="button"
-                    disabled={loading || !password}
+                    disabled={loading || refreshingQuote || !password}
                     onClick={() => { void handleSwap() }}
                     className="bg-neon-cyan text-[#04121A] font-semibold rounded-xl disabled:opacity-40"
                   >

@@ -37,6 +37,8 @@ import { enrichPortfolioToken } from './xstockPortfolio.js'
 import { fetchPortfolioWithRpcBalances } from './portfolioBalances.js'
 import { createSwapJob, getSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
+import { walletChainForId, evmChainId } from './walletChains.js'
+import { executeWithdraw, formatWithdrawError } from './withdraw.js'
 
 const STOCK_TICKERS: Record<string, string> = {
   NVDAx: 'NVDA', AAPLx: 'AAPL', TSLAx: 'TSLA', MSFTx: 'MSFT',
@@ -584,15 +586,8 @@ app.post('/api/swap/execute', async (req, res) => {
     res.status(404).json({ error: 'Wallet not found — check clientId or contact support' }); return
   }
 
-  const chainMap: Record<string, WalletChain> = {
-    'base-mainnet': WalletChain.BASE_MAINNET,
-    'ethereum-mainnet': WalletChain.ETHEREUM_MAINNET,
-    'arb-one-mainnet': WalletChain.ARBITRUM_MAINNET,
-    'polygon-mainnet': WalletChain.POLYGON_MAINNET,
-    'monad-mainnet': WalletChain.MONAD_MAINNET,
-  }
-  const walletChain = chainMap[parsed.data.chain] ?? WalletChain.BASE_MAINNET
-  const tx = normalizeSwapTransaction(parsed.data.transactionRequest, 8453)
+  const walletChain = walletChainForId(parsed.data.chain)
+  const tx = normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.chain))
   if (!tx) {
     res.status(400).json({ error: 'Invalid transaction data' }); return
   }
@@ -865,7 +860,7 @@ app.post('/api/wallet/provision', async (req, res) => {
     })
 
     try {
-      await ensureGasSponsorship(tatumWallets, 'base-mainnet')
+      await ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
     } catch (err) {
       console.warn('[wallet] Gas sponsorship setup on provision failed:', err instanceof Error ? err.message : err)
     }
@@ -917,7 +912,7 @@ app.post('/api/wallet/confirm', async (req, res) => {
 
     // Enable gas sponsorship so users can transact with USDC/USDT without holding ETH
     try {
-      await ensureGasSponsorship(tatumWallets, 'base-mainnet')
+      await ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
     } catch (err) {
       console.warn('[wallet] Gas sponsorship setup failed:', err instanceof Error ? err.message : err)
     }
@@ -953,10 +948,63 @@ app.post('/api/wallet/session', async (req, res) => {
   }
   try {
     await resolveClientSigningToken(tatumWallets, record)
-    await ensureGasSponsorship(tatumWallets, 'base-mainnet')
+    await ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
     res.json({ ok: true })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Session failed' })
+  }
+})
+
+// POST /api/wallet/withdraw — send assets to an external address (gas sponsored)
+app.post('/api/wallet/withdraw', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({
+    clientId: z.string().min(1),
+    share: z.string().min(1),
+    chain: z.string().min(1),
+    token: z.string().min(1),
+    amount: z.string().min(1),
+    toAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/).optional(),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid withdraw request' }); return
+  }
+
+  const record = tatumWallets
+    ? await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+      ?? (parsed.data.walletAddress
+        ? await walletStore.getByEvmAddress(parsed.data.walletAddress)
+        : null)
+    : await walletStore.get(parsed.data.clientId)
+      ?? (parsed.data.walletAddress
+        ? await walletStore.getByEvmAddress(parsed.data.walletAddress)
+        : null)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+
+  try {
+    const hash = await executeWithdraw({
+      sdk: tatumWallets,
+      record,
+      walletChain: walletChainForId(parsed.data.chain),
+      chain: parsed.data.chain,
+      share: parsed.data.share,
+      apiKey: TATUM_API_KEY,
+      body: {
+        chain: parsed.data.chain,
+        token: parsed.data.token,
+        amount: parsed.data.amount,
+        toAddress: parsed.data.toAddress,
+      },
+    })
+    res.json({ transactionHash: hash })
+  } catch (err) {
+    res.status(502).json({ error: formatWithdrawError(err) })
   }
 })
 
@@ -1047,12 +1095,12 @@ const server = app.listen(PORT, () => {
         void syncWalletClientsOnStartup(tatumWallets).catch(err => {
           console.warn('[wallet] Startup wallet sync failed:', err instanceof Error ? err.message : err)
         })
-        void ensureGasSponsorship(tatumWallets, 'base-mainnet')
+        void ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
           .then(status => {
-            console.log(`[gas] Base sponsorship ready (${status.gasUsage}/${status.allowanceLimit} ETH used)`)
+            console.log(`[gas] BSC sponsorship ready (${status.gasUsage}/${status.allowanceLimit} BNB used)`)
           })
           .catch(err => {
-            console.warn('[gas] Base sponsorship not ready — swaps will fail until enabled:', err instanceof Error ? err.message : err)
+            console.warn('[gas] BSC sponsorship not ready — swaps will fail until enabled:', err instanceof Error ? err.message : err)
           })
       }
     }

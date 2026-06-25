@@ -80,8 +80,8 @@ export async function createBridgeAction(opts: {
 
   const status: DepositActionStatus = quote ? 'ready' : 'pending'
   const message = opts.sourceChain === 'solana-mainnet'
-    ? 'Solana deposit detected — bridge to Base to trade xStocks'
-    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge to Base for trading`
+    ? 'Solana deposit detected — bridge to BNB Chain to trade stocks'
+    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge to BNB Chain for trading`
 
   const { rows } = await pool.query(
     `INSERT INTO deposit_actions (

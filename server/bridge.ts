@@ -1,6 +1,7 @@
 import {
   TARGET_TRADE_CHAIN,
   USDC_BY_CHAIN,
+  USDT_BY_CHAIN,
   NATIVE_TOKEN,
   BRIDGEABLE_SYMBOLS,
   lifiChainId,
@@ -22,16 +23,8 @@ export interface BridgeQuoteResult {
 function symbolToTokenAddress(chainId: string, symbol: string, contractAddress?: string | null): string | null {
   const upper = symbol.toUpperCase()
   if (upper === 'USDC') return USDC_BY_CHAIN[chainId] ?? null
-  if (upper === 'USDT') {
-    const usdt: Record<string, string> = {
-      'ethereum-mainnet': '0xdac17f958d2ee523a2206206994597c13d831ec7',
-      'base-mainnet': '0xfde4C96c859ac6Dcc4778a067bD0B29D4Bd81149',
-      'arb-one-mainnet': '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9',
-      'polygon-mainnet': '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
-    }
-    return usdt[chainId] ?? null
-  }
-  if (upper === 'ETH' || upper === 'WETH' || upper === 'POL' || upper === 'MATIC' || upper === 'MON') {
+  if (upper === 'USDT') return USDT_BY_CHAIN[chainId] ?? null
+  if (upper === 'BNB' || upper === 'ETH' || upper === 'WETH' || upper === 'POL' || upper === 'MATIC' || upper === 'MON') {
     return NATIVE_TOKEN
   }
   if (contractAddress && contractAddress.startsWith('0x')) return contractAddress

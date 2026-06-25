@@ -1,4 +1,5 @@
 const RPC_NETWORK: Record<string, string> = {
+  'bsc-mainnet': 'bsc-mainnet',
   'base-mainnet': 'base-mainnet',
   'ethereum-mainnet': 'ethereum-mainnet',
   'arb-one-mainnet': 'arbitrum-one-mainnet',
@@ -6,13 +7,13 @@ const RPC_NETWORK: Record<string, string> = {
 }
 
 export function tatumRpcUrl(chain: string, apiKey: string): string {
-  const network = RPC_NETWORK[chain] ?? 'base-mainnet'
+  const network = RPC_NETWORK[chain] ?? 'bsc-mainnet'
   return `https://${network}.gateway.tatum.io/${apiKey}`
 }
 
 /** Portal signing RPC — omit API key so sponsored txs route through Tatum's relayer, not direct broadcast. */
 export function portalSignRpcUrl(chain: string): string {
-  const network = RPC_NETWORK[chain] ?? 'base-mainnet'
+  const network = RPC_NETWORK[chain] ?? 'bsc-mainnet'
   return `https://${network}.gateway.tatum.io`
 }
 

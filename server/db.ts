@@ -35,7 +35,7 @@ export async function initDb(): Promise<boolean> {
         id SERIAL PRIMARY KEY,
         evm_address TEXT NOT NULL,
         source_chain TEXT NOT NULL,
-        dest_chain TEXT NOT NULL DEFAULT 'base-mainnet',
+        dest_chain TEXT NOT NULL DEFAULT 'bsc-mainnet',
         symbol TEXT NOT NULL,
         amount TEXT NOT NULL,
         amount_raw TEXT,

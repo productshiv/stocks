@@ -24,6 +24,7 @@ export const CRYPTO_LOGOS: Record<string, string> = {
   LINK: `${COINGECKO}/877/small/chainlink-new-logo.png`,
   UNI: `${COINGECKO}/12504/small/uniswap-logo.png`,
   AAVE: `${COINGECKO}/12645/small/aave-token-round.png`,
+  BNB: `${COINGECKO}/825/small/bnb-icon2_2x.png`,
   SOL: `${COINGECKO}/4128/small/solana.png`,
 }
 
@@ -31,6 +32,7 @@ export const CRYPTO_LOGOS: Record<string, string> = {
 export const CRYPTO_OHLCV_SYMBOLS = new Set(['ETH', 'WBTC', 'LINK', 'UNI', 'AAVE', 'USDT', 'USDC', 'BTC'])
 
 export const CHAIN_LOGOS: Record<string, string> = {
+  'bsc-mainnet': `${COINGECKO}/825/small/bnb-icon2_2x.png`,
   'ethereum-mainnet': `${COINGECKO}/279/small/ethereum.png`,
   'base-mainnet': `${COINGECKO}/27508/small/Base.png`,
   'polygon-mainnet': `${COINGECKO}/4713/small/polygon.png`,

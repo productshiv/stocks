@@ -13,6 +13,7 @@ const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
 
 /** Map internal chain ids to Tatum DeFi API slugs. */
 const TATUM_CHAIN: Record<string, string> = {
+  'bsc-mainnet': 'bsc-mainnet',
   'base-mainnet': 'base-mainnet',
   'ethereum-mainnet': 'ethereum-mainnet',
   'arb-one-mainnet': 'arbitrum-one-mainnet',
@@ -308,7 +309,7 @@ export async function fetchSwapQuote(
   const displayAmount = opts.amount
 
   let execOpts = opts
-  if (!isBuy && xstock) {
+  if (!isBuy && xstock && opts.chain !== 'bsc-mainnet') {
     const stockPrice = await getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)
     if (!stockPrice) return null
 

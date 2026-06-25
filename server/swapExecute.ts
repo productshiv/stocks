@@ -40,7 +40,7 @@ async function portalSignAndSend(opts: {
   if (!details.isAccountAbstracted) {
     throw new Error(
       'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
-      + 'Create a new account to swap without holding ETH on Base.',
+      + 'Create a new account to swap without holding BNB for gas.',
     )
   }
 

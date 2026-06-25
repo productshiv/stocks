@@ -1,0 +1,254 @@
+import { useState, useEffect, type ReactNode } from 'react'
+import { useAuth } from '../contexts/AuthContext'
+import { decrypt } from '../lib/crypto'
+import { executeWithdraw, warmWalletSession, formatBalance } from '../lib/api'
+import { getEvmAddress } from '../lib/wallets'
+import { chainLabel, explorerTxUrl } from '../lib/chains'
+import { CHAIN_LOGOS, getAssetLabel } from '../lib/logos'
+import AssetIcon from './AssetIcon'
+import type { PortfolioItem } from '../types'
+
+interface WithdrawModalProps {
+  holdings: PortfolioItem[]
+  onClose: () => void
+  onSuccess?: () => void
+}
+
+export default function WithdrawModal({ holdings, onClose, onSuccess }: WithdrawModalProps) {
+  const { wallets, walletBackup } = useAuth()
+  const evmAddress = getEvmAddress(wallets)
+
+  const [selectedIdx, setSelectedIdx] = useState(0)
+  const [amount, setAmount] = useState('')
+  const [toAddress, setToAddress] = useState('')
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [txHash, setTxHash] = useState<string | null>(null)
+
+  const holding = holdings[selectedIdx]
+  const chain = String(holding?.chain ?? 'bsc-mainnet')
+  const symbol = String(holding?.symbol ?? '')
+  const maxBalance = holding ? parseFloat(String(holding.balance ?? 0)) : 0
+  const isShares = holding?.balanceUnit === 'shares'
+
+  useEffect(() => {
+    if (!walletBackup?.clientId) return
+    void warmWalletSession(walletBackup.clientId)
+  }, [walletBackup?.clientId])
+
+  useEffect(() => {
+    if (!holding || maxBalance <= 0) {
+      setAmount('')
+      return
+    }
+    const formatted = maxBalance.toFixed(isShares ? 6 : 4).replace(/\.?0+$/, '')
+    setAmount(formatted)
+  }, [selectedIdx, holding, maxBalance, isShares])
+
+  async function handleWithdraw() {
+    if (!evmAddress || !walletBackup) {
+      setError('Wallet not ready — unlock your wallet first')
+      return
+    }
+    if (!toAddress || !/^0x[a-fA-F0-9]{40}$/.test(toAddress)) {
+      setError('Enter a valid destination address (0x…)')
+      return
+    }
+    const amt = parseFloat(amount)
+    if (!amount || isNaN(amt) || amt <= 0) {
+      setError('Enter a valid amount')
+      return
+    }
+    if (amt > maxBalance) {
+      setError('Amount exceeds your balance')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+    try {
+      const enc = walletBackup.encryptedShares.secp256k1
+      if (!enc) throw new Error('Signing key not available')
+      const share = await decrypt(enc, password)
+      const result = await executeWithdraw({
+        clientId: walletBackup.clientId,
+        share,
+        chain,
+        token: symbol,
+        amount,
+        toAddress,
+        walletAddress: evmAddress,
+      })
+      setTxHash(result.transactionHash)
+      onSuccess?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Withdraw failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (holdings.length === 0) {
+    return (
+      <ModalShell onClose={onClose} title="Withdraw">
+        <p className="text-ink-muted text-sm text-center py-6">No withdrawable balances yet.</p>
+      </ModalShell>
+    )
+  }
+
+  return (
+    <ModalShell onClose={onClose} title="Withdraw" subtitle="Send to any external wallet">
+      {txHash ? (
+        <div className="space-y-4 text-center py-2">
+          <div className="text-4xl">✓</div>
+          <p className="text-ink-primary font-semibold">Withdrawal submitted</p>
+          <a
+            href={explorerTxUrl(chain, txHash)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent text-sm hover:underline break-all"
+          >
+            View on {chainLabel(chain)} ↗
+          </a>
+          <button onClick={onClose} className="btn-ghost border border-hairline w-full mt-2">
+            Done
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div>
+            <p className="text-ink-secondary text-xs font-medium mb-2">Asset</p>
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {holdings.map((h, i) => {
+                const sym = String(h.symbol ?? '???')
+                const ch = String(h.chain ?? 'bsc-mainnet')
+                const bal = parseFloat(String(h.balance ?? 0))
+                return (
+                  <button
+                    key={`${ch}-${h.tokenAddress ?? sym}-${i}`}
+                    type="button"
+                    onClick={() => setSelectedIdx(i)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left transition-all ${
+                      selectedIdx === i
+                        ? 'border-primary/40 bg-primary-muted'
+                        : 'border-hairline hover:border-hairline-strong'
+                    }`}
+                  >
+                    <AssetIcon symbol={sym} size={32} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-ink-primary text-sm font-medium truncate">
+                        {getAssetLabel(sym) || sym}
+                      </p>
+                      <p className="text-ink-muted text-xs flex items-center gap-1">
+                        {CHAIN_LOGOS[ch] && <img src={CHAIN_LOGOS[ch]} alt="" className="w-3 h-3 rounded-full" />}
+                        {chainLabel(ch)} · {formatBalance(bal, h.balanceUnit === 'shares' ? 6 : 4)}
+                        {h.balanceUnit === 'shares' ? ' shares' : ` ${sym}`}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-ink-secondary text-xs font-medium">Amount</label>
+              <button
+                type="button"
+                onClick={() => {
+                  const formatted = maxBalance.toFixed(isShares ? 6 : 4).replace(/\.?0+$/, '')
+                  setAmount(formatted)
+                }}
+                className="text-xs text-accent hover:text-accent-hover"
+              >
+                Max
+              </button>
+            </div>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={amount}
+              onChange={e => setAmount(e.target.value)}
+              className="w-full bg-surface-raised border border-hairline rounded-xl px-4 py-2.5 text-ink-primary font-mono text-sm focus:outline-none focus:border-primary/50"
+            />
+          </div>
+
+          <div>
+            <label className="text-ink-secondary text-xs font-medium mb-1.5 block">Destination address</label>
+            <input
+              type="text"
+              placeholder="0x…"
+              value={toAddress}
+              onChange={e => setToAddress(e.target.value.trim())}
+              className="w-full bg-surface-raised border border-hairline rounded-xl px-4 py-2.5 text-ink-primary font-mono text-sm focus:outline-none focus:border-primary/50"
+            />
+          </div>
+
+          <div>
+            <label className="text-ink-secondary text-xs font-medium mb-1.5 block">Wallet password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              className="w-full bg-surface-raised border border-hairline rounded-xl px-4 py-2.5 text-ink-primary text-sm focus:outline-none focus:border-primary/50"
+            />
+          </div>
+
+          {error && (
+            <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>
+          )}
+
+          <p className="text-ink-muted text-[11px] leading-relaxed">
+            Gas is sponsored on {chainLabel(chain)}. Double-check the destination — withdrawals cannot be reversed.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => { void handleWithdraw() }}
+            disabled={loading || !password}
+            className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-[#04140C] font-semibold py-3 rounded-xl transition-all"
+          >
+            {loading ? 'Sending…' : 'Withdraw'}
+          </button>
+        </div>
+      )}
+    </ModalShell>
+  )
+}
+
+function ModalShell({
+  onClose, title, subtitle, children,
+}: {
+  onClose: () => void
+  title: string
+  subtitle?: string
+  children: ReactNode
+}) {
+  return (
+    <div
+      className="fixed inset-0 bg-black/70 backdrop-blur-md flex items-center justify-center z-50 p-4 animate-fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="bg-surface-card/90 border border-hairline rounded-2xl w-full max-w-md shadow-card-hover animate-slide-up backdrop-blur-2xl max-h-[90vh] overflow-y-auto"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-hairline sticky top-0 bg-surface-card/95 backdrop-blur-xl z-10">
+          <div>
+            <h2 className="text-ink-primary font-bold text-lg font-display">{title}</h2>
+            {subtitle && <p className="text-ink-muted text-xs mt-0.5">{subtitle}</p>}
+          </div>
+          <button
+            onClick={onClose}
+            className="text-ink-muted hover:text-ink-primary w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-raised"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="p-6">{children}</div>
+      </div>
+    </div>
+  )
+}

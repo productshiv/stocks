@@ -83,8 +83,9 @@ export interface WalletBackupRef {
 // ── EVM chain list provisioned per wallet ─────────────────────────────────────
 
 const PROVISIONED_EVM: Pick<ProvisionedWallet, 'chain' | 'label' | 'symbol'>[] = [
-  { chain: 'ethereum-mainnet', label: 'Ethereum', symbol: 'ETH' },
-  { chain: 'base-mainnet',     label: 'Base',     symbol: 'ETH' },
+  { chain: 'bsc-mainnet',      label: 'BNB Chain', symbol: 'BNB' },
+  { chain: 'ethereum-mainnet', label: 'Ethereum',  symbol: 'ETH' },
+  { chain: 'base-mainnet',     label: 'Base',      symbol: 'ETH' },
   { chain: 'polygon-mainnet',  label: 'Polygon',  symbol: 'POL' },
   { chain: 'arb-one-mainnet',  label: 'Arbitrum', symbol: 'ETH' },
   { chain: 'monad-mainnet',    label: 'Monad',    symbol: 'MON' },

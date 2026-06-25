@@ -11,11 +11,12 @@ export interface ChainConfig {
   sharedEvmAddress: boolean
 }
 
-export const ETHEREUM_MAINNET = 'ethereum-mainnet'
+export const BSC_MAINNET = 'bsc-mainnet'
 export const BASE_MAINNET = 'base-mainnet'
-export const TARGET_TRADE_CHAIN = BASE_MAINNET
+export const TARGET_TRADE_CHAIN = BSC_MAINNET
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
+  { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', lifiChainId: 56, nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
   { id: 'base-mainnet', label: 'Base', shortLabel: 'Base', lifiChainId: 8453, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', lifiChainId: 1, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'arb-one-mainnet', label: 'Arbitrum', shortLabel: 'Arb', lifiChainId: 42161, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
@@ -37,6 +38,7 @@ export const ALL_DEPOSIT_CHAINS: ChainConfig[] = [...EVM_DEPOSIT_CHAINS, SOLANA_
 
 export const EVM_DEPOSIT_CHAIN_IDS = EVM_DEPOSIT_CHAINS.map(c => c.id)
 
+/** BSC first — trading chain; other EVM chains for legacy deposits / withdraw. */
 export const PORTFOLIO_EVM_CHAINS = EVM_DEPOSIT_CHAIN_IDS
 
 export function chainById(id: string): ChainConfig | undefined {
@@ -47,16 +49,25 @@ export function lifiChainId(tatumChainId: string): number | null {
   return chainById(tatumChainId)?.lifiChainId ?? null
 }
 
-/** USDC contract per EVM chain (for bridge destination normalization). */
+/** USDC contract per EVM chain. */
 export const USDC_BY_CHAIN: Record<string, string> = {
+  'bsc-mainnet': '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
   'ethereum-mainnet': '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
   'base-mainnet': '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
   'arb-one-mainnet': '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
   'polygon-mainnet': '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
 }
 
-export const TARGET_LIFI_CHAIN_ID = 8453
+export const USDT_BY_CHAIN: Record<string, string> = {
+  'bsc-mainnet': '0x55d398326f99059fF775485246999027B3197955',
+  'ethereum-mainnet': '0xdac17f958d2ee523a2206206994597c13d831ec7',
+  'base-mainnet': '0xfde4C96c859ac6Dcc4778a067bD0B29D4Bd81149',
+  'arb-one-mainnet': '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9',
+  'polygon-mainnet': '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
+}
+
+export const TARGET_LIFI_CHAIN_ID = 56
 
 export const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000'
 
-export const BRIDGEABLE_SYMBOLS = new Set(['USDC', 'USDT', 'ETH', 'WETH', 'POL', 'MATIC', 'MON', 'SOL'])
+export const BRIDGEABLE_SYMBOLS = new Set(['USDC', 'USDT', 'ETH', 'WETH', 'BNB', 'POL', 'MATIC', 'MON', 'SOL'])

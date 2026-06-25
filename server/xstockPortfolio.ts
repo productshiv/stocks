@@ -100,6 +100,17 @@ export async function enrichPortfolioToken(
     const xstock = xstockForContract(tokenAddress)
 
     if (xstock) {
+      if (chain === 'bsc-mainnet') {
+        return {
+          ...t,
+          chain,
+          symbol,
+          priceUsd: stockPriceUsd,
+          valueUsd: tokenBalance * stockPriceUsd,
+          balance: String(tokenBalance),
+          balanceUnit: 'shares',
+        }
+      }
       const { shareBalance, valueUsd } = await enrichXStockHolding({
         tokenBalance,
         stockPriceUsd,

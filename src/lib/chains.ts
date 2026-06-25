@@ -9,9 +9,10 @@ export interface ChainConfig {
   sharedEvmAddress: boolean
 }
 
-export const TARGET_TRADE_CHAIN = 'base-mainnet'
+export const TARGET_TRADE_CHAIN = 'bsc-mainnet'
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
+  { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
   { id: 'base-mainnet', label: 'Base', shortLabel: 'Base', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'arb-one-mainnet', label: 'Arbitrum', shortLabel: 'Arb', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
@@ -33,6 +34,7 @@ export const ALL_DEPOSIT_CHAINS = [...EVM_DEPOSIT_CHAINS, SOLANA_CHAIN]
 export const DEPOSIT_ASSETS = [
   { symbol: 'USDC', name: 'USD Coin' },
   { symbol: 'USDT', name: 'Tether' },
+  { symbol: 'BNB', name: 'BNB' },
   { symbol: 'ETH', name: 'Ethereum' },
   { symbol: 'WETH', name: 'Wrapped ETH' },
   { symbol: 'SOL', name: 'Solana' },
@@ -41,4 +43,16 @@ export const DEPOSIT_ASSETS = [
 export function chainLabel(chainId: string): string {
   const c = ALL_DEPOSIT_CHAINS.find(x => x.id === chainId)
   return c?.label ?? chainId.replace('-mainnet', '')
+}
+
+export function explorerTxUrl(chain: string, hash: string): string {
+  const explorers: Record<string, string> = {
+    'bsc-mainnet': 'https://bscscan.com/tx/',
+    'base-mainnet': 'https://basescan.org/tx/',
+    'ethereum-mainnet': 'https://etherscan.io/tx/',
+    'arb-one-mainnet': 'https://arbiscan.io/tx/',
+    'polygon-mainnet': 'https://polygonscan.com/tx/',
+    'monad-mainnet': 'https://monadscan.com/tx/',
+  }
+  return `${explorers[chain] ?? 'https://bscscan.com/tx/'}${hash}`
 }

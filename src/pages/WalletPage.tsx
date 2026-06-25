@@ -7,6 +7,7 @@ import { chainLabel } from '../lib/chains'
 import { CHAIN_LOGOS } from '../lib/logos'
 import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
+import WithdrawModal from '../components/WithdrawModal'
 import { useDepositActions } from '../hooks/useDepositActions'
 import { getAssetLabel } from '../lib/logos'
 import { DEPOSIT_REFRESH_EVENT } from '../lib/depositEvents'
@@ -24,6 +25,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
   const [picks, setPicks] = useState<Stock[]>([])
   const [allStocks, setAllStocks] = useState<Stock[]>([])
+  const [withdrawOpen, setWithdrawOpen] = useState(false)
   const { actions: pendingDeposits } = useDepositActions(evmAddress)
 
   const loadPortfolio = useCallback(async () => {
@@ -99,6 +101,14 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
           >
             {loading ? 'Refreshing…' : '↻ Refresh'}
           </button>
+          {!isEmpty && (
+            <button
+              onClick={() => setWithdrawOpen(true)}
+              className="btn-ghost border border-hairline"
+            >
+              Withdraw
+            </button>
+          )}
           <button
             onClick={onDeposit}
             className="bg-gain hover:bg-gain/90 text-[#04140C] font-semibold text-sm px-5 py-2.5 rounded-xl transition-all shadow-glow-gain"
@@ -144,7 +154,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
                   balanceUnit={token.balanceUnit}
                   priceUsd={token.priceUsd}
                   valueUsd={token.valueUsd}
-                  chain={String(token.chain ?? 'base-mainnet')}
+                  chain={String(token.chain ?? 'bsc-mainnet')}
                   contractAddress={token.tokenAddress ? String(token.tokenAddress) : undefined}
                   onTrade={() => openTrade(String(token.symbol ?? ''))}
                 />
@@ -160,7 +170,7 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             <div className="text-4xl mb-3">📊</div>
             <h2 className="text-ink-primary font-bold text-lg">Your portfolio is empty</h2>
             <p className="text-ink-secondary text-sm mt-1 max-w-sm mx-auto">
-              Deposit on Base, Ethereum, Arbitrum, Polygon, Monad, or Solana — we track it all. Trading settles on Base.
+              Deposit on BNB Chain, Base, Ethereum, Arbitrum, Polygon, Monad, or Solana — we track it all. Trading settles on BNB Chain.
             </p>
             <button
               onClick={onDeposit}
@@ -181,6 +191,14 @@ export default function WalletPage({ onDeposit }: { onDeposit: () => void }) {
             </div>
           </div>
         </div>
+      )}
+
+      {withdrawOpen && (
+        <WithdrawModal
+          holdings={sorted}
+          onClose={() => setWithdrawOpen(false)}
+          onSuccess={() => { void loadPortfolio() }}
+        />
       )}
     </div>
   )

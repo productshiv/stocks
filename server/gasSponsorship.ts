@@ -1,6 +1,8 @@
 import { type TatumWalletsSdk, WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
+import { BSC_WALLET_CHAIN } from './walletChains.js'
 
 const WALLET_CHAIN: Record<string, WalletChain> = {
+  'bsc-mainnet': BSC_WALLET_CHAIN,
   'base-mainnet': WalletChain.BASE_MAINNET,
   'ethereum-mainnet': WalletChain.ETHEREUM_MAINNET,
   'arb-one-mainnet': WalletChain.ARBITRUM_MAINNET,
@@ -18,7 +20,7 @@ export interface GasSponsorshipStatus {
 }
 
 export function walletChainFor(chain: string): WalletChain {
-  return WALLET_CHAIN[chain] ?? WalletChain.BASE_MAINNET
+  return WALLET_CHAIN[chain] ?? BSC_WALLET_CHAIN
 }
 
 async function readGasSponsorshipStatus(
@@ -100,8 +102,8 @@ export function formatGasSponsorshipHint(err: unknown): string | null {
     msg += typeof err.body === 'string' ? err.body : JSON.stringify(err.body)
   }
   if (!msg.includes('insufficient funds for gas')) return null
-  return 'Gas sponsorship did not cover this transaction — your wallet has 0 ETH on Base. '
+  return 'Gas sponsorship did not cover this transaction — your wallet has no native gas on this chain. '
     + 'This usually means Tatum custodian gas sponsorship is not active (allowance is 0) or this wallet '
-    + 'was created without account abstraction. Swaps require both isAccountAbstracted: true and a non-zero '
-    + `gas allowance via updateGasSponsorship (server targets ${GAS_ALLOWANCE_ETH} ETH on Base).`
+    + 'was created without account abstraction. Transactions require both isAccountAbstracted: true and a non-zero '
+    + `gas allowance via updateGasSponsorship (server targets ${GAS_ALLOWANCE_ETH} native units on BNB Chain).`
 }

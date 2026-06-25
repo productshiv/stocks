@@ -36,7 +36,7 @@ export async function fetchStocks(): Promise<StocksResponse> {
   return apiFetch<StocksResponse>('/api/stocks')
 }
 
-export async function fetchPortfolio(addresses: string, chain = 'base-mainnet'): Promise<PortfolioResponse> {
+export async function fetchPortfolio(addresses: string, chain = 'bsc-mainnet'): Promise<PortfolioResponse> {
   return apiFetch<PortfolioResponse>(
     `/api/portfolio?addresses=${encodeURIComponent(addresses)}&chain=${encodeURIComponent(chain)}`
   )
@@ -231,7 +231,24 @@ export async function executeSwap(opts: {
     }
   }
 
-  throw new Error('Swap is still processing — check BaseScan for your wallet or try again')
+  throw new Error('Swap is still processing — check BscScan for your wallet or try again')
+}
+
+export async function executeWithdraw(opts: {
+  clientId: string
+  share: string
+  chain: string
+  token: string
+  amount: string
+  toAddress: string
+  walletAddress: string
+}): Promise<{ transactionHash: string }> {
+  const res = await fetch('/api/wallet/withdraw', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  return readJsonResponse<{ transactionHash: string }>(res, 'Withdraw')
 }
 
 // Legacy external Uniswap links (prefer in-app SwapModal)

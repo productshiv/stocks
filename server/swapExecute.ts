@@ -31,15 +31,15 @@ async function portalSignAndSend(opts: {
 }): Promise<string> {
   const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
   const client = opts.sdk.initClient({ token: signingToken })
-  const params = toPortalEthSignParams(opts.tx, opts.walletAddress)
+  const txParams = toPortalEthSignParams(opts.tx)
 
   const result = await withTimeout(120_000, opts.label, () => client.sign({
     body: {
       method: 'eth_sendTransaction',
-      params: [params],
+      params: [txParams],
       share: opts.share,
       chainId: opts.walletChain,
-      to: opts.walletAddress,
+      to: txParams.to,
       sponsorGas: true,
     },
   }))

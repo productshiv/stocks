@@ -56,16 +56,13 @@ function toHexQuantity(value: string | number | bigint): string {
   return `0x${bi.toString(16)}`
 }
 
-/** Portal / eth_sendTransaction expects hex-encoded numeric fields. */
-export function toPortalEthSignParams(tx: NormalizedSwapTx, from: string) {
+/** Portal eth_sendTransaction — minimal fields per Tatum docs (to, data, value only). */
+export function toPortalEthSignParams(tx: NormalizedSwapTx) {
   const data = tx.data.startsWith('0x') ? tx.data : `0x${tx.data}`
   return {
-    from,
     to: tx.to,
     data,
     value: toHexQuantity(tx.value),
-    ...(tx.gasLimit ? { gas: toHexQuantity(tx.gasLimit) } : {}),
-    ...(tx.chainId != null ? { chainId: tx.chainId } : {}),
   }
 }
 

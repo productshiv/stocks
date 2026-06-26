@@ -101,6 +101,20 @@ export function erc20ApproveCalldata(spender: string, amountRaw: bigint): string
   return `0x095ea7b3${padAddress(spender)}${amountHex}`
 }
 
+export function erc20TransferCalldata(to: string, amountRaw: bigint): string {
+  const amountHex = amountRaw.toString(16).padStart(64, '0')
+  return `0xa9059cbb${padAddress(to)}${amountHex}`
+}
+
+/** Parse a human decimal amount string into token base units. */
+export function humanAmountToRaw(amount: string, decimals: number): bigint {
+  const trimmed = amount.trim()
+  if (!trimmed || !/^\d+(\.\d+)?$/.test(trimmed)) throw new Error('Invalid amount')
+  const [whole, frac = ''] = trimmed.split('.')
+  const padded = (frac + '0'.repeat(decimals)).slice(0, decimals)
+  return BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(padded || '0')
+}
+
 export async function simulateTransaction(
   chain: string,
   apiKey: string,

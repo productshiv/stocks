@@ -331,7 +331,12 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
                   )}
                 </div>
               )}
-              {error.includes('Base') && !error.includes('Bridge to Base') && (
+              {error.includes('Rescue USDC') && (
+                <p className="text-ink-muted text-xs leading-relaxed px-1">
+                  Export your key, then use Rescue USDC to MetaMask on the export screen — it bypasses Tatum&apos;s broken BSC relay.
+                </p>
+              )}
+              {error.includes('Base') && !error.includes('Bridge to Base') && !error.includes('Rescue USDC') && (
                 <p className="text-ink-muted text-xs leading-relaxed px-1">
                   Tip: open Portfolio → use Bridge to Base on your BNB Chain balance, then withdraw from Base.
                 </p>
@@ -342,7 +347,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
           {(isBscStable || chain === 'bsc-mainnet') && (onBridge || onExport) && !error && (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2.5 space-y-2">
               <p className="text-ink-muted text-[11px] leading-relaxed">
-                BNB Chain in-app signing may fail. Bridge to Base or export your private key to move funds with MetaMask.
+                BNB Chain in-app signing may fail. Export your key, then use Rescue USDC to MetaMask — or try Bridge to Base.
               </p>
               <div className="flex flex-col sm:flex-row gap-2">
                 {onBridge && isBscStable && (

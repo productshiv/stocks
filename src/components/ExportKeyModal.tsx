@@ -7,6 +7,8 @@ import {
   persistRetrofitBackupShares,
   type ExportedKeys,
 } from '../lib/walletExport'
+import { rescueUsdcFromSmartWallet } from '../lib/bscAaRescue'
+import { explorerTxUrl } from '../lib/chains'
 
 interface ExportKeyModalProps {
   onClose: () => void
@@ -23,6 +25,9 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
   const [keys, setKeys] = useState<ExportedKeys | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [finalizing, setFinalizing] = useState(false)
+  const [rescuing, setRescuing] = useState(false)
+  const [rescueStatus, setRescueStatus] = useState('')
+  const [rescueTx, setRescueTx] = useState<string | null>(null)
 
   const isLegacyWallet = !walletBackup?.encryptedBackupShares?.secp256k1
     || !walletBackup?.encryptedBackupShares?.ed25519
@@ -59,6 +64,29 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
       setStatus('')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleRescueUsdc() {
+    if (!keys?.evmPrivateKey || !keys.evmSmartWalletAddress || !keys.evmOwnerAddress) return
+    setRescuing(true)
+    setError('')
+    setRescueStatus('')
+    setRescueTx(null)
+    try {
+      const result = await rescueUsdcFromSmartWallet({
+        evmPrivateKey: keys.evmPrivateKey as `0x${string}`,
+        smartWalletAddress: keys.evmSmartWalletAddress as `0x${string}`,
+        recipientAddress: keys.evmOwnerAddress as `0x${string}`,
+        onProgress: setRescueStatus,
+      })
+      setRescueTx(result.userOperationHash)
+      setRescueStatus('USDC sent to your MetaMask owner address.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Rescue failed')
+      setRescueStatus('')
+    } finally {
+      setRescuing(false)
     }
   }
 
@@ -190,7 +218,7 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   <p className="text-ink-muted text-xs leading-relaxed">
                     Your USDC is at the <strong className="text-ink-secondary">app / smart-wallet address</strong> below.
                     MetaMask will show a <strong className="text-ink-secondary">different owner address</strong> when you import the key — that is normal.
-                    Move funds in the app (bridge or withdraw) <em>before</em> disabling the in-app wallet.
+                    Use <strong className="text-ink-secondary">Rescue USDC to MetaMask</strong> below to move BSC USDC without Tatum&apos;s broken relay.
                   </p>
                   <p className="text-ink-muted text-[11px] font-mono break-all">
                     Funds: {keys.evmSmartWalletAddress}
@@ -220,6 +248,31 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
               )}
               {error && (
                 <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>
+              )}
+              {rescueStatus && (
+                <p className="text-ink-muted text-xs text-center">{rescueStatus}</p>
+              )}
+              {rescueTx && (
+                <p className="text-gain text-xs text-center">
+                  <a
+                    href={explorerTxUrl('bsc-mainnet', rescueTx)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline hover:text-gain/80"
+                  >
+                    View on BscScan
+                  </a>
+                </p>
+              )}
+              {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && !rescueTx && (
+                <button
+                  type="button"
+                  disabled={rescuing}
+                  onClick={() => { void handleRescueUsdc() }}
+                  className="w-full bg-accent hover:bg-accent-hover disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-all"
+                >
+                  {rescuing ? 'Rescuing USDC…' : 'Rescue USDC to MetaMask (BNB Chain)'}
+                </button>
               )}
               <p className="text-ink-muted text-[11px] leading-relaxed">
                 Keys are shown only in this session. Close this window when done — they are not saved in the app.

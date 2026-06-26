@@ -401,8 +401,8 @@ export function formatWithdrawError(err: unknown): string {
   const portal = portalErrorText(err)
 
   if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
-    return 'BNB Chain signing relay is not available for this wallet (not an RPC/node issue — we already use Tatum\'s BSC gateway). '
-      + 'Use Bridge to Base below, then withdraw from Base — gas is sponsored there.'
+    return 'BNB Chain signing relay is not available for this wallet (Tatum\'s AA bundler has no BSC endpoint). '
+      + 'Use Export private key → Rescue USDC to MetaMask, or bridge from Base after moving funds there another way.'
   }
   if (portal.includes('insufficient funds') || portal.includes('insufficient balance')) {
     return 'Not enough BNB to cover gas for this withdrawal — your token balance is fine, but add a bit more BNB.'

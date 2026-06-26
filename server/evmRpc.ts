@@ -12,10 +12,9 @@ export function tatumRpcUrl(chain: string, apiKey: string): string {
   return `https://${network}.gateway.tatum.io/${apiKey}`
 }
 
-/** Portal signing RPC — omit API key so sponsored txs route through Tatum's relayer, not direct broadcast. */
-export function portalSignRpcUrl(chain: string): string {
-  const network = RPC_NETWORK[chain] ?? 'bsc-mainnet'
-  return `https://${network}.gateway.tatum.io`
+/** Portal signing RPC — use Tatum gateway with API key (same as withdraw/sendAssets). */
+export function portalSignRpcUrl(chain: string, apiKey: string): string {
+  return tatumRpcUrl(chain, apiKey)
 }
 
 function rpcUrl(chain: string, apiKey: string): string {
@@ -132,7 +131,7 @@ async function fetchReceipt(
   apiKey: string,
   txHash: string,
 ): Promise<{ status?: string } | null> {
-  const urls = [rpcUrl(chain, apiKey), portalSignRpcUrl(chain)]
+  const urls = [rpcUrl(chain, apiKey), `https://${RPC_NETWORK[chain] ?? 'bsc-mainnet'}.gateway.tatum.io`]
   for (const url of urls) {
     try {
       const res = await fetch(url, {

@@ -22,29 +22,64 @@ function isNativeToken(address: string): boolean {
 
 export type MpcSignKind = 'swap' | 'bridge'
 
+function portalErrorBody(err: unknown): { id?: string; message?: string; code?: number } | null {
+  if (!(err instanceof WalletsApiError) || err.body == null) return null
+  if (typeof err.body === 'object' && err.body !== null && !Array.isArray(err.body)) {
+    return err.body as { id?: string; message?: string; code?: number }
+  }
+  if (typeof err.body === 'string') {
+    try {
+      return JSON.parse(err.body) as { id?: string; message?: string; code?: number }
+    } catch {
+      return { message: err.body }
+    }
+  }
+  return null
+}
+
+function maskRpcUrl(url: string): string {
+  return url.replace(/\/[a-f0-9-]{20,}$/i, '/***')
+}
+
 export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap'): string {
   if (err instanceof GasSponsorshipNotReadyError) return err.message
   const gasHint = formatGasSponsorshipHint(err)
+  const portal = portalErrorBody(err)
+
   let base: string
   if (err instanceof WalletsApiError) {
-    const detail = err.body != null
-      ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
-      : ''
+    const detail = portal?.message
+      ?? (err.body != null
+        ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
+        : '')
     base = detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
   } else {
     base = err instanceof Error ? err.message : 'Transaction failed'
   }
+
   if (base.includes('Insufficient USDC')) return base
+
   if (
-    base.includes('TX_BUILD_FAILED')
-    || base.includes('execution reverted')
+    portal?.id === 'TX_BUILD_FAILED'
+    || base.includes('Alchemy URL not found')
+    || base.includes('Failed to create user operation')
+  ) {
+    const detail = portal?.message ?? base
+    if (detail.includes('Alchemy URL not found')) {
+      return 'Could not send your order on BNB Chain — wallet relay could not reach the network. Retry in a moment.'
+    }
+    return `Could not send your order: ${detail.slice(0, 220)}`
+  }
+
+  if (
+    base.includes('execution reverted')
     || base.includes('would fail on-chain')
   ) {
     if (kind === 'bridge') {
       return 'Bridge route expired or could not be executed — click Bridge again to fetch a fresh route. '
         + 'Your funds stay on the source chain until the bridge succeeds.'
     }
-    return 'Couldn\'t complete your order — prices move fast. Tap Retry or try a slightly larger amount. Your cash stays put.'
+    return 'Couldn\'t complete your order — the trade may have moved. Tap Retry or try a slightly larger amount. Your cash stays put.'
   }
   if (base.includes('Timed out waiting for transaction confirmation')) {
     if (kind === 'bridge') {
@@ -81,6 +116,12 @@ async function portalSignAndSend(opts: {
   }
 
   const txParams = toPortalEthSignParams(opts.tx)
+  const rpcUrl = portalSignRpcUrl(opts.chain, opts.apiKey)
+
+  console.log(
+    `[sign] ${opts.label} chain=${opts.chain} caip=${opts.walletChain} `
+    + `rpc=${maskRpcUrl(rpcUrl)} to=${txParams.to} dataBytes=${txParams.data.length} sponsorGas=true`,
+  )
 
   // AA wallets: eth_call often disagrees with Portal's userOp builder — let Portal validate swaps.
   if (opts.signKind !== 'swap') {
@@ -111,7 +152,7 @@ async function portalSignAndSend(opts: {
       share: opts.share,
       chainId: opts.walletChain,
       to: txParams.to,
-      rpcUrl: portalSignRpcUrl(opts.chain),
+      rpcUrl,
       sponsorGas: true,
     },
   }))
@@ -161,6 +202,12 @@ export async function runMpcSignJob(opts: {
   let sellAmountRaw = opts.sellAmountRaw
   const prefix = opts.logPrefix ?? 'mpc'
   const signKind: MpcSignKind = opts.signKind ?? (prefix === 'bridge' ? 'bridge' : 'swap')
+  const jobShort = jobId.slice(0, 8)
+
+  function logStep(step: string, extra?: Record<string, unknown>): void {
+    if (extra) console.log(`[${prefix}] job ${jobShort} ${step}`, extra)
+    else console.log(`[${prefix}] job ${jobShort} ${step}`)
+  }
 
   async function applyRouteUpdate(update: SwapRouteUpdate | null | void): Promise<void> {
     if (!update) return
@@ -198,7 +245,7 @@ export async function runMpcSignJob(opts: {
     const allowance = await erc20Allowance(chain, apiKey, sellToken, walletAddress, approvalAddress)
     if (allowance >= required) return
 
-    console.log(`[${prefix}] job ${jobId.slice(0, 8)} approving token for route…`)
+    console.log(`[${prefix}] job ${jobShort} approving ${sellToken?.slice(0, 10)}… for spender ${approvalAddress?.slice(0, 10)}…`)
     const approveTx: NormalizedSwapTx = {
       to: sellToken,
       data: erc20ApproveCalldata(approvalAddress, MAX_UINT256),
@@ -235,14 +282,26 @@ export async function runMpcSignJob(opts: {
 
   try {
     const t0 = Date.now()
+    logStep('start', {
+      chain,
+      wallet: walletAddress.slice(0, 10),
+      to: tx.to,
+      sellToken: sellToken?.slice(0, 10) ?? null,
+      sellAmountRaw: sellAmountRaw ?? null,
+      approvalAddress: approvalAddress?.slice(0, 10) ?? null,
+    })
+
     await ensureGasSponsorship(opts.sdk, opts.chain)
+    logStep('gas sponsorship ok')
 
     await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx('refresh') : null)
+    logStep('route refresh (pre-approval)', { to: tx.to, approvalAddress: approvalAddress?.slice(0, 10) ?? null })
     await ensureSellBalance()
     await ensureTokenApproval()
 
     // Refresh calldata after approval; keep the same route provider (do not switch DEX mid-flight).
     await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx('refresh') : null)
+    logStep('route refresh (post-approval)', { to: tx.to, approvalAddress: approvalAddress?.slice(0, 10) ?? null })
     await ensureSellBalance()
     await ensureTokenApproval()
 
@@ -264,10 +323,18 @@ export async function runMpcSignJob(opts: {
       })
     } catch (firstErr) {
       const msg = firstErr instanceof Error ? firstErr.message : String(firstErr)
+      const portal = portalErrorBody(firstErr)
+      logStep('sign failed (first attempt)', {
+        message: portal?.message ?? msg,
+        portalId: portal?.id ?? null,
+        portalCode: portal?.code ?? null,
+      })
       const retryable = msg.includes('revert')
         || msg.includes('would fail')
         || msg.includes('TX_BUILD_FAILED')
+        || msg.includes('Alchemy URL not found')
       if (retryable && opts.beforeMainTx) {
+        logStep('retrying with alternate route')
         await applyRouteUpdate(await opts.beforeMainTx('alternate'))
         await ensureSellBalance()
         await ensureTokenApproval()
@@ -305,7 +372,7 @@ export async function runMpcSignJob(opts: {
       })
     }
 
-    console.log(`[${prefix}] job ${jobId.slice(0, 8)} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)
+    console.log(`[${prefix}] job ${jobShort} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)
   } catch (err) {
     if (opts.releaseJobOnSubmit && opts.bridgeAmount && opts.bridgeSymbol) {
       const recovered = await tryBridgeRecovery({
@@ -333,9 +400,12 @@ export async function runMpcSignJob(opts: {
     const message = formatMpcSignError(err, signKind)
     if (opts.onFailure) await opts.onFailure()
     failSwapJob(jobId, message)
-    console.warn(`[${prefix}] job ${jobId.slice(0, 8)} failed:`, message)
-    if (err instanceof WalletsApiError && err.body != null) {
-      console.warn(`[${prefix}] portal body:`, err.body)
+    const portal = portalErrorBody(err)
+    console.warn(`[${prefix}] job ${jobShort} failed:`, message)
+    if (portal) {
+      console.warn(`[${prefix}] job ${jobShort} portal:`, JSON.stringify(portal))
+    } else if (err instanceof WalletsApiError && err.body != null) {
+      console.warn(`[${prefix}] job ${jobShort} portal body:`, err.body)
     }
   }
 }

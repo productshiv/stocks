@@ -28,3 +28,17 @@ export function walletChainForId(chain: string): WalletChain {
 export function evmChainId(chain: string): number {
   return FALLBACK_CHAIN_ID[chain] ?? 56
 }
+
+/** Tatum REST / gateway network slug (SDK WALLET_CHAINS omits BSC). */
+export const TATUM_NETWORK_BY_CHAIN: Record<string, string> = {
+  'bsc-mainnet': 'bsc-mainnet',
+  'base-mainnet': 'base-mainnet',
+  'ethereum-mainnet': 'ethereum-mainnet',
+  'arb-one-mainnet': 'arbitrum-one-mainnet',
+  'polygon-mainnet': 'polygon-mainnet',
+  'monad-mainnet': 'monad-mainnet',
+}
+
+export function tatumNetworkSlug(chain: string): string {
+  return TATUM_NETWORK_BY_CHAIN[chain] ?? 'bsc-mainnet'
+}

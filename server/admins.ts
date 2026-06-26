@@ -14,17 +14,30 @@ export function normalizeAdminEmail(email: string): string {
 }
 
 export async function seedBootstrapAdmin(): Promise<void> {
-  if (!pool || !isDbReady()) return
+  if (!pool) return
   await pool.query(
     `INSERT INTO app_admins (email, is_admin, granted_by)
      VALUES ($1, true, 'bootstrap')
-     ON CONFLICT (email) DO NOTHING`,
+     ON CONFLICT (email) DO UPDATE SET is_admin = true`,
     [BOOTSTRAP_ADMIN_EMAIL],
   )
 }
 
+/** Insert bootstrap admin when the table exists but has no active admins. */
+export async function ensureBootstrapAdmin(): Promise<void> {
+  if (!pool) return
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::int AS count FROM app_admins WHERE is_admin = true`,
+  )
+  if (Number((rows[0] as { count: number }).count) === 0) {
+    await seedBootstrapAdmin()
+    console.log(`[admin] Bootstrapped first admin: ${BOOTSTRAP_ADMIN_EMAIL}`)
+  }
+}
+
 export async function isAdminEmail(email: string): Promise<boolean> {
   if (!pool || !isDbReady()) return false
+  await ensureBootstrapAdmin()
   const normalized = normalizeAdminEmail(email)
   const { rows } = await pool.query(
     `SELECT is_admin FROM app_admins WHERE LOWER(email) = $1 LIMIT 1`,

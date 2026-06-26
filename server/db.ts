@@ -138,6 +138,8 @@ export async function initDb(): Promise<boolean> {
     const { initMarketCacheTables } = await import('./marketCacheDb.js')
     await initMarketCacheTables()
     ready = true
+    const { ensureBootstrapAdmin } = await import('./admins.js')
+    await ensureBootstrapAdmin()
     console.log('[db] Postgres connected — watchlist, deposits, notifications & wallet clients ready')
     return true
   } catch (err) {

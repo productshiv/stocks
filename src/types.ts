@@ -110,7 +110,7 @@ export interface StockDetail {
 }
 
 export interface SwapQuoteResponse {
-  provider?: 'tatum' | 'lifi' | 'openocean'
+  provider?: 'tatum' | 'lifi' | 'openocean' | 'jupiter'
   fromAmount: string
   toAmount: string
   toAmountHuman?: string
@@ -126,6 +126,7 @@ export interface SwapQuoteResponse {
     gasLimit?: string
     chainId?: number
   } | null
+  solanaTransaction?: string | null
   approvalAddress?: string | null
   sellToken?: string | null
   sellAmountRaw?: string | null

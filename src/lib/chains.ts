@@ -9,7 +9,7 @@ export interface ChainConfig {
   sharedEvmAddress: boolean
 }
 
-export const TARGET_TRADE_CHAIN = 'bsc-mainnet'
+export const TARGET_TRADE_CHAIN = 'solana-mainnet'
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
   { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
@@ -47,6 +47,7 @@ export function chainLabel(chainId: string): string {
 
 export function explorerTxUrl(chain: string, hash: string): string {
   const explorers: Record<string, string> = {
+    'solana-mainnet': 'https://solscan.io/tx/',
     'bsc-mainnet': 'https://bscscan.com/tx/',
     'base-mainnet': 'https://basescan.org/tx/',
     'ethereum-mainnet': 'https://etherscan.io/tx/',

@@ -34,15 +34,17 @@ import { fetchYahooChange24h, fetchYahooStockChart } from './yahooStocks.js'
 import { STOCKS, stockTicker } from './stocks.js'
 import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
-import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN } from './chains.js'
+import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN, SOLANA_MAINNET } from './chains.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchSwapQuote, resolveSwapExecuteQuote } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
+import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
+import { runSolanaSwapSignInBackground } from './solanaSign.js'
 import { ensureGasSponsorship } from './gasSponsorship.js'
 import { enrichPortfolioToken } from './xstockPortfolio.js'
 import { fetchPortfolioWithRpcBalances } from './portfolioBalances.js'
 import { resolvePortfolioSymbol } from './portfolioSymbols.js'
-import { createSwapJob, getSwapJob } from './swapJobs.js'
+import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { executeWithdraw, formatWithdrawError } from './withdraw.js'
@@ -766,18 +768,44 @@ app.get('/api/stock/:symbol', async (req, res) => {
   }
 })
 
-// POST /api/swap/quote — OpenOcean + Tatum DeFi (+ Li.Fi for non-xStocks), best route
+const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/
+const GAS_SPONSORSHIP_CHAIN = 'base-mainnet'
+
+// POST /api/swap/quote — Jupiter on Solana; EVM aggregators on other chains
 app.post('/api/swap/quote', async (req, res) => {
   const schema = z.object({
     side: z.enum(['buy', 'sell']),
     chain: z.string(),
     tokenContract: z.string(),
     amount: z.string(),
-    walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+    walletAddress: z.string().min(32).max(66),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid swap quote request' }); return
+  }
+  const { chain, walletAddress } = parsed.data
+  if (chain === SOLANA_MAINNET) {
+    if (!SOLANA_ADDRESS_RE.test(walletAddress)) {
+      res.status(400).json({ error: 'Invalid Solana wallet address' }); return
+    }
+    try {
+      const quote = await fetchSolanaSwapQuote({
+        ...parsed.data,
+        tokenMint: parsed.data.tokenContract,
+      })
+      if (!quote?.solanaTransaction) {
+        res.status(404).json({ error: 'No market found for this trade right now' }); return
+      }
+      res.json(publicSolanaSwapQuotePayload(quote))
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Quote failed' })
+    }
+    return
+  }
+  if (!EVM_ADDRESS_RE.test(walletAddress)) {
+    res.status(400).json({ error: 'Invalid EVM wallet address' }); return
   }
   try {
     const quote = await fetchSwapQuote(tatum, parsed.data)
@@ -787,7 +815,7 @@ app.post('/api/swap/quote', async (req, res) => {
     res.json(publicSwapQuotePayload(quote))
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Quote failed'
-    const status = message.includes('No BNB Chain liquidity') || message.includes('Amount too small') ? 404 : 502
+    const status = message.includes('Amount too small') ? 404 : 502
     res.status(status).json({ error: message })
   }
 })
@@ -808,28 +836,76 @@ app.post('/api/swap/execute', async (req, res) => {
     clientId: z.string().min(1),
     share: z.string().min(1),
     chain: z.string(),
-    walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-    transactionRequest: txSchema,
+    walletAddress: z.string().min(32).max(66),
+    transactionRequest: txSchema.optional(),
+    solanaTransaction: z.string().optional(),
     approvalAddress: z.string().optional().nullable(),
     sellToken: z.string().optional().nullable(),
     sellAmountRaw: z.string().optional().nullable(),
     side: z.enum(['buy', 'sell']).optional(),
     tokenContract: z.string().optional(),
     amount: z.string().optional(),
-    quoteProvider: z.enum(['tatum', 'lifi', 'openocean']).optional(),
+    quoteProvider: z.enum(['tatum', 'lifi', 'openocean', 'jupiter']).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid swap execute request' }); return
   }
 
-  const record = tatumWallets
-    ? await ensureWalletRecord(tatumWallets, parsed.data.clientId)
-      ?? await walletStore.getByEvmAddress(parsed.data.walletAddress)
-    : await walletStore.get(parsed.data.clientId)
-      ?? await walletStore.getByEvmAddress(parsed.data.walletAddress)
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+    ?? await walletStore.get(parsed.data.clientId)
   if (!record) {
     res.status(404).json({ error: 'Wallet not found — check clientId or contact support' }); return
+  }
+
+  const job = createSwapJob()
+  res.status(202).json({ jobId: job.id, status: 'pending' })
+
+  if (parsed.data.chain === SOLANA_MAINNET) {
+    if (!SOLANA_ADDRESS_RE.test(parsed.data.walletAddress)) {
+      failSwapJob(job.id, 'Invalid Solana wallet address')
+      return
+    }
+    let swapTx = parsed.data.solanaTransaction ?? ''
+    const refreshQuote = (
+      parsed.data.side
+      && parsed.data.tokenContract
+      && parsed.data.amount
+    ) ? async () => {
+      const fresh = await fetchSolanaSwapQuote({
+        side: parsed.data.side!,
+        chain: parsed.data.chain,
+        tokenMint: parsed.data.tokenContract!,
+        amount: parsed.data.amount!,
+        walletAddress: parsed.data.walletAddress,
+      })
+      if (!fresh?.solanaTransaction) {
+        throw new Error('No market for this trade right now — try again.')
+      }
+      swapTx = fresh.solanaTransaction
+      return swapTx
+    } : undefined
+
+    void runSolanaSwapSignInBackground({
+      jobId: job.id,
+      sdk: tatumWallets,
+      record,
+      walletAddress: parsed.data.walletAddress,
+      share: parsed.data.share,
+      apiKey: TATUM_API_KEY,
+      swapTransactionBase64: swapTx,
+      refreshQuote,
+    })
+    return
+  }
+
+  if (!EVM_ADDRESS_RE.test(parsed.data.walletAddress)) {
+    failSwapJob(job.id, 'Invalid EVM wallet address')
+    return
+  }
+  if (!parsed.data.transactionRequest) {
+    failSwapJob(job.id, 'Missing transaction data')
+    return
   }
 
   const walletChain = walletChainForId(parsed.data.chain)
@@ -837,7 +913,7 @@ app.post('/api/swap/execute', async (req, res) => {
   let approvalAddress = parsed.data.approvalAddress
   let sellToken = parsed.data.sellToken
   let sellAmountRaw = parsed.data.sellAmountRaw
-  let quoteProvider: 'tatum' | 'lifi' | 'openocean' | undefined = parsed.data.quoteProvider
+  let quoteProvider: 'tatum' | 'lifi' | 'openocean' | undefined = parsed.data.quoteProvider as 'tatum' | 'lifi' | 'openocean' | undefined
 
   if (
     parsed.data.side
@@ -852,25 +928,21 @@ app.post('/api/swap/execute', async (req, res) => {
         amount: parsed.data.amount,
         walletAddress: parsed.data.walletAddress,
       })
-      tx = fresh.transactionRequest
+      tx = fresh.transactionRequest!
       approvalAddress = fresh.approvalAddress
       sellToken = fresh.sellToken
       sellAmountRaw = fresh.sellAmountRaw
-      quoteProvider = fresh.provider
+      quoteProvider = fresh.provider as 'tatum' | 'lifi' | 'openocean'
     } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Could not prepare swap transaction',
-      })
+      failSwapJob(job.id, err instanceof Error ? err.message : 'Could not prepare swap transaction')
       return
     }
   }
 
   if (!tx) {
-    res.status(400).json({ error: 'Invalid transaction data' }); return
+    failSwapJob(job.id, 'Invalid transaction data')
+    return
   }
-
-  const job = createSwapJob()
-  res.status(202).json({ jobId: job.id, status: 'pending' })
 
   const quoteRefresh = (
     parsed.data.side
@@ -1153,7 +1225,7 @@ app.post('/api/wallet/provision', async (req, res) => {
     })
 
     try {
-      await ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
+      await ensureGasSponsorship(tatumWallets, GAS_SPONSORSHIP_CHAIN)
     } catch (err) {
       console.warn('[wallet] Gas sponsorship setup on provision failed:', err instanceof Error ? err.message : err)
     }
@@ -1206,7 +1278,7 @@ app.post('/api/wallet/confirm', async (req, res) => {
 
     // Enable gas sponsorship so users can transact with USDC/USDT without holding ETH
     try {
-      await ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
+      await ensureGasSponsorship(tatumWallets, GAS_SPONSORSHIP_CHAIN)
     } catch (err) {
       console.warn('[wallet] Gas sponsorship setup failed:', err instanceof Error ? err.message : err)
     }
@@ -1434,12 +1506,12 @@ const server = app.listen(PORT, () => {
         void syncWalletClientsOnStartup(tatumWallets).catch(err => {
           console.warn('[wallet] Startup wallet sync failed:', err instanceof Error ? err.message : err)
         })
-        void ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
+        void ensureGasSponsorship(tatumWallets, GAS_SPONSORSHIP_CHAIN)
           .then(status => {
-            console.log(`[gas] BSC sponsorship ready (${status.gasUsage}/${status.allowanceLimit} BNB used)`)
+            console.log(`[gas] ${GAS_SPONSORSHIP_CHAIN} sponsorship ready (${status?.gasUsage ?? 0}/${status?.allowanceLimit ?? 0} used)`)
           })
           .catch(err => {
-            console.warn('[gas] BSC sponsorship not ready — swaps will fail until enabled:', err instanceof Error ? err.message : err)
+            console.warn('[gas] Gas sponsorship not ready on Base (EVM bridges):', err instanceof Error ? err.message : err)
           })
       }
     }

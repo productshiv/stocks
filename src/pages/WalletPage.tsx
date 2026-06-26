@@ -193,7 +193,7 @@ export default function WalletPage({
             <div className="text-4xl mb-3">📊</div>
             <h2 className="text-ink-primary font-bold text-lg">Your portfolio is empty</h2>
             <p className="text-ink-secondary text-sm mt-1 max-w-sm mx-auto">
-              Deposit on BNB Chain, Base, Ethereum, Arbitrum, Polygon, Monad, or Solana — we track it all. Trading settles on BNB Chain.
+              Deposit on Solana, Base, Ethereum, and more — trading settles on Solana.
             </p>
             <button
               onClick={onDeposit}
@@ -262,7 +262,7 @@ function CrossChainHoldingsBanner({
             {amount} {sym} on {chainLabel(chain)}
           </p>
           <p className="text-ink-muted text-xs mt-0.5">
-            Bridge to BNB Chain to trade stocks — takes a few minutes after signing.
+            Bridge to Solana to trade stocks — takes a few minutes after signing.
           </p>
         </div>
         <button

@@ -83,7 +83,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
             </div>
             {!isSolana && (
               <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
-                Same address on all EVM chains. After a deposit confirms, we prompt you to bridge to BNB Chain (one password tap).
+                Deposit USDC on Solana to trade stocks. EVM deposits can be bridged separately.
               </p>
             )}
             {isSolana && !solanaAddress && (

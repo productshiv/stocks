@@ -13,7 +13,8 @@ export interface ChainConfig {
 
 export const BSC_MAINNET = 'bsc-mainnet'
 export const BASE_MAINNET = 'base-mainnet'
-export const TARGET_TRADE_CHAIN = BSC_MAINNET
+export const SOLANA_MAINNET = 'solana-mainnet'
+export const TARGET_TRADE_CHAIN = SOLANA_MAINNET
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
   { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', lifiChainId: 56, nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
@@ -38,8 +39,11 @@ export const ALL_DEPOSIT_CHAINS: ChainConfig[] = [...EVM_DEPOSIT_CHAINS, SOLANA_
 
 export const EVM_DEPOSIT_CHAIN_IDS = EVM_DEPOSIT_CHAINS.map(c => c.id)
 
-/** BSC first — trading chain; other EVM chains for legacy deposits / withdraw. */
+/** Solana first for trading; EVM chains for legacy deposits. */
 export const PORTFOLIO_EVM_CHAINS = EVM_DEPOSIT_CHAIN_IDS
+
+/** Chains included in multi-chain portfolio (Solana + EVM). */
+export const PORTFOLIO_CHAINS = [SOLANA_MAINNET, ...EVM_DEPOSIT_CHAIN_IDS]
 
 export function chainById(id: string): ChainConfig | undefined {
   return ALL_DEPOSIT_CHAINS.find(c => c.id === id)
@@ -49,8 +53,9 @@ export function lifiChainId(tatumChainId: string): number | null {
   return chainById(tatumChainId)?.lifiChainId ?? null
 }
 
-/** USDC contract per EVM chain. */
+/** USDC mint/contract per chain (EVM address or Solana mint). */
 export const USDC_BY_CHAIN: Record<string, string> = {
+  'solana-mainnet': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
   'bsc-mainnet': '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
   'ethereum-mainnet': '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
   'base-mainnet': '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
@@ -60,6 +65,7 @@ export const USDC_BY_CHAIN: Record<string, string> = {
 
 /** On-chain USDC decimals (BSC pegged USDC uses 18, most other chains use 6). */
 export const USDC_DECIMALS_BY_CHAIN: Record<string, number> = {
+  'solana-mainnet': 6,
   'bsc-mainnet': 18,
   'ethereum-mainnet': 6,
   'base-mainnet': 6,

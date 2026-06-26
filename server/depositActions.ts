@@ -82,8 +82,8 @@ export async function createBridgeAction(opts: {
 
   const status: DepositActionStatus = quote ? 'ready' : 'pending'
   const message = opts.sourceChain === 'solana-mainnet'
-    ? 'Solana deposit detected — bridge to BNB Chain to trade stocks'
-    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge in-app to BNB Chain USDC`
+    ? 'Solana deposit detected — you can trade stocks on Solana once USDC arrives'
+    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge in-app to Solana USDC`
 
   const { rows } = await pool.query(
     `INSERT INTO deposit_actions (
@@ -139,7 +139,7 @@ export async function markDepositActionBridging(id: number, sourceTxHash: string
     `UPDATE deposit_actions
      SET status = 'bridging',
          bridge_source_tx = $2,
-         message = 'Bridge in progress — USDC arriving on BNB Chain (usually 2–10 min)',
+         message = 'Bridge in progress — USDC arriving on Solana (usually 2–10 min)',
          updated_at = NOW()
      WHERE id = $1`,
     [id, sourceTxHash],

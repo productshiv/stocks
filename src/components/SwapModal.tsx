@@ -3,7 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { decrypt } from '../lib/crypto'
 import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession, fetchPortfolioAllChains } from '../lib/api'
 import type { SwapQuoteResponse } from '../types'
-import { getEvmAddress } from '../lib/wallets'
+import { getEvmAddress, getSolanaAddress } from '../lib/wallets'
 import { getAssetLabel } from '../lib/logos'
 import AssetIcon from './AssetIcon'
 import { tokenColor } from '../lib/assets'
@@ -30,6 +30,8 @@ interface SwapModalProps {
 
 export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const { wallets, walletBackup } = useAuth()
+  const isSolana = stock.chain === 'solana-mainnet'
+  const tradeAddress = isSolana ? getSolanaAddress(wallets) : getEvmAddress(wallets)
   const evmAddress = getEvmAddress(wallets)
   const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
   const [maxShares, setMaxShares] = useState<string | null>(null)
@@ -50,10 +52,16 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const progressMessage = purchasing ? progressMessages[progressIdx] : null
   const canBuy = quoteMatchesAmount && password.length > 0 && !quoteLoading && !purchasing
 
-  function quoteIsFresh(q: SwapQuoteResponse | null): boolean {
-    if (!q?.transactionRequest) return false
+  function quoteIsReady(q: SwapQuoteResponse | null): boolean {
+    if (!q) return false
+    if (isSolana) return Boolean(q.solanaTransaction)
+    if (!q.transactionRequest) return false
     if (q.expiresAt != null && q.expiresAt * 1000 < Date.now() + 10_000) return false
     return true
+  }
+
+  function quoteIsFresh(q: SwapQuoteResponse | null): boolean {
+    return quoteIsReady(q)
   }
 
   useEffect(() => {
@@ -90,7 +98,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   }, [side, stock.symbol, stock.chain, stock.sector, evmAddress])
 
   const loadQuote = useCallback(async (forAmount: string, generation: number) => {
-    if (!evmAddress || !forAmount || parseFloat(forAmount) <= 0) return
+    if (!tradeAddress || !forAmount || parseFloat(forAmount) <= 0) return
     setQuoteLoading(true)
     setError('')
     try {
@@ -99,10 +107,10 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         chain: stock.chain,
         tokenContract: stock.contract,
         amount: forAmount,
-        walletAddress: evmAddress,
+        walletAddress: tradeAddress,
       })
       if (generation !== quoteGen.current) return
-      if (!q?.transactionRequest) throw new Error('No market for this amount right now — try a bit more.')
+      if (!quoteIsReady(q)) throw new Error('No market for this amount right now — try a bit more.')
       setQuote(q)
     } catch (err) {
       if (generation !== quoteGen.current) return
@@ -111,7 +119,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     } finally {
       if (generation === quoteGen.current) setQuoteLoading(false)
     }
-  }, [evmAddress, side, stock.chain, stock.contract])
+  }, [tradeAddress, side, stock.chain, stock.contract, isSolana])
 
   useEffect(() => {
     quoteGen.current += 1
@@ -123,7 +131,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   }, [amount, loadQuote])
 
   async function handleSwap(prefetched?: SwapQuoteResponse | null) {
-    if (!evmAddress || !walletBackup) {
+    if (!tradeAddress || !walletBackup) {
       setError('Account not ready — sign in again')
       return
     }
@@ -135,7 +143,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     setError('')
     setProgressIdx(0)
     try {
-      const enc = walletBackup.encryptedShares.secp256k1
+      const enc = isSolana
+        ? walletBackup.encryptedShares.ed25519
+        : walletBackup.encryptedShares.secp256k1
       if (!enc) throw new Error('Account not set up for trading')
 
       const [q, share] = await Promise.all([
@@ -148,11 +158,11 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                 chain: stock.chain,
                 tokenContract: stock.contract,
                 amount,
-                walletAddress: evmAddress,
+                walletAddress: tradeAddress,
               }),
         decrypt(enc, password),
       ])
-      if (!q?.transactionRequest) throw new Error('Price moved — tap Try again')
+      if (!quoteIsReady(q)) throw new Error('Price moved — tap Try again')
       setQuote(q)
 
       const result = await executeSwap({
@@ -160,7 +170,8 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         share,
         chain: stock.chain,
         transactionRequest: q.transactionRequest,
-        walletAddress: evmAddress,
+        solanaTransaction: q.solanaTransaction,
+        walletAddress: tradeAddress,
         approvalAddress: q.approvalAddress,
         sellToken: q.sellToken,
         sellAmountRaw: q.sellAmountRaw,
@@ -182,7 +193,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   }
 
   async function handleRetry() {
-    if (!evmAddress) return
+    if (!tradeAddress) return
     setError('')
     setRefreshingQuote(true)
     quoteGen.current += 1
@@ -192,9 +203,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         chain: stock.chain,
         tokenContract: stock.contract,
         amount,
-        walletAddress: evmAddress,
+        walletAddress: tradeAddress,
       })
-      if (!q?.transactionRequest) {
+      if (!quoteIsReady(q)) {
         throw new Error('No market for this amount — try a bit more USDC.')
       }
       setQuote(q)

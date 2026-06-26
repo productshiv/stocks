@@ -41,7 +41,7 @@ export async function fetchStocks(): Promise<StocksResponse> {
   return apiFetch<StocksResponse>('/api/stocks')
 }
 
-export async function fetchPortfolio(addresses: string, chain = 'bsc-mainnet'): Promise<PortfolioResponse> {
+export async function fetchPortfolio(addresses: string, chain = 'solana-mainnet'): Promise<PortfolioResponse> {
   return apiFetch<PortfolioResponse>(
     `/api/portfolio?addresses=${encodeURIComponent(addresses)}&chain=${encodeURIComponent(chain)}`
   )
@@ -210,7 +210,8 @@ export async function executeSwap(opts: {
   share: string
   chain: string
   walletAddress: string
-  transactionRequest: NonNullable<SwapQuoteResponse['transactionRequest']>
+  transactionRequest?: SwapQuoteResponse['transactionRequest']
+  solanaTransaction?: string | null
   approvalAddress?: string | null
   sellToken?: string | null
   sellAmountRaw?: string | null

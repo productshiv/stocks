@@ -6,7 +6,7 @@ import {
   BRIDGEABLE_SYMBOLS,
   lifiChainId,
   chainById,
-  TARGET_LIFI_CHAIN_ID,
+  resolveBridgeDestChain,
 } from './chains.js'
 import {
   extractLifiSourceTransaction,
@@ -147,18 +147,25 @@ export async function fetchBridgeExecutableQuote(opts: {
   amountRaw?: string | null
   walletAddress: string
   contractAddress?: string | null
+  destChain?: string | null
 }): Promise<BridgeExecutableQuote | null> {
   const { sourceChain, symbol, walletAddress, contractAddress } = opts
   const fromSymbol = symbol.toUpperCase()
+  const destChain = resolveBridgeDestChain({
+    sourceChain,
+    destChain: opts.destChain,
+  })
 
   if (sourceChain === 'solana-mainnet') return null
 
   const fromLifi = lifiChainId(sourceChain)
-  if (!fromLifi) return null
+  const toLifi = lifiChainId(destChain)
+  if (!fromLifi || !toLifi) return null
   if (!isBridgeableDeposit(sourceChain, symbol)) return null
 
   const fromTokenAddr = symbolToTokenAddress(sourceChain, symbol, contractAddress)
-  if (!fromTokenAddr) return null
+  const toTokenAddr = USDC_BY_CHAIN[destChain]
+  if (!fromTokenAddr || !toTokenAddr) return null
 
   const decimals = tokenDecimalsForBridge(sourceChain, symbol)
   const fromAmountRaw = opts.amountRaw?.trim()
@@ -167,12 +174,12 @@ export async function fetchBridgeExecutableQuote(opts: {
   const fromAmount = formatRawAmount(fromAmountRaw, decimals)
 
   const fromToken = lifiTokenAddress(fromTokenAddr)
-  const toToken = USDC_BY_CHAIN[TARGET_TRADE_CHAIN]!
-  const toDecimals = tokenDecimalsForBridge(TARGET_TRADE_CHAIN, 'USDC')
+  const toToken = lifiTokenAddress(toTokenAddr)
+  const toDecimals = tokenDecimalsForBridge(destChain, 'USDC')
 
   const params = new URLSearchParams({
     fromChain: String(fromLifi),
-    toChain: String(TARGET_LIFI_CHAIN_ID),
+    toChain: String(toLifi),
     fromToken,
     toToken,
     fromAmount: fromAmountRaw,
@@ -185,7 +192,7 @@ export async function fetchBridgeExecutableQuote(opts: {
 
   const bridgeUrl = jumperUrl({
     fromChain: String(fromLifi),
-    toChain: String(TARGET_LIFI_CHAIN_ID),
+    toChain: String(toLifi),
     fromToken,
     toToken,
     fromAmount: fromAmountRaw,
@@ -210,7 +217,7 @@ export async function fetchBridgeExecutableQuote(opts: {
 
     return {
       sourceChain,
-      destChain: TARGET_TRADE_CHAIN,
+      destChain,
       fromSymbol,
       toSymbol: 'USDC',
       fromAmount,
@@ -267,6 +274,7 @@ export async function resolveBridgeExecuteQuote(opts: {
     amountRaw: bridgeRaw.toString(),
     walletAddress,
     contractAddress: null,
+    destChain: action.destChain,
   })
   if (!quote?.transactionRequest) {
     throw new Error('No bridge route available right now — try again in a minute or use Jumper.')

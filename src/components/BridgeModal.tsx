@@ -35,6 +35,10 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   const [status, setStatus] = useState('')
 
   const isSolana = action.sourceChain === 'solana-mainnet'
+  const destChain = action.destChain ?? quote?.destChain ?? 'solana-mainnet'
+  const destLabel = chainLabel(destChain)
+  const isBscSource = action.sourceChain === 'bsc-mainnet'
+  const modalTitle = destChain === 'base-mainnet' ? 'Bridge to Base' : `Bridge to ${destLabel}`
   const blockDismiss = executing && !submitted
 
   useEffect(() => {
@@ -56,6 +60,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       amountRaw: action.amountRaw,
       walletAddress: evmAddress,
       actionId: action.id,
+      destChain: action.destChain,
     })
       .then(q => setQuote(q))
       .catch(err => setError(err instanceof Error ? err.message : 'Could not load bridge quote'))
@@ -82,6 +87,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
         amountRaw: action.amountRaw,
         walletAddress: evmAddress,
         actionId: action.id,
+        destChain: action.destChain,
       })
       if (!freshQuote.transactionRequest) {
         throw new Error('No bridge route available — try again or use Jumper.')
@@ -109,6 +115,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       })
       saveBridgeProgress({
         sourceChain: action.sourceChain,
+        destChain: action.destChain ?? freshQuote.destChain,
         symbol: action.symbol,
         amount: action.amount,
         sourceTxHash: result.transactionHash,
@@ -119,11 +126,15 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       onSuccess?.(result.transactionHash)
     } catch (err) {
       const progress = evmAddress
-        ? await checkBridgeProgress(evmAddress, action.amount).catch(() => null)
+        ? await checkBridgeProgress(evmAddress, action.amount, {
+          destChain: action.destChain ?? undefined,
+          sourceChain: action.sourceChain,
+        }).catch(() => null)
         : null
       if (progress?.complete) {
         saveBridgeProgress({
           sourceChain: action.sourceChain,
+          destChain: action.destChain ?? undefined,
           symbol: action.symbol,
           amount: action.amount,
           sourceTxHash: null,
@@ -139,7 +150,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       const isSlowConfirm = msg.includes('slow') || msg.includes('still processing') || msg.includes('Timed out')
       setError(
         isSlowConfirm
-          ? `${msg} Check your portfolio — USDC may already be on BNB Chain.`
+          ? `${msg} Check your portfolio — USDC may already be on ${destLabel}.`
           : `${msg} Your ${action.amount} ${action.symbol} may still be on ${chainLabel(action.sourceChain)} — check portfolio before retrying.`,
       )
       setStatus('')
@@ -152,14 +163,16 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   }
 
   function receiveLabel(): string {
+    const labelChain = quote?.destChain ?? action.destChain ?? destChain
+    const chainName = chainLabel(labelChain)
     if (quote?.toAmountUsd) {
       const usd = parseFloat(quote.toAmountUsd)
-      if (usd > 0.01) return `~${formatUsd(usd)} USDC on BNB Chain`
+      if (usd > 0.01) return `~${formatUsd(usd)} USDC on ${chainName}`
     }
     if (quote?.toAmountHuman && parseFloat(quote.toAmountHuman) > 0.0001) {
-      return `${quote.toAmountHuman} USDC on BNB Chain`
+      return `${quote.toAmountHuman} USDC on ${chainName}`
     }
-    return `~${action.amount} USDC on BNB Chain`
+    return `~${action.amount} USDC on ${chainName}`
   }
 
   function handleBackdropClick() {
@@ -178,8 +191,10 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-hairline flex-shrink-0">
           <div>
-            <h2 className="text-ink-primary font-bold text-lg font-display">Bridge to BNB Chain</h2>
-            <p className="text-ink-muted text-xs mt-0.5">Move funds for trading — signed in-app</p>
+            <h2 className="text-ink-primary font-bold text-lg font-display">{modalTitle}</h2>
+            <p className="text-ink-muted text-xs mt-0.5">
+              {isBscSource ? 'Signed in-app — needs a little BNB for gas on BNB Chain' : 'Move funds — signed in-app'}
+            </p>
           </div>
           <button
             type="button"
@@ -212,8 +227,8 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-ink-muted">To</span>
                   <span className="text-ink-primary font-medium flex items-center gap-1.5">
-                    {CHAIN_LOGOS['bsc-mainnet'] && (
-                      <img src={CHAIN_LOGOS['bsc-mainnet']} alt="" className="w-4 h-4 rounded-full" />
+                    {CHAIN_LOGOS[destChain] && (
+                      <img src={CHAIN_LOGOS[destChain]} alt="" className="w-4 h-4 rounded-full" />
                     )}
                     {receiveLabel()}
                   </span>
@@ -224,7 +239,9 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
               </div>
 
               <p className="text-ink-muted text-xs leading-relaxed">
-                Step 1 signs on {chainLabel(action.sourceChain)} (gas sponsored). Step 2 delivers USDC on BNB Chain — usually 2–10 minutes via the bridge.
+                Step 1 signs on {chainLabel(action.sourceChain)}
+                {isBscSource ? ' (you pay BNB gas)' : ' (gas sponsored)'}.
+                Step 2 delivers USDC on {destLabel} — usually 2–10 minutes via the bridge.
                 {submitted
                   ? ' You can close this window — we track delivery on your portfolio.'
                   : ' You can close after step 1 submits.'}
@@ -263,6 +280,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
                   onClick={() => {
                     saveBridgeProgress({
                       sourceChain: action.sourceChain,
+                      destChain: action.destChain ?? undefined,
                       symbol: action.symbol,
                       amount: action.amount,
                       sourceTxHash: null,

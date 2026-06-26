@@ -9,6 +9,7 @@ import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
 import BridgeInProgressBanner from '../components/BridgeInProgressBanner'
 import WithdrawModal from '../components/WithdrawModal'
+import ExportKeyModal from '../components/ExportKeyModal'
 import { getAssetLabel } from '../lib/logos'
 import { DEPOSIT_REFRESH_EVENT, BRIDGE_PROGRESS_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
 import { useBridgeProgress } from '../hooks/useBridgeProgress'
@@ -36,6 +37,7 @@ export default function WalletPage({
   const [picks, setPicks] = useState<Stock[]>([])
   const [allStocks, setAllStocks] = useState<Stock[]>([])
   const [withdrawOpen, setWithdrawOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const { items: bridgeProgressItems, isActive: bridgeInProgress, destUsdcBalance } = useBridgeProgress(evmAddress)
 
   const loadPortfolio = useCallback(async () => {
@@ -128,6 +130,14 @@ export default function WalletPage({
               Withdraw
             </button>
           )}
+          {evmAddress && (
+            <button
+              onClick={() => setExportOpen(true)}
+              className="btn-ghost border border-amber-500/30 text-amber-200/90"
+            >
+              Export key
+            </button>
+          )}
           <button
             onClick={onDeposit}
             className="bg-gain hover:bg-gain/90 text-[#04140C] font-semibold text-sm px-5 py-2.5 rounded-xl transition-all shadow-glow-gain"
@@ -148,6 +158,13 @@ export default function WalletPage({
       <PendingDeposits actions={pendingDeposits} onBridge={onBridge} />
 
       <CrossChainHoldingsBanner
+        holdings={sorted}
+        pendingCount={bridgeableCount}
+        bridgeInProgress={bridgeInProgress}
+        onBridge={onBridge}
+      />
+
+      <BscWithdrawBridgeBanner
         holdings={sorted}
         pendingCount={bridgeableCount}
         bridgeInProgress={bridgeInProgress}
@@ -224,16 +241,85 @@ export default function WalletPage({
         </div>
       )}
 
+      {exportOpen && (
+        <ExportKeyModal onClose={() => setExportOpen(false)} />
+      )}
+
       {withdrawOpen && evmAddress && (
         <WithdrawModal
           evmAddress={evmAddress}
           onClose={() => setWithdrawOpen(false)}
+          onBridge={onBridge}
+          onExport={() => {
+            setWithdrawOpen(false)
+            setExportOpen(true)
+          }}
           onSuccess={() => {
             void loadPortfolio()
             dispatchDepositRefresh()
           }}
         />
       )}
+    </div>
+  )
+}
+
+function BscWithdrawBridgeBanner({
+  holdings, pendingCount, bridgeInProgress, onBridge,
+}: {
+  holdings: PortfolioItem[]
+  pendingCount: number
+  bridgeInProgress: boolean
+  onBridge: (action: DepositAction) => void
+}) {
+  if (pendingCount > 0 || bridgeInProgress) return null
+
+  const stable = holdings.find(h => {
+    const sym = String(h.symbol ?? '').toUpperCase()
+    const chain = String(h.chain ?? '')
+    return chain === 'bsc-mainnet'
+      && (sym === 'USDC' || sym === 'USDT')
+      && parseFloat(String(h.balance ?? 0)) > 0
+  })
+  if (!stable) return null
+
+  const sym = String(stable.symbol ?? 'USDC')
+  const amount = String(stable.balance ?? '0')
+
+  return (
+    <div className="card overflow-hidden border-amber-500/25">
+      <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="text-ink-primary text-sm font-medium">
+            {amount} {sym} on BNB Chain
+          </p>
+          <p className="text-ink-muted text-xs mt-0.5">
+            BNB Chain signing is limited — bridge to Base to withdraw (gas sponsored on Base).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onBridge({
+            id: 0,
+            evmAddress: '',
+            sourceChain: 'bsc-mainnet',
+            destChain: 'base-mainnet',
+            symbol: sym,
+            amount,
+            amountRaw: null,
+            txId: null,
+            actionType: 'bridge',
+            status: 'ready',
+            bridgeUrl: null,
+            message: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          })}
+          className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all shrink-0"
+        >
+          Bridge to Base
+        </button>
+      </div>
     </div>
   )
 }
@@ -279,7 +365,7 @@ function CrossChainHoldingsBanner({
             id: 0,
             evmAddress: '',
             sourceChain: chain,
-            destChain: 'bsc-mainnet',
+            destChain: 'solana-mainnet',
             symbol: sym,
             amount,
             amountRaw: null,

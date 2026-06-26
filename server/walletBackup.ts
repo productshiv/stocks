@@ -1,0 +1,100 @@
+import type { Curve, TatumWalletsSdk, WalletsClient, ClientDetails } from '@tatumio/wallet-sdk'
+import { mintClientSigningToken } from './walletRehydrate.js'
+
+export interface EncryptedBackupPayload {
+  iv: string
+  salt: string
+  data: string
+}
+
+function cipherForCurve(
+  curve: Curve,
+  encrypted: { secp256k1?: EncryptedBackupPayload; ed25519?: EncryptedBackupPayload },
+): string | null {
+  const payload = curve === 'SECP256K1' ? encrypted.secp256k1 : encrypted.ed25519
+  if (!payload?.iv || !payload?.salt || !payload?.data) return null
+  return JSON.stringify(payload)
+}
+
+/** Store password-encrypted backup shares on Portal for future key eject. */
+export async function registerPortalBackupShares(
+  client: WalletsClient,
+  details: ClientDetails,
+  encrypted: { secp256k1?: EncryptedBackupPayload; ed25519?: EncryptedBackupPayload },
+): Promise<void> {
+  const backupPairIds: string[] = []
+
+  for (const wallet of details.wallets ?? []) {
+    if (!wallet.curve || !wallet.id) continue
+    const cipher = cipherForCurve(wallet.curve, encrypted)
+    if (!cipher) continue
+
+    const pair = (wallet.backupSharePairs ?? []).find(p => p.id)
+    if (!pair?.id) {
+      console.warn(`[wallet] No backup share pair for ${wallet.curve} wallet ${wallet.id}`)
+      continue
+    }
+
+    await client.storeEncryptedBackupShare({
+      path: { backupSharePairId: pair.id },
+      body: { clientCipherText: cipher },
+    })
+    backupPairIds.push(pair.id)
+  }
+
+  if (backupPairIds.length > 0) {
+    await client.updateBackupSharePairs({
+      body: {
+        backupSharePairIds: backupPairIds,
+        status: 'STORED_CLIENT_BACKUP_SHARE',
+      },
+    })
+  }
+}
+
+export async function createWalletBackupShares(
+  client: WalletsClient,
+  generateResponse: string,
+): Promise<{ secp256k1: string; ed25519: string }> {
+  const backup = await client.backupWallet({
+    body: { generateResponse },
+  })
+  const secp256k1 = backup.SECP256K1?.share
+  const ed25519 = backup.ED25519?.share
+  if (!secp256k1 || !ed25519) {
+    throw new Error('Wallet backup did not return both curve shares')
+  }
+  return { secp256k1, ed25519 }
+}
+
+/** Rebuild generate response from stored signing shares (legacy wallets). */
+export function signingSharesToGenerateResponse(
+  details: ClientDetails,
+  signing: { secp256k1: string; ed25519: string },
+): string {
+  const secpWallet = details.wallets?.find(w => w.curve === 'SECP256K1')
+  const edWallet = details.wallets?.find(w => w.curve === 'ED25519')
+  return JSON.stringify({
+    SECP256K1: {
+      share: signing.secp256k1,
+      id: secpWallet?.signingSharePairs?.[0]?.id ?? secpWallet?.id ?? '',
+    },
+    ED25519: {
+      share: signing.ed25519,
+      id: edWallet?.signingSharePairs?.[0]?.id ?? edWallet?.id ?? '',
+    },
+  })
+}
+
+/** Create backup shares from signing shares for wallets provisioned before backup was saved. */
+export async function retrofitBackupFromSigningShares(
+  sdk: TatumWalletsSdk,
+  clientId: string,
+  signing: { secp256k1: string; ed25519: string },
+): Promise<{ secp256k1: string; ed25519: string }> {
+  const token = await mintClientSigningToken(sdk, clientId)
+  const client = sdk.initClient({ token })
+  const details = await client.getClientDetails()
+  const generateResponse = signingSharesToGenerateResponse(details, signing)
+  return createWalletBackupShares(client, generateResponse)
+}

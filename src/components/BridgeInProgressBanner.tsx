@@ -19,7 +19,7 @@ export default function BridgeInProgressBanner({ items, destUsdcBalance }: Bridg
         </span>
         <div>
           <h2 className="text-ink-primary font-semibold text-sm">Bridge in progress</h2>
-          <p className="text-ink-muted text-xs">We check every 5 seconds — we&apos;ll update when funds land on BNB Chain</p>
+          <p className="text-ink-muted text-xs">We check every 5 seconds — we&apos;ll update when funds arrive</p>
         </div>
       </div>
       <div className="divide-y divide-surface-border">
@@ -28,7 +28,7 @@ export default function BridgeInProgressBanner({ items, destUsdcBalance }: Bridg
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="flex-1 min-w-0">
                 <p className="text-ink-primary text-sm font-medium">
-                  ~{item.amount} {item.symbol} → USDC on BNB Chain
+                  ~{item.amount} {item.symbol} → USDC on {chainLabel(item.destChain ?? 'solana-mainnet')}
                 </p>
                 <p className="text-ink-muted text-xs mt-1 flex items-center gap-1.5">
                   {CHAIN_LOGOS[item.sourceChain] && (
@@ -59,7 +59,7 @@ export default function BridgeInProgressBanner({ items, destUsdcBalance }: Bridg
       </div>
       {destUsdcBalance != null && destUsdcBalance > 0 && (
         <div className="px-5 py-2 border-t border-hairline bg-surface-raised/30 text-ink-muted text-[11px]">
-          BNB Chain USDC detected: {destUsdcBalance.toFixed(4)} — waiting for full bridge amount…
+          Destination USDC detected: {destUsdcBalance.toFixed(4)} — waiting for full bridge amount…
         </div>
       )}
     </div>

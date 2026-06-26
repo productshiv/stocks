@@ -9,10 +9,13 @@ interface PendingDepositsProps {
 export default function PendingDeposits({ actions, onBridge }: PendingDepositsProps) {
   if (actions.length === 0) return null
 
+  const destLabels = [...new Set(actions.map(a => chainLabel(a.destChain ?? 'solana-mainnet')))]
+  const heading = destLabels.length === 1 ? `Bridge to ${destLabels[0]}` : 'Bridge deposits'
+
   return (
     <div className="card overflow-hidden border-primary/20">
       <div className="px-5 py-3 border-b border-hairline bg-primary-muted/30">
-        <h2 className="text-ink-primary font-semibold text-sm">Bridge to BNB Chain</h2>
+        <h2 className="text-ink-primary font-semibold text-sm">{heading}</h2>
         <p className="text-ink-muted text-xs mt-0.5">
           {actions.some(a => a.status === 'failed')
             ? 'Bridge didn\'t finish — your funds are still on the source chain'

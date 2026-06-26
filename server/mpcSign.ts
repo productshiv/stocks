@@ -1,5 +1,5 @@
 import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
-import { resolveClientSigningToken } from './walletRehydrate.js'
+import { resolveClientSigningToken, mintLegacySigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, type SwapRouteUpdate, toPortalEthSignParams, formatRawAmount } from './swapNormalize.js'
 import { USDC_BY_CHAIN, usdcDecimals } from './chains.js'
@@ -105,22 +105,28 @@ async function portalSignAndSend(opts: {
   /** When false, return as soon as Portal submits — do not block on receipt (bridges). */
   waitForReceipt?: boolean
 }): Promise<string> {
-  const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
+  const isBsc = opts.chain === 'bsc-mainnet'
+  const signingToken = isBsc
+    ? await mintLegacySigningToken(opts.sdk, opts.record.id)
+    : await resolveClientSigningToken(opts.sdk, opts.record)
   const client = opts.sdk.initClient({ token: signingToken })
-  const details = await client.getClientDetails()
-  if (!details.isAccountAbstracted) {
-    throw new Error(
-      'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
-      + 'Create a new account to transact without holding native gas.',
-    )
+  if (!isBsc) {
+    const details = await client.getClientDetails()
+    if (!details.isAccountAbstracted) {
+      throw new Error(
+        'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
+        + 'Create a new account to transact without holding native gas.',
+      )
+    }
   }
 
   const txParams = toPortalEthSignParams(opts.tx)
   const rpcUrl = portalSignRpcUrl(opts.chain, opts.apiKey)
+  const sponsorGas = !isBsc
 
   console.log(
     `[sign] ${opts.label} chain=${opts.chain} caip=${opts.walletChain} `
-    + `rpc=${maskRpcUrl(rpcUrl)} to=${txParams.to} dataBytes=${txParams.data.length} sponsorGas=true`,
+    + `rpc=${maskRpcUrl(rpcUrl)} to=${txParams.to} dataBytes=${txParams.data.length} sponsorGas=${sponsorGas}`,
   )
 
   // AA wallets: eth_call often disagrees with Portal's userOp builder — let Portal validate swaps.
@@ -153,7 +159,7 @@ async function portalSignAndSend(opts: {
       chainId: opts.walletChain,
       to: txParams.to,
       rpcUrl,
-      sponsorGas: true,
+      sponsorGas,
     },
   }))
 

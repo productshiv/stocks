@@ -30,6 +30,11 @@ interface DriveBackup {
     secp256k1?: { iv: string; salt: string; data: string }
     ed25519?:   { iv: string; salt: string; data: string }
   }
+  /** Backup shares for key eject — separate from signing shares. */
+  encryptedBackupShares?: {
+    secp256k1?: { iv: string; salt: string; data: string }
+    ed25519?:   { iv: string; salt: string; data: string }
+  }
   // Addresses are not sensitive — stored plaintext
   wallets: ProvisionedWallet[]
   createdAt: string
@@ -80,6 +85,7 @@ const AA_VERIFIED_CLIENT_KEY = 'tatum_aa_verified_client'
 export interface WalletBackupRef {
   clientId: string
   encryptedShares: DriveBackup['encryptedShares']
+  encryptedBackupShares?: DriveBackup['encryptedBackupShares']
 }
 
 // ── EVM chain list provisioned per wallet ─────────────────────────────────────
@@ -269,6 +275,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         clientId: string
         secp256k1Share: string | null
         ed25519Share: string | null
+        secp256k1BackupShare?: string | null
+        ed25519BackupShare?: string | null
         addresses: Record<string, string>
         isAccountAbstracted?: boolean
       }
@@ -276,14 +284,19 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       if (prov.isAccountAbstracted === false) {
         throw new Error('Wallet was not created with gasless mode — try again or contact support')
       }
+      if (!prov.secp256k1BackupShare || !prov.ed25519BackupShare) {
+        throw new Error('Wallet backup failed — please try again')
+      }
 
       // Derive wallet list from all provisioned addresses (EVM + Solana)
       const provisioned = buildWalletsFromAddresses(prov.addresses ?? {})
 
       // 2. Encrypt the MPC shares with the user's password
-      const [encSecp, encEd] = await Promise.all([
+      const [encSecp, encEd, encSecpBackup, encEdBackup] = await Promise.all([
         prov.secp256k1Share ? encrypt(prov.secp256k1Share, password) : Promise.resolve(undefined),
         prov.ed25519Share   ? encrypt(prov.ed25519Share,   password) : Promise.resolve(undefined),
+        prov.secp256k1BackupShare ? encrypt(prov.secp256k1BackupShare, password) : Promise.resolve(undefined),
+        prov.ed25519BackupShare   ? encrypt(prov.ed25519BackupShare,   password) : Promise.resolve(undefined),
       ])
 
       // 3. Build Drive backup payload
@@ -293,6 +306,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         encryptedShares: {
           ...(encSecp ? { secp256k1: encSecp } : {}),
           ...(encEd   ? { ed25519:   encEd   } : {}),
+        },
+        encryptedBackupShares: {
+          ...(encSecpBackup ? { secp256k1: encSecpBackup } : {}),
+          ...(encEdBackup   ? { ed25519:   encEdBackup   } : {}),
         },
         wallets: provisioned,
         createdAt: new Date().toISOString(),
@@ -309,7 +326,11 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         const confirmRes = await fetch('/api/wallet/confirm', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clientId: prov.clientId, userId: user?.sub }),
+          body: JSON.stringify({
+            clientId: prov.clientId,
+            userId: user?.sub,
+            encryptedBackupShares: backup.encryptedBackupShares,
+          }),
         })
         const confirmData = await confirmRes.json() as { addresses?: Record<string, string> }
         if (confirmData.addresses && Object.keys(confirmData.addresses).length > 0) {
@@ -330,6 +351,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       const backupRef: WalletBackupRef = {
         clientId: prov.clientId,
         encryptedShares: backup.encryptedShares,
+        encryptedBackupShares: backup.encryptedBackupShares,
       }
       saveWalletBackup(backupRef)
       setWalletBackup(backupRef)
@@ -362,6 +384,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       const backupRef: WalletBackupRef = {
         clientId: pendingBackup.clientId,
         encryptedShares: pendingBackup.encryptedShares,
+        encryptedBackupShares: pendingBackup.encryptedBackupShares,
       }
       saveWalletBackup(backupRef)
       setWalletBackup(backupRef)

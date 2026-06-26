@@ -15,6 +15,17 @@ export const BSC_MAINNET = 'bsc-mainnet'
 export const BASE_MAINNET = 'base-mainnet'
 export const SOLANA_MAINNET = 'solana-mainnet'
 export const TARGET_TRADE_CHAIN = SOLANA_MAINNET
+/** EVM chain for moving funds off BNB Chain (withdraw / gas-sponsored send). */
+export const BRIDGE_WITHDRAW_DEST = BASE_MAINNET
+
+export function resolveBridgeDestChain(opts: {
+  sourceChain: string
+  destChain?: string | null
+}): string {
+  if (opts.destChain) return opts.destChain
+  if (opts.sourceChain === BSC_MAINNET) return BRIDGE_WITHDRAW_DEST
+  return TARGET_TRADE_CHAIN
+}
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
   { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', lifiChainId: 56, nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
@@ -93,8 +104,6 @@ export const WETH_BY_CHAIN: Record<string, string> = {
   'arb-one-mainnet': '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
   'polygon-mainnet': '0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619',
 }
-
-export const TARGET_LIFI_CHAIN_ID = 56
 
 export const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000'
 

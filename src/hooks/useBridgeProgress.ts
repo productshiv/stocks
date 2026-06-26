@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { fetchDepositActions, checkBridgeProgress } from '../lib/api'
 import { loadBridgeProgress, clearBridgeProgress, type BridgeProgress } from '../lib/bridgeProgress'
 import { DEPOSIT_REFRESH_EVENT, BRIDGE_PROGRESS_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
+import { chainLabel } from '../lib/chains'
 import type { DepositAction } from '../types'
 
 export interface BridgeProgressItem {
   id: string
   sourceChain: string
+  destChain?: string
   symbol: string
   amount: string
   sourceTxHash: string | null
@@ -43,10 +45,11 @@ export function useBridgeProgress(evmAddress: string | undefined) {
     const fromServer = bridgingActions.map(a => ({
       id: `action-${a.id}`,
       sourceChain: a.sourceChain,
+      destChain: a.destChain ?? undefined,
       symbol: a.symbol,
       amount: a.amount,
       sourceTxHash: a.bridgeSourceTx ?? null,
-      message: a.message ?? `Moving ~${a.amount} ${a.symbol} to your BNB Chain trading balance…`,
+      message: a.message ?? `Moving ~${a.amount} ${a.symbol} to ${chainLabel(a.destChain ?? 'solana-mainnet')}…`,
       startedAt: a.updatedAt,
     }))
     if (!local) return fromServer
@@ -59,10 +62,11 @@ export function useBridgeProgress(evmAddress: string | undefined) {
       {
         id: 'local',
         sourceChain: local.sourceChain,
+        destChain: local.destChain,
         symbol: local.symbol,
         amount: local.amount,
         sourceTxHash: local.sourceTxHash,
-        message: `Moving ~${local.amount} ${local.symbol} to your BNB Chain trading balance…`,
+        message: `Moving ~${local.amount} ${local.symbol} to ${chainLabel(local.destChain ?? 'base-mainnet')}…`,
         startedAt: local.startedAt,
       },
     ]
@@ -77,6 +81,8 @@ export function useBridgeProgress(evmAddress: string | undefined) {
     if (!evmAddress) return
 
     const amount = progress?.amount ?? list.find(a => a.status === 'bridging')?.amount
+    const destChain = progress?.destChain ?? list.find(a => a.status === 'bridging')?.destChain
+    const sourceChain = progress?.sourceChain ?? list.find(a => a.status === 'bridging')?.sourceChain
     if (!amount) {
       if (progress) clearBridgeProgress()
       setLocal(null)
@@ -84,7 +90,10 @@ export function useBridgeProgress(evmAddress: string | undefined) {
     }
 
     try {
-      const result = await checkBridgeProgress(evmAddress, amount)
+      const result = await checkBridgeProgress(evmAddress, amount, {
+        destChain: destChain ?? undefined,
+        sourceChain: sourceChain ?? undefined,
+      })
       setDestUsdcBalance(result.destUsdcBalance)
       if (result.complete) {
         clearBridgeProgress()

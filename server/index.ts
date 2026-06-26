@@ -48,6 +48,8 @@ import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
+import { prepareWalletExport, completeWalletExport } from './walletExport.js'
+import { createWalletBackupShares, registerPortalBackupShares, retrofitBackupFromSigningShares } from './walletBackup.js'
 import {
   readChartCache,
   writeChartCache,
@@ -597,9 +599,9 @@ app.get('/api/deposits/actions', async (req, res) => {
   }
 })
 
-// GET /api/bridge/progress?address=0x...&amount=2 — poll BSC USDC arrival (client-side bridge tracking)
+// GET /api/bridge/progress?address=0x...&amount=2&destChain=base-mainnet
 app.get('/api/bridge/progress', async (req, res) => {
-  const { address, amount } = req.query as Record<string, string>
+  const { address, amount, destChain, sourceChain } = req.query as Record<string, string>
   if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address) || !amount) {
     res.status(400).json({ error: 'address and amount are required' }); return
   }
@@ -611,6 +613,8 @@ app.get('/api/bridge/progress', async (req, res) => {
       evmAddress: address,
       apiKey: TATUM_API_KEY,
       amount,
+      destChain: destChain ?? null,
+      sourceChain: sourceChain ?? null,
     })
     res.json(result)
   } catch (err) {
@@ -627,6 +631,7 @@ app.post('/api/bridge/quote', async (req, res) => {
     amountRaw: z.string().optional().nullable(),
     walletAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
     actionId: z.number().int().optional(),
+    destChain: z.string().optional().nullable(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -1214,6 +1219,10 @@ app.post('/api/wallet/provision', async (req, res) => {
     const details = await client.getClientDetails()
     const addresses = extractAddresses(details)
 
+    const generateResponse = JSON.stringify(shares)
+    const { secp256k1: secp256k1BackupShare, ed25519: ed25519BackupShare } =
+      await createWalletBackupShares(client, generateResponse)
+
     // 3. Persist client metadata (never MPC shares)
     await walletStore.set({
       id: created.id,
@@ -1234,6 +1243,8 @@ app.post('/api/wallet/provision', async (req, res) => {
       clientId: created.id,
       secp256k1Share: shares.SECP256K1?.share ?? null,
       ed25519Share: shares.ED25519?.share ?? null,
+      secp256k1BackupShare,
+      ed25519BackupShare,
       addresses,
       isAccountAbstracted: Boolean(details.isAccountAbstracted),
     })
@@ -1252,6 +1263,10 @@ app.post('/api/wallet/confirm', async (req, res) => {
   const schema = z.object({
     clientId: z.string().min(1),
     userId: z.string().optional(),
+    encryptedBackupShares: z.object({
+      secp256k1: z.object({ iv: z.string(), salt: z.string(), data: z.string() }).optional(),
+      ed25519: z.object({ iv: z.string(), salt: z.string(), data: z.string() }).optional(),
+    }).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) { res.status(400).json({ error: 'clientId is required' }); return }
@@ -1276,6 +1291,17 @@ app.post('/api/wallet/confirm', async (req, res) => {
       })
     }
 
+    if (parsed.data.encryptedBackupShares) {
+      try {
+        await registerPortalBackupShares(client, details, parsed.data.encryptedBackupShares)
+      } catch (err) {
+        console.warn(
+          '[wallet] Portal backup share registration failed:',
+          err instanceof Error ? err.message : err,
+        )
+      }
+    }
+
     // Enable gas sponsorship so users can transact with USDC/USDT without holding ETH
     try {
       await ensureGasSponsorship(tatumWallets, GAS_SPONSORSHIP_CHAIN)
@@ -1295,6 +1321,91 @@ app.post('/api/wallet/confirm', async (req, res) => {
     res.json({ ok: true, addresses })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Confirm failed' })
+  }
+})
+
+// POST /api/wallet/export/retrofit-backup — derive backup shares from legacy signing shares
+app.post('/api/wallet/export/retrofit-backup', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({
+    clientId: z.string().min(1),
+    secp256k1Share: z.string().min(1),
+    ed25519Share: z.string().min(1),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId and both signing shares are required' }); return
+  }
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+  try {
+    const backup = await retrofitBackupFromSigningShares(
+      tatumWallets,
+      parsed.data.clientId,
+      {
+        secp256k1: parsed.data.secp256k1Share,
+        ed25519: parsed.data.ed25519Share,
+      },
+    )
+    res.json({
+      secp256k1BackupShare: backup.secp256k1,
+      ed25519BackupShare: backup.ed25519,
+    })
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Could not create backup shares from signing shares',
+    })
+  }
+})
+
+// POST /api/wallet/export/prepare — enable eject + return custodian backup shares
+app.post('/api/wallet/export/prepare', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({ clientId: z.string().min(1) })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId is required' }); return
+  }
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+  try {
+    const result = await prepareWalletExport(tatumWallets, parsed.data.clientId)
+    res.json(result)
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Export prepare failed' })
+  }
+})
+
+// POST /api/wallet/export/complete — finalize eject after client reconstructed keys
+app.post('/api/wallet/export/complete', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({
+    clientId: z.string().min(1),
+    walletIds: z.array(z.string().min(1)).min(1),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId and walletIds are required' }); return
+  }
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+  try {
+    await completeWalletExport(tatumWallets, parsed.data.clientId, parsed.data.walletIds)
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Export complete failed' })
   }
 })
 

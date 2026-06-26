@@ -130,8 +130,11 @@ export async function fetchDepositActions(address: string): Promise<DepositActio
 export async function checkBridgeProgress(
   address: string,
   amount: string,
+  opts?: { destChain?: string; sourceChain?: string },
 ): Promise<{ complete: boolean; destUsdcBalance: number }> {
   const params = new URLSearchParams({ address, amount })
+  if (opts?.destChain) params.set('destChain', opts.destChain)
+  if (opts?.sourceChain) params.set('sourceChain', opts.sourceChain)
   return apiFetch(`/api/bridge/progress?${params}`)
 }
 
@@ -282,6 +285,7 @@ export async function fetchBridgeQuote(opts: {
   amountRaw?: string | null
   walletAddress: string
   actionId?: number
+  destChain?: string | null
 }): Promise<BridgeQuoteResponse> {
   const res = await fetch('/api/bridge/quote', {
     method: 'POST',

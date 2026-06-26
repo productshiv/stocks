@@ -1,4 +1,4 @@
-import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN, TARGET_TRADE_CHAIN } from './chains.js'
+import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN, resolveBridgeDestChain } from './chains.js'
 import { tokenDecimalsForBridge } from './bridge.js'
 import { erc20BalanceRaw, erc20Decimals, nativeBalanceWei, rawToHuman } from './evmRpc.js'
 import {
@@ -41,9 +41,10 @@ async function bridgeDestinationReceived(opts: {
   evmAddress: string
   apiKey: string
   expectedAmount: number
+  destChain: string
 }): Promise<boolean> {
   const destBal = await onChainBalanceHuman({
-    chain: TARGET_TRADE_CHAIN,
+    chain: opts.destChain,
     symbol: 'USDC',
     walletAddress: opts.evmAddress,
     apiKey: opts.apiKey,
@@ -66,10 +67,15 @@ export async function reconcileDepositActions(opts: {
       const expected = parseFloat(action.amount)
 
       if (action.status === 'bridging') {
+        const destChain = resolveBridgeDestChain({
+          sourceChain: action.sourceChain,
+          destChain: action.destChain,
+        })
         const arrived = await bridgeDestinationReceived({
           evmAddress: opts.evmAddress,
           apiKey: opts.apiKey,
           expectedAmount: expected,
+          destChain,
         })
         if (arrived) {
           await markDepositActionCompleted(action.id)
@@ -78,7 +84,7 @@ export async function reconcileDepositActions(opts: {
         remaining.push({
           ...action,
           message: action.message
-            ?? `Moving ~${action.amount} ${action.symbol} to your BNB Chain trading balance…`,
+            ?? `Moving ~${action.amount} ${action.symbol} to ${destChain.replace('-mainnet', '')}…`,
         })
         continue
       }
@@ -114,10 +120,16 @@ export async function checkLocalBridgeProgress(opts: {
   evmAddress: string
   apiKey: string
   amount: string
+  destChain?: string | null
+  sourceChain?: string | null
 }): Promise<{ complete: boolean; destUsdcBalance: number }> {
   const expected = parseFloat(opts.amount)
+  const destChain = resolveBridgeDestChain({
+    sourceChain: opts.sourceChain ?? 'base-mainnet',
+    destChain: opts.destChain,
+  })
   const destUsdcBalance = await onChainBalanceHuman({
-    chain: TARGET_TRADE_CHAIN,
+    chain: destChain,
     symbol: 'USDC',
     walletAddress: opts.evmAddress,
     apiKey: opts.apiKey,

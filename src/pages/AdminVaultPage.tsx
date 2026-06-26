@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useGoogleLogin } from '@react-oauth/google'
-import { fetchDriveBackup } from '../lib/drive'
+import { fetchDriveBackup, fetchDriveBackupById, listDriveBackups, type DriveBackupFile } from '../lib/drive'
 import {
   fetchAdminMe,
   fetchAdminUsers,
@@ -134,6 +134,7 @@ export default function AdminVaultPage() {
   const [importNotes, setImportNotes] = useState('')
   const [grantEmail, setGrantEmail] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
+  const [driveFiles, setDriveFiles] = useState<DriveBackupFile[]>([])
 
   const refreshAll = useCallback(async () => {
     if (!user) return
@@ -215,14 +216,30 @@ export default function AdminVaultPage() {
     setStatus('')
   }
 
-  async function handleLoadDrive() {
+  async function handleListDrive() {
+    if (!accessToken) return
+    setError('')
+    setStatus('Listing Drive backups…')
+    try {
+      const files = await listDriveBackups(accessToken)
+      setDriveFiles(files)
+      setStatus(files.length ? `Found ${files.length} Drive backup(s).` : 'No Drive backups found.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Drive list failed')
+      setStatus('')
+    }
+  }
+
+  async function handleLoadDrive(fileId?: string) {
     if (!accessToken) return
     setError('')
     setStatus('Reading Google Drive backup…')
     try {
-      const raw = await fetchDriveBackup(accessToken)
+      const raw = fileId
+        ? await fetchDriveBackupById(accessToken, fileId)
+        : await fetchDriveBackup(accessToken)
       if (!raw) {
-        setError('No tatum_wallet_v1.json in Drive appData.')
+        setError('No active Drive backup found.')
         setStatus('')
         return
       }
@@ -407,9 +424,10 @@ export default function AdminVaultPage() {
         </section>
 
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-ink-muted leading-relaxed">
-          <p className="text-amber-200 font-medium">Drive keeps only one backup file</p>
+          <p className="text-amber-200 font-medium">Drive backups are versioned</p>
           <p>
-            Google Drive appData stores a single <code>tatum_wallet_v1.json</code>. Creating a new wallet overwrites the previous backup.
+            The active file is <code>tatum_wallet_v1.json</code>. Before each save, the previous active file is renamed with a timestamp
+            (e.g. <code>tatum_wallet_v1_2026-06-26T12-00-00-000Z.json</code>) so wallet upgrades do not delete older backups.
           </p>
         </div>
 
@@ -425,12 +443,36 @@ export default function AdminVaultPage() {
           <h2 className="text-lg font-semibold">Import Drive backup</h2>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => { void handleLoadDrive() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
-              Load from Google Drive
+              Load active backup
+            </button>
+            <button type="button" onClick={() => { void handleListDrive() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
+              List all Drive backups
             </button>
             <button type="button" onClick={() => { void handleSnapshotDb() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
               Snapshot DB wallets to vault
             </button>
           </div>
+          {driveFiles.length > 0 && (
+            <ul className="rounded-xl border border-hairline divide-y divide-hairline text-xs">
+              {driveFiles.map(file => (
+                <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <div>
+                    <p className="text-ink-secondary font-mono break-all">{file.name}</p>
+                    {file.modifiedTime && (
+                      <p className="text-ink-muted text-[10px]">{file.modifiedTime.slice(0, 19).replace('T', ' ')} UTC</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { void handleLoadDrive(file.id) }}
+                    className="text-accent hover:text-accent-hover font-medium shrink-0"
+                  >
+                    Load
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <input
             type="text"
             value={importLabel}

@@ -129,6 +129,19 @@ function* defaultAccountCandidates(): Generator<AccountCandidate> {
   }
 }
 
+function candidateKey(c: AccountCandidate): string {
+  switch (c.kind) {
+    case 'light':
+      return `light:${c.version}:${c.salt.toString()}`
+    case 'multi-owner-light':
+      return `mol:${c.salt.toString()}`
+    case 'modular-v2-sma':
+      return `sma:${c.implementation}:${c.salt.toString()}`
+    case 'modular-v2-ma':
+      return `ma:${c.implementation}:${c.salt.toString()}:${c.entityId}`
+  }
+}
+
 function* rescueCandidates(
   owner: Address,
   target: Address,
@@ -136,11 +149,11 @@ function* rescueCandidates(
   const detected = detectSmartAccount(owner, target)
   if (detected) yield detected
   const seen = new Set<string>()
-  const key = (c: AccountCandidate) => JSON.stringify(c)
-  if (detected) seen.add(key(detected))
+  if (detected) seen.add(candidateKey(detected))
   for (const candidate of defaultAccountCandidates()) {
-    if (!seen.has(key(candidate))) {
-      seen.add(key(candidate))
+    const id = candidateKey(candidate)
+    if (!seen.has(id)) {
+      seen.add(id)
       yield candidate
     }
   }

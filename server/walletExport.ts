@@ -1,7 +1,6 @@
 import type { Curve, TatumWalletsSdk } from '@tatumio/wallet-sdk'
 import { mintClientSigningToken } from './walletRehydrate.js'
-
-const EJECT_BACKUP_METHODS = ['PASSWORD', 'GDRIVE', 'ICLOUD', 'PASSKEY'] as const
+import { completeExportPrepareJob, failExportPrepareJob } from './exportJobs.js'
 
 export interface ExportWalletPrepared {
   curve: Curve
@@ -41,69 +40,56 @@ export async function prepareWalletExport(
   sdk: TatumWalletsSdk,
   clientId: string,
 ): Promise<PrepareWalletExportResult> {
-  const details = await sdk.custodian.getClient({ path: { clientId } })
-  const wallets = details.wallets ?? []
+  const [details, sessionToken] = await Promise.all([
+    sdk.custodian.getClient({ path: { clientId } }),
+    mintClientSigningToken(sdk, clientId),
+  ])
+
+  const wallets = (details.wallets ?? []).filter(w => w.id && w.curve)
   if (wallets.length === 0) {
     throw new Error('No wallets found for this account')
   }
 
-  const prepared: ExportWalletPrepared[] = []
-  let ejectableUntil: string | null = null
-
-  const sessionToken = await mintClientSigningToken(sdk, clientId)
-  const sessionClient = sdk.initClient({ token: sessionToken })
-
-  for (const wallet of wallets) {
-    if (!wallet.id || !wallet.curve) continue
-
+  const prepared = await Promise.all(wallets.map(async (wallet) => {
+    const walletId = wallet.id!
     await sdk.custodian.enableEject({
       path: { clientId },
-      body: { walletId: wallet.id },
+      body: { walletId },
     })
-
     const shares = await sdk.custodian.getEjectableBackupShares({
-      path: { clientId, walletId: wallet.id },
+      path: { clientId, walletId },
     })
-
     if (!shares.custodianBackupShare) {
       throw new Error(`Custodian backup share is not available for ${wallet.curve}`)
     }
-
-    let encryptedClientBackupShare = shares.encryptedClientBackupShare ?? null
-    if (!encryptedClientBackupShare) {
-      for (const method of EJECT_BACKUP_METHODS) {
-        try {
-          const clientShares = await sessionClient.getEjectableBackupShares({
-            path: { walletId: wallet.id },
-            query: { backupMethod: method },
-          })
-          const enc = clientShares.data?.encryptedClientBackupShare
-          if (enc) {
-            encryptedClientBackupShare = enc
-            break
-          }
-        } catch {
-          // Try next backup method
-        }
-      }
-    }
-
-    if (wallet.ejectableUntil) ejectableUntil = wallet.ejectableUntil
-
-    prepared.push({
-      curve: wallet.curve,
-      walletId: wallet.id,
+    return {
+      curve: wallet.curve!,
+      walletId,
       custodianBackupShare: shares.custodianBackupShare,
-      encryptedClientBackupShare,
-      address: addressForCurve(details.metadata?.namespaces, wallet.curve),
-    })
-  }
+      encryptedClientBackupShare: shares.encryptedClientBackupShare ?? null,
+      address: addressForCurve(details.metadata?.namespaces, wallet.curve!),
+    }
+  }))
 
-  if (prepared.length === 0) {
-    throw new Error('No exportable wallets found')
-  }
-
+  const ejectableUntil = wallets.find(w => w.ejectableUntil)?.ejectableUntil ?? null
   return { ejectableUntil, sessionToken, wallets: prepared }
+}
+
+export function runExportPrepareInBackground(opts: {
+  jobId: string
+  sdk: TatumWalletsSdk
+  clientId: string
+}): void {
+  void (async () => {
+    try {
+      const result = await prepareWalletExport(opts.sdk, opts.clientId)
+      completeExportPrepareJob(opts.jobId, result)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Export prepare failed'
+      failExportPrepareJob(opts.jobId, message)
+      console.warn(`[export] prepare job ${opts.jobId.slice(0, 8)} failed:`, message)
+    }
+  })()
 }
 
 export async function completeWalletExport(
@@ -113,7 +99,7 @@ export async function completeWalletExport(
 ): Promise<void> {
   const token = await mintClientSigningToken(sdk, clientId)
   const client = sdk.initClient({ token })
-  for (const walletId of walletIds) {
-    await client.completeEject({ path: { walletId } })
-  }
+  await Promise.all(walletIds.map(walletId =>
+    client.completeEject({ path: { walletId } }),
+  ))
 }

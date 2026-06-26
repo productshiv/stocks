@@ -48,7 +48,8 @@ import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
-import { prepareWalletExport, completeWalletExport } from './walletExport.js'
+import { completeWalletExport, runExportPrepareInBackground } from './walletExport.js'
+import { createExportPrepareJob, getExportPrepareJob } from './exportJobs.js'
 import { createWalletBackupShares, registerPortalBackupShares, retrofitBackupFromSigningShares } from './walletBackup.js'
 import {
   readChartCache,
@@ -1362,7 +1363,7 @@ app.post('/api/wallet/export/retrofit-backup', async (req, res) => {
   }
 })
 
-// POST /api/wallet/export/prepare — enable eject + return custodian backup shares
+// POST /api/wallet/export/prepare — queue eject prep (responds before Tatum calls finish)
 app.post('/api/wallet/export/prepare', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
@@ -1376,12 +1377,27 @@ app.post('/api/wallet/export/prepare', async (req, res) => {
   if (!record) {
     res.status(404).json({ error: 'Wallet not found' }); return
   }
-  try {
-    const result = await prepareWalletExport(tatumWallets, parsed.data.clientId)
-    res.json(result)
-  } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Export prepare failed' })
+  const job = createExportPrepareJob()
+  res.status(202).json({ jobId: job.id, status: 'pending' })
+  runExportPrepareInBackground({
+    jobId: job.id,
+    sdk: tatumWallets,
+    clientId: parsed.data.clientId,
+  })
+})
+
+// GET /api/wallet/export/jobs/:jobId — poll export prepare result
+app.get('/api/wallet/export/jobs/:jobId', (req, res) => {
+  const job = getExportPrepareJob(req.params.jobId)
+  if (!job) {
+    res.status(404).json({ error: 'Export job not found' }); return
   }
+  res.json({
+    jobId: job.id,
+    status: job.status,
+    result: job.result,
+    error: job.error,
+  })
 })
 
 // POST /api/wallet/export/complete — finalize eject after client reconstructed keys

@@ -37,6 +37,7 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
       const exported = await exportWalletPrivateKeys({
         password,
         walletBackup,
+        onProgress: setStatus,
       })
       if (exported.backupShares) {
         setStatus('Saving backup shares for next time…')

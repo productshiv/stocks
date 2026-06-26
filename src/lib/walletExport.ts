@@ -153,8 +153,10 @@ export async function persistRetrofitBackupShares(opts: {
 export async function exportWalletPrivateKeys(opts: {
   password: string
   walletBackup: WalletBackupRef
+  onProgress?: (message: string) => void
 }): Promise<ExportedKeys & { backupShares?: { secp256k1: string; ed25519: string } }> {
-  const prepare = await prepareWalletExport(opts.walletBackup.clientId)
+  const prepare = await prepareWalletExport(opts.walletBackup.clientId, opts.onProgress)
+  opts.onProgress?.('Reconstructing private keys…')
   const backup = await resolveBackupShares({
     password: opts.password,
     walletBackup: opts.walletBackup,
@@ -199,13 +201,44 @@ export async function exportWalletPrivateKeys(opts: {
   }
 }
 
-export async function prepareWalletExport(clientId: string): Promise<ExportPrepareResponse> {
+export async function prepareWalletExport(
+  clientId: string,
+  onProgress?: (message: string) => void,
+): Promise<ExportPrepareResponse> {
   const res = await fetch('/api/wallet/export/prepare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clientId }),
   })
-  return readJsonResponse<ExportPrepareResponse>(res, '/api/wallet/export/prepare')
+
+  const started = await readJsonResponse<
+    ExportPrepareResponse | { jobId: string; status: string }
+  >(res, '/api/wallet/export/prepare')
+
+  if ('sessionToken' in started && started.wallets) {
+    return started
+  }
+
+  const { jobId } = started as { jobId: string }
+  const deadline = Date.now() + 180_000
+  onProgress?.('Enabling export on Tatum — this can take up to a minute…')
+
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 2_000))
+    const statusRes = await fetch(`/api/wallet/export/jobs/${encodeURIComponent(jobId)}`)
+    const job = await readJsonResponse<{
+      status: string
+      result: ExportPrepareResponse | null
+      error: string | null
+    }>(statusRes, '/api/wallet/export/jobs')
+
+    if (job.status === 'done' && job.result) return job.result
+    if (job.status === 'failed') {
+      throw new Error(job.error ?? 'Export prepare failed')
+    }
+  }
+
+  throw new Error('Export prepare is still running — try again in a moment')
 }
 
 export async function completeWalletExport(clientId: string, walletIds: string[]): Promise<void> {

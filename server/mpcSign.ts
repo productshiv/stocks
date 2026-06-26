@@ -44,7 +44,7 @@ export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap'): st
       return 'Bridge route expired or could not be executed — click Bridge again to fetch a fresh route. '
         + 'Your funds stay on the source chain until the bridge succeeds.'
     }
-    return 'Couldn\'t complete the swap — the quote may have moved. Tap Buy again; your USDC is still in your wallet.'
+    return 'Couldn\'t complete your order — prices move fast. Tap Retry or try a slightly larger amount. Your cash stays put.'
   }
   if (base.includes('Timed out waiting for transaction confirmation')) {
     if (kind === 'bridge') {
@@ -82,24 +82,26 @@ async function portalSignAndSend(opts: {
 
   const txParams = toPortalEthSignParams(opts.tx)
 
-  try {
-    await simulateTransaction(opts.chain, opts.apiKey, opts.walletAddress, opts.tx)
-  } catch (simErr) {
-    const simMsg = simErr instanceof Error ? simErr.message : String(simErr)
-    if (simMsg.includes('revert') || simMsg.includes('execution')) {
-      const kind = opts.signKind ?? 'swap'
-      if (kind === 'bridge') {
+  // AA wallets: eth_call often disagrees with Portal's userOp builder — let Portal validate swaps.
+  if (opts.signKind !== 'swap') {
+    try {
+      await simulateTransaction(opts.chain, opts.apiKey, opts.walletAddress, opts.tx)
+    } catch (simErr) {
+      const simMsg = simErr instanceof Error ? simErr.message : String(simErr)
+      if (simMsg.includes('revert') || simMsg.includes('execution')) {
+        const kind = opts.signKind ?? 'swap'
+        if (kind === 'bridge') {
+          throw new Error(
+            'Bridge transaction would fail on-chain (route may have expired or balance is too low). '
+            + 'Try again — we refresh the route automatically.',
+          )
+        }
         throw new Error(
-          'Bridge transaction would fail on-chain (route may have expired or balance is too low). '
-          + 'Try again — we refresh the route automatically.',
+          'This order would not go through — try again or use a different amount.',
         )
       }
-      throw new Error(
-        'Swap would fail on-chain (route may have expired or balance is too low). '
-        + 'Try Confirm swap again for a fresh quote.',
-      )
+      throw simErr
     }
-    throw simErr
   }
 
   const result = await withTimeout(120_000, opts.label, () => client.sign({

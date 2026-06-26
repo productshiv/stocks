@@ -11,21 +11,19 @@ import { explorerTxUrl } from '../lib/chains'
 import type { Stock } from '../types'
 
 const BUY_PROGRESS = [
-  'Unlocking your wallet…',
-  'Finding the best route…',
-  'Grabbing your financial assets…',
-  'Signing on BNB Chain…',
+  'Verifying your password…',
+  'Placing your order…',
+  'Grabbing your shares…',
   'Almost there…',
-  'Confirming your purchase…',
+  'Wrapping up your purchase…',
 ]
 
 const SELL_PROGRESS = [
-  'Unlocking your wallet…',
-  'Finding the best route…',
-  'Preparing your sell order…',
-  'Signing on BNB Chain…',
+  'Verifying your password…',
+  'Placing your sell order…',
+  'Processing your sale…',
   'Almost there…',
-  'Confirming on chain…',
+  'Wrapping up…',
 ]
 
 interface SwapModalProps {
@@ -40,8 +38,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
   const [maxShares, setMaxShares] = useState<string | null>(null)
   const [password, setPassword] = useState('')
-  const [step, setStep] = useState<'quote' | 'confirm' | 'done'>('quote')
+  const [step, setStep] = useState<'form' | 'done'>('form')
   const [loading, setLoading] = useState(false)
+  const [quoteLoading, setQuoteLoading] = useState(false)
   const [refreshingQuote, setRefreshingQuote] = useState(false)
   const [error, setError] = useState('')
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof fetchSwapQuote>> | null>(null)
@@ -51,8 +50,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
 
   const quoteMatchesAmount = quote != null && quote.fromAmount === amount
   const progressMessages = side === 'buy' ? BUY_PROGRESS : SELL_PROGRESS
-  const purchasing = loading && step === 'confirm'
+  const purchasing = loading
   const progressMessage = purchasing ? progressMessages[progressIdx] : null
+  const canBuy = quoteMatchesAmount && password.length > 0 && !quoteLoading && !purchasing
 
   function quoteIsFresh(q: SwapQuoteResponse | null): boolean {
     if (!q?.transactionRequest) return false
@@ -61,9 +61,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   }
 
   useEffect(() => {
-    if (step !== 'confirm' || !walletBackup?.clientId) return
+    if (!walletBackup?.clientId) return
     void warmWalletSession(walletBackup.clientId)
-  }, [step, walletBackup?.clientId])
+  }, [walletBackup?.clientId])
 
   useEffect(() => {
     if (!purchasing) {
@@ -95,7 +95,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
 
   const loadQuote = useCallback(async (forAmount: string, generation: number) => {
     if (!evmAddress || !forAmount || parseFloat(forAmount) <= 0) return
-    setLoading(true)
+    setQuoteLoading(true)
     setError('')
     try {
       const q = await fetchSwapQuote({
@@ -106,14 +106,14 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         walletAddress: evmAddress,
       })
       if (generation !== quoteGen.current) return
-      if (!q?.transactionRequest) throw new Error('No swap route found — tried Tatum DeFi and Li.Fi')
+      if (!q?.transactionRequest) throw new Error('No market for this amount right now — try a bit more.')
       setQuote(q)
     } catch (err) {
       if (generation !== quoteGen.current) return
-      setError(err instanceof Error ? err.message : 'Quote failed')
+      setError(err instanceof Error ? err.message : 'Could not get a price')
       setQuote(null)
     } finally {
-      if (generation === quoteGen.current) setLoading(false)
+      if (generation === quoteGen.current) setQuoteLoading(false)
     }
   }, [evmAddress, side, stock.chain, stock.contract])
 
@@ -122,14 +122,17 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     const generation = quoteGen.current
     setQuote(null)
     setError('')
-    setStep('quote')
     const t = setTimeout(() => { void loadQuote(amount, generation) }, 400)
     return () => clearTimeout(t)
   }, [amount, loadQuote])
 
   async function handleSwap(prefetched?: SwapQuoteResponse | null) {
     if (!evmAddress || !walletBackup) {
-      setError('Wallet not ready — unlock your wallet first')
+      setError('Account not ready — sign in again')
+      return
+    }
+    if (!password) {
+      setError('Enter your password to continue')
       return
     }
     setLoading(true)
@@ -137,7 +140,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     setProgressIdx(0)
     try {
       const enc = walletBackup.encryptedShares.secp256k1
-      if (!enc) throw new Error('Signing key not available')
+      if (!enc) throw new Error('Account not set up for trading')
 
       const [q, share] = await Promise.all([
         prefetched
@@ -153,7 +156,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
               }),
         decrypt(enc, password),
       ])
-      if (!q?.transactionRequest) throw new Error('Quote expired — try again')
+      if (!q?.transactionRequest) throw new Error('Price moved — tap Try again')
       setQuote(q)
 
       const result = await executeSwap({
@@ -175,7 +178,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       setTxHash(result.transactionHash)
       setStep('done')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Swap failed')
+      setError(err instanceof Error ? err.message : 'Order failed')
     } finally {
       setLoading(false)
     }
@@ -195,15 +198,14 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         walletAddress: evmAddress,
       })
       if (!q?.transactionRequest) {
-        throw new Error('No swap route found — try a different amount or wait a moment.')
+        throw new Error('No market for this amount — try a bit more USDC.')
       }
       setQuote(q)
-      setStep('confirm')
       if (password && walletBackup) {
         await handleSwap(q)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not refresh quote')
+      setError(err instanceof Error ? err.message : 'Could not place order')
     } finally {
       setRefreshingQuote(false)
     }
@@ -302,39 +304,32 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
               </div>
             </div>
 
-            {(loading || receiveLabel) && (
-              <div className="bg-surface-raised border border-hairline rounded-xl p-3 text-sm space-y-1">
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink-muted shrink-0">You receive ≈</span>
-                  <span className="text-ink-primary font-medium text-right">
-                    {loading && !quoteMatchesAmount && step === 'quote'
-                      ? 'Fetching quote…'
-                      : receiveLabel ?? '—'}
-                  </span>
-                </div>
-                {quote?.tool && quoteMatchesAmount && (
-                  <p className="text-ink-muted text-xs">
-                    Route: {quote.tool}
-                    {quote.provider ? ` (${quote.provider === 'lifi' ? 'Li.Fi' : 'Tatum'})` : ''}
-                  </p>
-                )}
+            <div className="bg-surface-raised border border-hairline rounded-xl p-3 text-sm">
+              <div className="flex justify-between gap-3">
+                <span className="text-ink-muted shrink-0">You receive ≈</span>
+                <span className="text-ink-primary font-medium text-right">
+                  {quoteLoading
+                    ? 'Getting price…'
+                    : receiveLabel ?? '—'}
+                </span>
               </div>
-            )}
+            </div>
 
-            {step === 'confirm' && (
-              <div>
-                <label className="text-ink-muted text-xs font-medium">Wallet password</label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder="Unlock to sign"
-                  disabled={purchasing}
-                  className="input-elegant w-full mt-1.5 disabled:opacity-60"
-                  autoFocus
-                />
-              </div>
-            )}
+            <div>
+              <label className="text-ink-muted text-xs font-medium">Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && canBuy) void handleSwap()
+                }}
+                placeholder="Your account password"
+                disabled={purchasing}
+                className="input-elegant w-full mt-1.5 disabled:opacity-60"
+                autoFocus
+              />
+            </div>
 
             {progressMessage && (
               <div className="flex items-center gap-3 rounded-xl border border-primary/25 bg-primary-muted px-3 py-2.5">
@@ -355,46 +350,27 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   onClick={() => { void handleRetry() }}
                   className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold hover:bg-primary/15 transition-colors disabled:opacity-40"
                 >
-                  {refreshingQuote ? 'Fetching fresh quote…' : 'Retry with fresh quote'}
+                  {refreshingQuote ? 'Trying again…' : 'Try again'}
                 </button>
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              {step === 'quote' ? (
-                <button
-                  type="button"
-                  disabled={loading || !quoteMatchesAmount}
-                  onClick={() => setStep('confirm')}
-                  className={`col-span-2 py-3 rounded-xl font-semibold text-sm transition-all disabled:opacity-40 ${
-                    side === 'buy'
-                      ? 'bg-gain text-[#04140C] shadow-glow-gain'
-                      : 'bg-loss text-[#1A0608]'
-                  }`}
-                >
-                  {loading ? 'Fetching quote…' : actionLabel}
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setStep('quote')}
-                    disabled={purchasing}
-                    className="btn-ghost border border-hairline disabled:opacity-40"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="button"
-                    disabled={loading || refreshingQuote || !password}
-                    onClick={() => { void handleSwap() }}
-                    className="bg-neon-cyan text-[#04121A] font-semibold rounded-xl disabled:opacity-40"
-                  >
-                    {purchasing ? (progressMessage ?? actionLabel) : actionLabel}
-                  </button>
-                </>
-              )}
-            </div>
+            <button
+              type="button"
+              disabled={!canBuy || refreshingQuote}
+              onClick={() => { void handleSwap() }}
+              className={`w-full py-3 rounded-xl font-semibold text-sm transition-all disabled:opacity-40 ${
+                side === 'buy'
+                  ? 'bg-gain text-[#04140C] shadow-glow-gain'
+                  : 'bg-loss text-[#1A0608]'
+              }`}
+            >
+              {purchasing
+                ? (progressMessage ?? actionLabel)
+                : quoteLoading
+                  ? 'Getting price…'
+                  : actionLabel}
+            </button>
           </>
         )}
       </div>

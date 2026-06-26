@@ -118,6 +118,24 @@ function lifiTokenAddress(address: string): string {
   return address
 }
 
+function extractApproval(
+  protocolData: Record<string, unknown> | undefined,
+  sellToken: string,
+  sellAmountRaw: string,
+): { approvalAddress: string; sellToken: string; sellAmountRaw: string } | null {
+  if (!protocolData) return null
+  const spender = protocolData.approvalAddress
+    ?? protocolData.allowanceTarget
+    ?? protocolData.spender
+    ?? protocolData.router
+  if (!spender || typeof spender !== 'string') return null
+  return {
+    approvalAddress: spender,
+    sellToken,
+    sellAmountRaw: String(protocolData.sellAmount ?? protocolData.amount ?? sellAmountRaw),
+  }
+}
+
 function extractTransaction(protocolData: Record<string, unknown> | undefined): SwapQuoteResult['transactionRequest'] {
   if (!protocolData) return null
 
@@ -154,7 +172,7 @@ function pickBestQuote(quotes: Array<SwapQuoteResult | null>): SwapQuoteResult |
   })[0]
 }
 
-async function fetchTatumSwapQuote(
+export async function fetchTatumSwapQuotes(
   tatumGet: (path: string) => Promise<unknown>,
   opts: {
     side: 'buy' | 'sell'
@@ -163,8 +181,9 @@ async function fetchTatumSwapQuote(
     tokenDecimals?: number
     amount: string
     walletAddress: string
+    slippageBps?: number
   },
-): Promise<SwapQuoteResult | null> {
+): Promise<SwapQuoteResult[]> {
   const chain = TATUM_CHAIN[opts.chain] ?? TATUM_CHAIN[TARGET_TRADE_CHAIN]
   const usdc = USDC_BY_CHAIN[opts.chain] ?? USDC_BY_CHAIN[TARGET_TRADE_CHAIN]
   const tokenDecimals = opts.tokenDecimals ?? 18
@@ -182,43 +201,57 @@ async function fetchTatumSwapQuote(
     fromAddress: opts.walletAddress,
     chain,
     kind: 'sell',
-    slippageBps: '300',
+    slippageBps: String(opts.slippageBps ?? 500),
   })
 
   try {
     const quotes = await tatumGet(`/v4/data/defi/swaps/quotes?${params}`) as TatumSwapRate[]
-    if (!Array.isArray(quotes) || quotes.length === 0) return null
+    if (!Array.isArray(quotes) || quotes.length === 0) return []
 
-    const executable = quotes.find(
-      q => q.executionModel === 'instant' && extractTransaction(q.payload?.protocolData),
-    ) ?? quotes.find(q => extractTransaction(q.payload?.protocolData))
-
-    const best = executable ?? quotes[0]
-    const tx = normalizeSwapTransaction(
-      extractTransaction(best.payload?.protocolData) ?? undefined,
-    )
-
-    if (!tx) return null
-
-    return {
-      provider: 'tatum',
-      fromAmount: opts.amount,
-      toAmount: best.buyAmount,
-      toAmountHuman: '',
-      toAmountUsd: null,
-      tool: best.protocol,
-      expiresAt: best.expiresAt,
-      executionModel: best.executionModel,
-      mevProtected: best.mevProtected,
-      transactionRequest: tx,
-      approvalAddress: null,
-      sellToken: isBuy ? usdc : opts.tokenContract,
-      sellAmountRaw: amount,
-      quote: { best, quotes, executable },
+    const results: SwapQuoteResult[] = []
+    for (const q of quotes) {
+      const tx = normalizeSwapTransaction(extractTransaction(q.payload?.protocolData) ?? undefined)
+      if (!tx) continue
+      const approval = extractApproval(q.payload?.protocolData, isBuy ? usdc : opts.tokenContract, amount)
+      results.push({
+        provider: 'tatum',
+        fromAmount: opts.amount,
+        toAmount: q.buyAmount,
+        toAmountHuman: '',
+        toAmountUsd: null,
+        tool: q.protocol,
+        expiresAt: q.expiresAt,
+        executionModel: q.executionModel,
+        mevProtected: q.mevProtected,
+        transactionRequest: tx,
+        approvalAddress: approval?.approvalAddress ?? null,
+        sellToken: approval?.sellToken ?? (isBuy ? usdc : opts.tokenContract),
+        sellAmountRaw: approval?.sellAmountRaw ?? amount,
+        quote: q,
+      })
     }
+
+    return results.sort((a, b) => {
+      if (a.executionModel === 'instant' && b.executionModel !== 'instant') return -1
+      if (b.executionModel === 'instant' && a.executionModel !== 'instant') return 1
+      try {
+        const diff = BigInt(b.toAmount) - BigInt(a.toAmount)
+        if (diff > 0n) return 1
+        if (diff < 0n) return -1
+      } catch { /* keep order */ }
+      return 0
+    })
   } catch {
-    return null
+    return []
   }
+}
+
+async function fetchTatumSwapQuote(
+  tatumGet: (path: string) => Promise<unknown>,
+  opts: Parameters<typeof fetchTatumSwapQuotes>[1],
+): Promise<SwapQuoteResult | null> {
+  const quotes = await fetchTatumSwapQuotes(tatumGet, opts)
+  return quotes[0] ?? null
 }
 
 async function fetchLifiSwapQuote(opts: {
@@ -328,26 +361,26 @@ export async function fetchSwapQuote(
     }
   }
 
-  const [tatum, lifi] = await Promise.all([
-    fetchTatumSwapQuote(tatumGet, execOpts),
-    fetchLifiSwapQuote(execOpts),
-  ])
-  const best = pickBestQuote([tatum, lifi])
+  const sector = STOCKS.find(
+    s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
+  )?.sector ?? null
+  const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
+
+  const tatumQuotes = await fetchTatumSwapQuotes(tatumGet, execOpts)
+  const lifi = isXstock ? null : await fetchLifiSwapQuote(execOpts)
+  const best = pickBestQuote([...tatumQuotes, lifi])
   if (!best) {
     const stock = STOCKS.find(
       s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
     )
     if (stock?.sector === 'xStocks') {
       throw new Error(
-        `No BNB Chain liquidity for ${stock.symbol} at this size — Tatum and Li.Fi found no pool. `
+        `No market for ${stock.symbol} at this size right now. `
         + 'Try a larger amount or a major name like AAPLx / NVDAx.',
       )
     }
     return null
   }
-  const sector = STOCKS.find(
-    s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
-  )?.sector ?? null
   return enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
 }
 

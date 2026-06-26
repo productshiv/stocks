@@ -782,7 +782,7 @@ app.post('/api/swap/quote', async (req, res) => {
   try {
     const quote = await fetchSwapQuote(tatum, parsed.data)
     if (!quote?.transactionRequest) {
-      res.status(404).json({ error: 'No swap route found — tried Tatum DeFi and Li.Fi aggregators' }); return
+      res.status(404).json({ error: 'No market found for this trade right now' }); return
     }
     res.json(publicSwapQuotePayload(quote))
   } catch (err) {

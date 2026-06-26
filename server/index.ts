@@ -48,7 +48,7 @@ import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
-import { completeWalletExport, runExportPrepareInBackground } from './walletExport.js'
+import { completeWalletExport, runExportPrepareInBackground, mintExportSessionToken } from './walletExport.js'
 import { createExportPrepareJob, getExportPrepareJob } from './exportJobs.js'
 import { createWalletBackupShares, registerPortalBackupShares, retrofitBackupFromSigningShares } from './walletBackup.js'
 import {
@@ -1322,6 +1322,28 @@ app.post('/api/wallet/confirm', async (req, res) => {
     res.json({ ok: true, addresses })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Confirm failed' })
+  }
+})
+
+// POST /api/wallet/export/session — mint client session token for in-browser backup step
+app.post('/api/wallet/export/session', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({ clientId: z.string().min(1) })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId is required' }); return
+  }
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+  try {
+    const sessionToken = await mintExportSessionToken(tatumWallets, parsed.data.clientId)
+    res.json({ sessionToken })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Export session failed' })
   }
 })
 

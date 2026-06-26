@@ -2,7 +2,7 @@ import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumi
 import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, type SwapRouteUpdate, toPortalEthSignParams, formatRawAmount } from './swapNormalize.js'
-import { USDC_BY_CHAIN } from './chains.js'
+import { USDC_BY_CHAIN, usdcDecimals } from './chains.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { erc20Allowance, erc20ApproveCalldata, erc20BalanceRaw, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
@@ -150,7 +150,7 @@ export async function runMpcSignJob(opts: {
   onSuccess?: (transactionHash: string) => Promise<void>
   onFailure?: () => Promise<void>
   /** Re-fetch route calldata and approval fields before sign (swaps). */
-  beforeMainTx?: () => Promise<SwapRouteUpdate | null | void>
+  beforeMainTx?: (intent: 'refresh' | 'alternate') => Promise<SwapRouteUpdate | null | void>
 }): Promise<void> {
   const {
     jobId, sdk, record, walletChain, walletAddress, share, apiKey, chain,
@@ -176,7 +176,7 @@ export async function runMpcSignJob(opts: {
     const balance = await erc20BalanceRaw(chain, apiKey, sellToken, walletAddress)
     if (balance < required) {
       const usdc = Object.values(USDC_BY_CHAIN).map(a => a.toLowerCase())
-      const decimals = usdc.includes(sellToken.toLowerCase()) ? 6 : 18
+      const decimals = usdc.includes(sellToken.toLowerCase()) ? usdcDecimals(chain) : 18
       const have = formatRawAmount(balance.toString(), decimals)
       const need = formatRawAmount(required.toString(), decimals)
       throw new Error(
@@ -237,12 +237,12 @@ export async function runMpcSignJob(opts: {
     const t0 = Date.now()
     await ensureGasSponsorship(opts.sdk, opts.chain)
 
-    await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx() : null)
+    await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx('refresh') : null)
     await ensureSellBalance()
     await ensureTokenApproval()
 
-    // Li.Fi routes expire quickly — refresh again after approval, then re-approve if spender changed.
-    await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx() : null)
+    // Refresh calldata after approval; keep the same route provider (do not switch DEX mid-flight).
+    await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx('refresh') : null)
     await ensureSellBalance()
     await ensureTokenApproval()
 
@@ -268,7 +268,7 @@ export async function runMpcSignJob(opts: {
         || msg.includes('would fail')
         || msg.includes('TX_BUILD_FAILED')
       if (retryable && opts.beforeMainTx) {
-        await applyRouteUpdate(await opts.beforeMainTx())
+        await applyRouteUpdate(await opts.beforeMainTx('alternate'))
         await ensureSellBalance()
         await ensureTokenApproval()
         transactionHash = await portalSignAndSend({

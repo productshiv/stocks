@@ -13,17 +13,13 @@ import type { Stock } from '../types'
 const BUY_PROGRESS = [
   'Verifying your password…',
   'Placing your order…',
-  'Grabbing your shares…',
   'Almost there…',
-  'Wrapping up your purchase…',
 ]
 
 const SELL_PROGRESS = [
   'Verifying your password…',
   'Placing your sell order…',
-  'Processing your sale…',
   'Almost there…',
-  'Wrapping up…',
 ]
 
 interface SwapModalProps {
@@ -168,11 +164,12 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         approvalAddress: q.approvalAddress,
         sellToken: q.sellToken,
         sellAmountRaw: q.sellAmountRaw,
+        quoteProvider: q.provider,
         side,
         tokenContract: stock.contract,
         amount,
         onProgress: () => {
-          setProgressIdx(i => Math.min(i + 2, progressMessages.length - 1))
+          setProgressIdx(i => Math.min(i + 1, progressMessages.length - 1))
         },
       })
       setTxHash(result.transactionHash)
@@ -366,7 +363,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
               }`}
             >
               {purchasing
-                ? (progressMessage ?? actionLabel)
+                ? (side === 'buy' ? 'Buying…' : 'Selling…')
                 : quoteLoading
                   ? 'Getting price…'
                   : actionLabel}

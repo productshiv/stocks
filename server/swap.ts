@@ -3,6 +3,7 @@ import {
   USDC_BY_CHAIN,
   NATIVE_TOKEN,
   lifiChainId,
+  usdcDecimals,
 } from './chains.js'
 import { fetchOpenOceanSwapQuote } from './dexQuotes.js'
 import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransaction } from './swapNormalize.js'
@@ -280,7 +281,7 @@ export async function fetchTatumSwapQuotes(
   const isBuy = opts.side === 'buy'
   const sellToken = isBuy ? usdc : opts.tokenContract
   const buyToken = isBuy ? opts.tokenContract : usdc
-  const sellDecimals = isBuy ? 6 : tokenDecimals
+  const sellDecimals = isBuy ? usdcDecimals(opts.chain) : tokenDecimals
   const amount = toRawAmount(opts.amount, sellDecimals)
 
   const params = new URLSearchParams({
@@ -359,7 +360,7 @@ async function fetchLifiSwapQuote(opts: {
   const isBuy = opts.side === 'buy'
   const sellToken = lifiTokenAddress(isBuy ? usdc : opts.tokenContract)
   const buyToken = lifiTokenAddress(isBuy ? opts.tokenContract : usdc)
-  const sellDecimals = isBuy ? 6 : tokenDecimals
+  const sellDecimals = isBuy ? usdcDecimals(opts.chain) : tokenDecimals
   const fromAmount = toRawAmount(opts.amount, sellDecimals)
 
   const params = new URLSearchParams({
@@ -419,7 +420,7 @@ export async function fetchSwapQuote(
   },
 ): Promise<SwapQuoteResult | null> {
   const isBuy = opts.side === 'buy'
-  const buyDecimals = isBuy ? (opts.tokenDecimals ?? 18) : 6
+  const buyDecimals = isBuy ? (opts.tokenDecimals ?? 18) : usdcDecimals(opts.chain)
   const displayAmount = opts.amount
 
   const execOpts = await resolveSwapExecOpts(tatumGet, opts)
@@ -445,6 +446,28 @@ export async function fetchSwapQuote(
     return null
   }
   return enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
+}
+
+export async function refreshSwapQuoteByProvider(
+  tatumGet: (path: string) => Promise<unknown>,
+  provider: SwapQuoteResult['provider'],
+  opts: Parameters<typeof fetchSwapQuote>[1],
+): Promise<SwapQuoteResult | null> {
+  const execOpts = await resolveSwapExecOpts(tatumGet, opts)
+  if (!execOpts) return null
+
+  switch (provider) {
+    case 'openocean':
+      return fetchOpenOceanSwapQuote(execOpts)
+    case 'lifi':
+      return fetchLifiSwapQuote(execOpts)
+    case 'tatum': {
+      const quotes = await fetchTatumSwapQuotes(tatumGet, execOpts)
+      return quotes[0] ?? null
+    }
+    default:
+      return null
+  }
 }
 
 export async function resolveSwapExecuteQuote(

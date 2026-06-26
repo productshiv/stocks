@@ -2,7 +2,12 @@ import { type TatumWalletsSdk, type WalletChain } from '@tatumio/wallet-sdk'
 import { type ClientRecord } from './walletStore.js'
 import { type SwapRouteUpdate } from './swapNormalize.js'
 import { runMpcSignJob } from './mpcSign.js'
-import { fetchAllSwapQuotes, fetchSwapQuote, type SwapQuoteResult } from './swap.js'
+import {
+  fetchAllSwapQuotes,
+  fetchSwapQuote,
+  refreshSwapQuoteByProvider,
+  type SwapQuoteResult,
+} from './swap.js'
 
 export { formatMpcSignError as formatPortalError } from './mpcSign.js'
 
@@ -29,6 +34,7 @@ export async function runSwapSignInBackground(opts: {
   approvalAddress?: string | null
   sellToken?: string | null
   sellAmountRaw?: string | null
+  quoteProvider?: SwapQuoteResult['provider'] | null
   quoteRefresh?: {
     side: 'buy' | 'sell'
     chain: string
@@ -44,6 +50,7 @@ export async function runSwapSignInBackground(opts: {
   let sellAmountRaw = opts.sellAmountRaw
   let altQuotes: SwapQuoteResult[] | null = null
   let altIndex = 0
+  let activeProvider: SwapQuoteResult['provider'] | null = opts.quoteProvider ?? null
 
   async function loadAltQuotes(): Promise<SwapQuoteResult[]> {
     if (!opts.quoteRefresh || !opts.tatumGet) return []
@@ -58,16 +65,37 @@ export async function runSwapSignInBackground(opts: {
     return altQuotes
   }
 
-  async function pullFreshRoute(): Promise<SwapRouteUpdate> {
+  async function pullFreshRoute(intent: 'refresh' | 'alternate'): Promise<SwapRouteUpdate> {
     if (!opts.quoteRefresh || !opts.tatumGet) {
       return { tx, approvalAddress, sellToken, sellAmountRaw }
     }
+
     const pool = await loadAltQuotes()
     if (pool.length === 0) {
       throw new Error('No market for this trade right now — try again or use a larger amount.')
     }
+
+    if (intent === 'alternate') {
+      altIndex += 1
+      activeProvider = pool[altIndex % pool.length]?.provider ?? activeProvider
+    } else if (!activeProvider) {
+      activeProvider = pool[0]?.provider ?? null
+    }
+
+    if (activeProvider) {
+      const fresh = await refreshSwapQuoteByProvider(opts.tatumGet, activeProvider, opts.quoteRefresh)
+      if (fresh?.transactionRequest) {
+        const route = toRouteUpdate(fresh)
+        tx = route.tx
+        approvalAddress = route.approvalAddress
+        sellToken = route.sellToken
+        sellAmountRaw = route.sellAmountRaw
+        return route
+      }
+    }
+
     const quote = pool[altIndex % pool.length]
-    altIndex += 1
+    activeProvider = quote.provider
     const route = toRouteUpdate(quote)
     tx = route.tx
     approvalAddress = route.approvalAddress

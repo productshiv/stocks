@@ -1,4 +1,4 @@
-import { TARGET_TRADE_CHAIN, USDC_BY_CHAIN } from './chains.js'
+import { TARGET_TRADE_CHAIN, USDC_BY_CHAIN, usdcDecimals } from './chains.js'
 import { normalizeSwapTransaction, toRawAmount } from './swapNormalize.js'
 
 const OPENOCEAN_BSC = 'https://open-api.openocean.finance/v4/bsc'
@@ -91,7 +91,7 @@ export async function fetchOpenOceanSwapQuote(opts: {
   const isBuy = opts.side === 'buy'
   const sellToken = isBuy ? usdc : opts.tokenContract
   const buyToken = isBuy ? opts.tokenContract : usdc
-  const sellDecimals = isBuy ? 6 : tokenDecimals
+  const sellDecimals = isBuy ? usdcDecimals(opts.chain) : tokenDecimals
   const amount = toRawAmount(opts.amount, sellDecimals)
 
   const params = new URLSearchParams({

@@ -193,7 +193,7 @@ export function formatRawAmount(raw: string, decimals: number): string {
 
 export function enrichQuoteDisplay(
   quote: {
-    provider: 'tatum' | 'lifi'
+    provider: 'tatum' | 'lifi' | 'openocean'
     fromAmount: string
     toAmount: string
     toAmountUsd: string | null

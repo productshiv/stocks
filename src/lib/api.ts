@@ -217,6 +217,7 @@ export async function executeSwap(opts: {
   side?: 'buy' | 'sell'
   tokenContract?: string
   amount?: string
+  quoteProvider?: SwapQuoteResponse['provider']
   onProgress?: (status: SwapJobResponse['status']) => void
 }): Promise<SwapExecuteResponse> {
   const res = await fetch('/api/swap/execute', {

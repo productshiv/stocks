@@ -58,6 +58,19 @@ export const USDC_BY_CHAIN: Record<string, string> = {
   'polygon-mainnet': '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
 }
 
+/** On-chain USDC decimals (BSC pegged USDC uses 18, most other chains use 6). */
+export const USDC_DECIMALS_BY_CHAIN: Record<string, number> = {
+  'bsc-mainnet': 18,
+  'ethereum-mainnet': 6,
+  'base-mainnet': 6,
+  'arb-one-mainnet': 6,
+  'polygon-mainnet': 6,
+}
+
+export function usdcDecimals(chain: string): number {
+  return USDC_DECIMALS_BY_CHAIN[chain] ?? 6
+}
+
 export const USDT_BY_CHAIN: Record<string, string> = {
   'bsc-mainnet': '0x55d398326f99059fF775485246999027B3197955',
   'ethereum-mainnet': '0xdac17f958d2ee523a2206206994597c13d831ec7',

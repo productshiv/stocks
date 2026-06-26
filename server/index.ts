@@ -816,6 +816,7 @@ app.post('/api/swap/execute', async (req, res) => {
     side: z.enum(['buy', 'sell']).optional(),
     tokenContract: z.string().optional(),
     amount: z.string().optional(),
+    quoteProvider: z.enum(['tatum', 'lifi', 'openocean']).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -836,6 +837,7 @@ app.post('/api/swap/execute', async (req, res) => {
   let approvalAddress = parsed.data.approvalAddress
   let sellToken = parsed.data.sellToken
   let sellAmountRaw = parsed.data.sellAmountRaw
+  let quoteProvider: 'tatum' | 'lifi' | 'openocean' | undefined = parsed.data.quoteProvider
 
   if (
     parsed.data.side
@@ -854,6 +856,7 @@ app.post('/api/swap/execute', async (req, res) => {
       approvalAddress = fresh.approvalAddress
       sellToken = fresh.sellToken
       sellAmountRaw = fresh.sellAmountRaw
+      quoteProvider = fresh.provider
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Could not prepare swap transaction',
@@ -894,6 +897,7 @@ app.post('/api/swap/execute', async (req, res) => {
     approvalAddress,
     sellToken,
     sellAmountRaw,
+    quoteProvider,
     quoteRefresh,
     tatumGet: tatum,
   })

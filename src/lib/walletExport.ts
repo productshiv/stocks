@@ -2,6 +2,7 @@ import {
   reconstructPrivateKey,
 } from '@tatumio/wallet-sdk'
 import { decrypt, encrypt, type EncryptedPayload } from './crypto'
+import { evmAddressFromPrivateKey } from './evmAddress'
 import { readJsonResponse } from './api'
 import type { WalletBackupRef } from '../contexts/AuthContext'
 
@@ -21,10 +22,16 @@ export interface ExportPrepareResponse {
 
 export interface ExportedKeys {
   evmPrivateKey: string | null
+  /** Gasless smart-wallet address shown in the app — funds live here, not on the owner EOA. */
+  evmSmartWalletAddress: string | null
+  /** Address MetaMask shows when you import evmPrivateKey. */
+  evmOwnerAddress: string | null
   solanaPrivateKey: string | null
-  evmAddress: string | null
   solanaAddress: string | null
   retrofittedBackup: boolean
+  /** Wallet IDs to pass to finalizeExportedWallet after moving funds. */
+  walletIdsToFinalize: string[]
+  exportFinalized: boolean
 }
 
 /** Tatum backup shares may be JSON or base64-encoded JSON — reconstruct expects a JSON string. */
@@ -246,7 +253,7 @@ export async function exportWalletPrivateKeys(opts: {
 
   let evmPrivateKey: string | null = null
   let solanaPrivateKey: string | null = null
-  let evmAddress: string | null = null
+  let evmSmartWalletAddress: string | null = null
   let solanaAddress: string | null = null
 
   const wallets = [...prepare.wallets].sort((a, b) => {
@@ -267,7 +274,7 @@ export async function exportWalletPrivateKeys(opts: {
       })
       if (wallet.curve === 'SECP256K1') {
         evmPrivateKey = privateKey.startsWith('0x') ? privateKey : `0x${privateKey}`
-        evmAddress = wallet.address
+        evmSmartWalletAddress = wallet.address
       } else {
         solanaPrivateKey = privateKey
         solanaAddress = wallet.address
@@ -284,19 +291,19 @@ export async function exportWalletPrivateKeys(opts: {
     throw new Error('Could not reconstruct EVM private key — check your password and try again')
   }
 
-  await completeWalletExport(
-    opts.walletBackup.clientId,
-    prepare.wallets
-      .filter(w => w.curve === 'SECP256K1' || solanaPrivateKey)
-      .map(w => w.walletId),
-  )
+  const walletIdsToFinalize = prepare.wallets
+    .filter(w => w.curve === 'SECP256K1' || solanaPrivateKey)
+    .map(w => w.walletId)
 
   return {
     evmPrivateKey,
     solanaPrivateKey,
-    evmAddress,
+    evmSmartWalletAddress,
+    evmOwnerAddress: evmAddressFromPrivateKey(evmPrivateKey),
     solanaAddress,
     retrofittedBackup: backup.retrofitted,
+    walletIdsToFinalize,
+    exportFinalized: false,
     backupShares: backup.retrofitted
       ? { secp256k1: backup.secp256k1, ed25519: backup.ed25519 }
       : undefined,
@@ -344,6 +351,10 @@ export async function prepareWalletExport(
   }
 
   throw new Error('Export prepare is still running — try again in a moment')
+}
+
+export async function finalizeExportedWallet(clientId: string, walletIds: string[]): Promise<void> {
+  await completeWalletExport(clientId, walletIds)
 }
 
 export async function completeWalletExport(clientId: string, walletIds: string[]): Promise<void> {

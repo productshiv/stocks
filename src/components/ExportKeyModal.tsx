@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
   exportWalletPrivateKeys,
+  finalizeExportedWallet,
   persistRetrofitBackupShares,
   type ExportedKeys,
 } from '../lib/walletExport'
@@ -21,6 +22,7 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
   const [error, setError] = useState('')
   const [keys, setKeys] = useState<ExportedKeys | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  const [finalizing, setFinalizing] = useState(false)
 
   const isLegacyWallet = !walletBackup?.encryptedBackupShares?.secp256k1
     || !walletBackup?.encryptedBackupShares?.ed25519
@@ -57,6 +59,20 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
       setStatus('')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleFinalize() {
+    if (!walletBackup?.clientId || !keys?.walletIdsToFinalize.length) return
+    setFinalizing(true)
+    setError('')
+    try {
+      await finalizeExportedWallet(walletBackup.clientId, keys.walletIdsToFinalize)
+      setKeys({ ...keys, exportFinalized: true })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not disable in-app wallet')
+    } finally {
+      setFinalizing(false)
     }
   }
 
@@ -98,7 +114,8 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   <li>Anyone with these keys can steal all funds</li>
                   <li>Never share them or paste into untrusted sites</li>
                   <li>Import into MetaMask (EVM) or Phantom (Solana) to move funds manually</li>
-                  <li>Export disables in-app MPC signing for this wallet</li>
+                  <li>Export disables in-app MPC signing only after you click &quot;Disable in-app wallet&quot;</li>
+                  <li>Gasless wallets: funds sit at your app address, not the MetaMask address from this key</li>
                 </ul>
               </div>
               {isLegacyWallet && (
@@ -167,10 +184,26 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   Backup shares were created from your legacy wallet and saved for future use.
                 </p>
               )}
+              {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 space-y-2">
+                  <p className="text-amber-200 text-sm font-medium">Gasless smart wallet — read this</p>
+                  <p className="text-ink-muted text-xs leading-relaxed">
+                    Your USDC is at the <strong className="text-ink-secondary">app / smart-wallet address</strong> below.
+                    MetaMask will show a <strong className="text-ink-secondary">different owner address</strong> when you import the key — that is normal.
+                    Move funds in the app (bridge or withdraw) <em>before</em> disabling the in-app wallet.
+                  </p>
+                  <p className="text-ink-muted text-[11px] font-mono break-all">
+                    Funds: {keys.evmSmartWalletAddress}
+                  </p>
+                  <p className="text-ink-muted text-[11px] font-mono break-all">
+                    MetaMask owner: {keys.evmOwnerAddress}
+                  </p>
+                </div>
+              )}
               {keys.evmPrivateKey && (
                 <KeyBlock
                   label="EVM private key"
-                  hint={keys.evmAddress ? `Address: ${keys.evmAddress}` : 'Use in MetaMask → Import account'}
+                  hint="Import into MetaMask — this controls the owner EOA, not the smart-wallet balance directly"
                   value={keys.evmPrivateKey}
                   copied={copied === 'evm'}
                   onCopy={() => { void copyValue('evm', keys.evmPrivateKey!) }}
@@ -185,9 +218,25 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   onCopy={() => { void copyValue('sol', keys.solanaPrivateKey!) }}
                 />
               )}
+              {error && (
+                <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>
+              )}
               <p className="text-ink-muted text-[11px] leading-relaxed">
                 Keys are shown only in this session. Close this window when done — they are not saved in the app.
               </p>
+              {!keys.exportFinalized && keys.walletIdsToFinalize.length > 0 && (
+                <button
+                  type="button"
+                  disabled={finalizing}
+                  onClick={() => { void handleFinalize() }}
+                  className="w-full border border-loss/40 text-loss hover:bg-loss-muted/30 disabled:opacity-40 font-medium py-2.5 rounded-xl text-sm transition-all"
+                >
+                  {finalizing ? 'Disabling…' : 'Disable in-app wallet (after funds moved)'}
+                </button>
+              )}
+              {keys.exportFinalized && (
+                <p className="text-ink-muted text-xs text-center">In-app MPC wallet disabled.</p>
+              )}
               <button type="button" onClick={onClose} className="w-full btn-ghost border border-hairline">
                 Done
               </button>

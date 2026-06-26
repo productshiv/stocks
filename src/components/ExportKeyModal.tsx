@@ -7,7 +7,7 @@ import {
   persistRetrofitBackupShares,
   type ExportedKeys,
 } from '../lib/walletExport'
-import { rescueUsdcFromSmartWallet } from '../lib/bscAaRescue'
+import { rescueUsdcFromSmartWallet, canRescueUsdcOnBsc, BSC_RESCUE_BLOCKED_MESSAGE } from '../lib/bscAaRescue'
 import { explorerTxUrl } from '../lib/chains'
 import { decrypt } from '../lib/crypto'
 import { executeWithdraw, fetchPortfolioAllChains } from '../lib/api'
@@ -36,6 +36,13 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
 
   const isLegacyWallet = !walletBackup?.encryptedBackupShares?.secp256k1
     || !walletBackup?.encryptedBackupShares?.ed25519
+
+  const rescueAvailable = keys?.evmOwnerAddress && keys?.evmSmartWalletAddress
+    ? canRescueUsdcOnBsc(keys.evmOwnerAddress, keys.evmSmartWalletAddress)
+    : false
+
+  const ownerMatchesAppAddress = keys?.evmOwnerAddress && keys?.evmSmartWalletAddress
+    && keys.evmOwnerAddress.toLowerCase() === keys.evmSmartWalletAddress.toLowerCase()
 
   async function handleExport() {
     if (!walletBackup?.clientId) {
@@ -253,20 +260,23 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
               )}
               {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 space-y-2">
-                  <p className="text-amber-200 text-sm font-medium">Gasless smart wallet — read this</p>
+                  <p className="text-amber-200 text-sm font-medium">SDK export is correct — two addresses</p>
                   <p className="text-ink-muted text-xs leading-relaxed">
-                    Your USDC is at the <strong className="text-ink-secondary">app address</strong> below — not your MetaMask owner address.
-                    BscScan shows it as a plain address with <strong className="text-ink-secondary">no contract code</strong> until the first gasless transaction deploys it; that is normal.
+                    Tatum&apos;s <code className="text-[10px]">reconstructPrivateKey</code> returns the full MPC owner key (MetaMask address).
+                    Your app shows a <strong className="text-ink-secondary">gasless wallet address</strong> where deposits land — not the same as the exported key.
+                    BscScan shows no contract until the first transaction on that chain; that is normal.
                   </p>
-                  <p className="text-ink-muted text-xs leading-relaxed">
-                    Try <strong className="text-ink-secondary">Withdraw with MPC password</strong> first (uses Tatum signing shares).
-                    If that fails, use Rescue USDC (owner key + Pimlico bundler).
+                  {!ownerMatchesAppAddress && (
+                    <p className="text-ink-muted text-xs leading-relaxed">
+                      On BNB Chain, only <strong className="text-ink-secondary">Tatum&apos;s MPC signer</strong> can move funds from the app address today.
+                      Rescue via Pimlico only works if we know Tatum&apos;s smart-wallet factory — yours does not match standard layouts.
+                    </p>
+                  )}
+                  <p className="text-ink-muted text-[11px] font-mono break-all">
+                    App / funds: {keys.evmSmartWalletAddress}
                   </p>
                   <p className="text-ink-muted text-[11px] font-mono break-all">
-                    Funds: {keys.evmSmartWalletAddress}
-                  </p>
-                  <p className="text-ink-muted text-[11px] font-mono break-all">
-                    MetaMask owner: {keys.evmOwnerAddress}
+                    Exported key / MetaMask: {keys.evmOwnerAddress}
                   </p>
                 </div>
               )}
@@ -318,7 +328,7 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   </a>
                 </p>
               )}
-              {keys.evmSmartWalletAddress && keys.evmOwnerAddress && !mpcTx && !rescueTx && (
+              {keys.evmSmartWalletAddress && keys.evmOwnerAddress && !mpcTx && !rescueTx && !ownerMatchesAppAddress && (
                 <button
                   type="button"
                   disabled={mpcWithdrawing || !exportPassword}
@@ -328,7 +338,7 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   {mpcWithdrawing ? 'Withdrawing via MPC…' : 'Withdraw USDC with MPC password'}
                 </button>
               )}
-              {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && !rescueTx && !mpcTx && (
+              {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && !rescueTx && !mpcTx && rescueAvailable && (
                 <button
                   type="button"
                   disabled={rescuing}
@@ -337,6 +347,11 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                 >
                   {rescuing ? 'Rescuing USDC…' : 'Rescue USDC to MetaMask (BNB Chain)'}
                 </button>
+              )}
+              {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && !rescueAvailable && !ownerMatchesAppAddress && !mpcTx && !rescueTx && (
+                <p className="text-ink-muted text-[11px] leading-relaxed rounded-xl border border-hairline px-3 py-2">
+                  {BSC_RESCUE_BLOCKED_MESSAGE}
+                </p>
               )}
               <p className="text-ink-muted text-[11px] leading-relaxed">
                 Keys are shown only in this session. Close this window when done — they are not saved in the app.

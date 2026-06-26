@@ -54,7 +54,19 @@ function normalizeAddress(addr: string): Address {
   return getAddress(addr)
 }
 
-/** Brute-force common Alchemy smart-account layouts until one matches the app wallet address. */
+/** True when we can predict the gasless wallet layout from owner + app address. */
+export function canRescueUsdcOnBsc(ownerAddress: string, smartWalletAddress: string): boolean {
+  try {
+    return detectSmartAccount(
+      normalizeAddress(ownerAddress),
+      normalizeAddress(smartWalletAddress),
+    ) != null
+  } catch {
+    return false
+  }
+}
+
+/** Brute-force known Alchemy layouts — Tatum may use a different factory (no match). */
 export function detectSmartAccount(
   ownerAddress: Address,
   smartWalletAddress: Address,
@@ -107,56 +119,6 @@ export function detectSmartAccount(
   }
 
   return null
-}
-
-function* defaultAccountCandidates(): Generator<AccountCandidate> {
-  const lightVersions = Object.keys(AccountVersionRegistry.LightAccount) as LightAccountVersion<'LightAccount'>[]
-  for (const version of lightVersions) {
-    for (let salt = 0n; salt <= 8n; salt++) {
-      yield { kind: 'light', version, salt }
-    }
-  }
-  for (let salt = 0n; salt <= 8n; salt++) {
-    yield { kind: 'multi-owner-light', salt }
-  }
-  for (const implementation of [DefaultAddress.SMAV2_BYTECODE, DefaultAddress.SMAV2_STORAGE, DefaultAddress.SMAV2_7702]) {
-    for (let salt = 0n; salt <= 8n; salt++) {
-      yield { kind: 'modular-v2-sma', salt, implementation }
-      for (let entityId = 0; entityId <= 4; entityId++) {
-        yield { kind: 'modular-v2-ma', salt, implementation, entityId }
-      }
-    }
-  }
-}
-
-function candidateKey(c: AccountCandidate): string {
-  switch (c.kind) {
-    case 'light':
-      return `light:${c.version}:${c.salt.toString()}`
-    case 'multi-owner-light':
-      return `mol:${c.salt.toString()}`
-    case 'modular-v2-sma':
-      return `sma:${c.implementation}:${c.salt.toString()}`
-    case 'modular-v2-ma':
-      return `ma:${c.implementation}:${c.salt.toString()}:${c.entityId}`
-  }
-}
-
-function* rescueCandidates(
-  owner: Address,
-  target: Address,
-): Generator<AccountCandidate> {
-  const detected = detectSmartAccount(owner, target)
-  if (detected) yield detected
-  const seen = new Set<string>()
-  if (detected) seen.add(candidateKey(detected))
-  for (const candidate of defaultAccountCandidates()) {
-    const id = candidateKey(candidate)
-    if (!seen.has(id)) {
-      seen.add(id)
-      yield candidate
-    }
-  }
 }
 
 async function buildSmartAccount(
@@ -238,6 +200,13 @@ async function readBnbBalance(client: ReturnType<typeof bscPublicClient>, holder
   return client.getBalance({ address: holder })
 }
 
+export const BSC_RESCUE_BLOCKED_MESSAGE =
+  'Tatum SDK export is working — it returns your owner MPC key (MetaMask address). '
+  + 'Your USDC sits on a separate gasless app address that only Tatum\'s signer can move on BNB Chain today. '
+  + 'Their BSC account-abstraction relay is not enabled, and we cannot guess their smart-wallet factory '
+  + '(Pimlico errors like "AA14 initCode must return sender" mean every guess deployed the wrong contract type). '
+  + 'Ask Tatum support to enable BSC signing for your client or tell you the smart-account factory for a manual rescue.'
+
 export interface RescueUsdcOpts {
   evmPrivateKey: Hex
   smartWalletAddress: Address
@@ -255,6 +224,11 @@ export async function rescueUsdcFromSmartWallet(opts: RescueUsdcOpts): Promise<R
   const owner = privateKeyToAccount(opts.evmPrivateKey)
   const smartWalletAddress = normalizeAddress(opts.smartWalletAddress)
   const recipientAddress = normalizeAddress(opts.recipientAddress)
+
+  const detected = detectSmartAccount(owner.address, smartWalletAddress)
+  if (!detected) {
+    throw new Error(BSC_RESCUE_BLOCKED_MESSAGE)
+  }
 
   const publicClient = bscPublicClient()
   const apiKey = pimlicoApiKey()
@@ -279,45 +253,25 @@ export async function rescueUsdcFromSmartWallet(opts: RescueUsdcOpts): Promise<R
     args: [recipientAddress, usdcRaw],
   })
 
-  const candidates = [...rescueCandidates(owner.address, smartWalletAddress)]
-  opts.onProgress?.(
-    candidates[0] && detectSmartAccount(owner.address, smartWalletAddress)
-      ? 'Matched smart-wallet type — submitting transfer…'
-      : 'No standard match — trying account-abstraction layouts (this can take a minute)…',
-  )
+  opts.onProgress?.('Submitting UserOperation to BNB Chain…')
 
-  let lastErr: unknown
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i]!
-    if (i > 0 && i % 5 === 0) {
-      opts.onProgress?.(`Trying layout ${i + 1}/${candidates.length}…`)
-    }
-    try {
-      const account = await buildSmartAccount(candidate, publicClient, owner, smartWalletAddress)
-      const bundlerClient = createBundlerClient({
-        client: publicClient,
-        transport: http(pimlicoBundlerUrl(apiKey)),
-        account,
-      })
-      const userOperationHash = await bundlerClient.sendUserOperation({
-        calls: [{ to: BSC_USDC, data: transferData, value: 0n }],
-      })
-      opts.onProgress?.('Waiting for confirmation…')
-      await bundlerClient.waitForUserOperationReceipt({ hash: userOperationHash })
-      return {
-        userOperationHash,
-        amountRaw: usdcRaw,
-        recipientAddress,
-      }
-    } catch (err) {
-      lastErr = err
-    }
+  const account = await buildSmartAccount(detected, publicClient, owner, smartWalletAddress)
+  const bundlerClient = createBundlerClient({
+    client: publicClient,
+    transport: http(pimlicoBundlerUrl(apiKey)),
+    account,
+  })
+
+  const userOperationHash = await bundlerClient.sendUserOperation({
+    calls: [{ to: BSC_USDC, data: transferData, value: 0n }],
+  })
+
+  opts.onProgress?.('Waiting for confirmation…')
+  await bundlerClient.waitForUserOperationReceipt({ hash: userOperationHash })
+
+  return {
+    userOperationHash,
+    amountRaw: usdcRaw,
+    recipientAddress,
   }
-
-  const hint = lastErr instanceof Error ? lastErr.message.slice(0, 180) : 'bundler rejected all layouts'
-  throw new Error(
-    'Could not move USDC with your exported owner key — your app address has no contract on BNB Chain yet '
-    + '(normal for gasless wallets) but Tatum\'s layout did not match standard types. '
-    + 'Try "Withdraw with MPC password" below first. (' + hint + ')',
-  )
 }

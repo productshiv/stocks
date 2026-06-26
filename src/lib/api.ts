@@ -5,18 +5,21 @@ async function apiFetch<T>(path: string): Promise<T> {
   return readJsonResponse<T>(res, path)
 }
 
-async function readJsonResponse<T>(res: Response, path = 'API'): Promise<T> {
+export async function readJsonResponse<T>(res: Response, path = 'API'): Promise<T> {
   const text = await res.text()
   const trimmed = text.trim()
   if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
     if (res.status === 502 || res.status === 504) {
       const isQuote = path.includes('/swap/quote')
       const isExecute = path.includes('/swap/execute') || path.includes('/swap/job')
+      const isExport = path.includes('/wallet/export')
       const hint = isQuote
         ? 'getting a price took too long — try again'
         : isExecute
           ? 'completing your order can take up to a minute — try again'
-          : 'try again'
+          : isExport
+            ? 'export can take up to a minute — wait for deploy to finish, then try again'
+            : 'try again'
       throw new Error(`${path} timed out (${res.status}) — ${hint}`)
     }
     throw new Error(

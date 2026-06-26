@@ -13,6 +13,7 @@ export interface ExportWalletPrepared {
 
 export interface PrepareWalletExportResult {
   ejectableUntil: string | null
+  sessionToken: string
   wallets: ExportWalletPrepared[]
 }
 
@@ -102,7 +103,7 @@ export async function prepareWalletExport(
     throw new Error('No exportable wallets found')
   }
 
-  return { ejectableUntil, wallets: prepared }
+  return { ejectableUntil, sessionToken, wallets: prepared }
 }
 
 export async function completeWalletExport(

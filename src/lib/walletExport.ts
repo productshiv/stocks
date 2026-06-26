@@ -1,11 +1,17 @@
-import { reconstructPrivateKey } from '@tatumio/wallet-sdk'
+import {
+  TatumWalletsSdk,
+  reconstructPrivateKey,
+  type ClientDetails,
+} from '@tatumio/wallet-sdk'
 import { decrypt, encrypt, type EncryptedPayload } from './crypto'
+import { readJsonResponse } from './api'
 import type { WalletBackupRef } from '../contexts/AuthContext'
 
 const BACKUP_KEY = 'tatum_wallet_backup'
 
 export interface ExportPrepareResponse {
   ejectableUntil: string | null
+  sessionToken: string
   wallets: Array<{
     curve: 'SECP256K1' | 'ED25519'
     walletId: string
@@ -47,40 +53,48 @@ async function decryptPortalBackupShare(
   return ciphertext
 }
 
-async function retrofitBackupShares(opts: {
-  clientId: string
+function signingSharesToGenerateResponse(
+  details: ClientDetails,
+  signing: { secp256k1: string; ed25519: string },
+): string {
+  const secpWallet = details.wallets?.find(w => w.curve === 'SECP256K1')
+  const edWallet = details.wallets?.find(w => w.curve === 'ED25519')
+  return JSON.stringify({
+    SECP256K1: {
+      share: signing.secp256k1,
+      id: secpWallet?.signingSharePairs?.[0]?.id ?? secpWallet?.id ?? '',
+    },
+    ED25519: {
+      share: signing.ed25519,
+      id: edWallet?.signingSharePairs?.[0]?.id ?? edWallet?.id ?? '',
+    },
+  })
+}
+
+/** Derive backup shares from signing shares in-browser (avoids posting large MPC payloads to our API). */
+async function retrofitBackupSharesClient(opts: {
+  sessionToken: string
   secp256k1Share: string
   ed25519Share: string
 }): Promise<{ secp256k1: string; ed25519: string }> {
-  const res = await fetch('/api/wallet/export/retrofit-backup', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      clientId: opts.clientId,
-      secp256k1Share: opts.secp256k1Share,
-      ed25519Share: opts.ed25519Share,
-    }),
+  const sdk = new TatumWalletsSdk()
+  const client = sdk.initClient({ token: opts.sessionToken })
+  const details = await client.getClientDetails()
+  const generateResponse = signingSharesToGenerateResponse(details, {
+    secp256k1: opts.secp256k1Share,
+    ed25519: opts.ed25519Share,
   })
-  const data = await res.json() as {
-    secp256k1BackupShare?: string
-    ed25519BackupShare?: string
-    error?: string
+  const backup = await client.backupWallet({ body: { generateResponse } })
+  const secp256k1 = backup.SECP256K1?.share
+  const ed25519 = backup.ED25519?.share
+  if (!secp256k1 || !ed25519) {
+    throw new Error('Could not create backup shares from your signing key — try again or contact support')
   }
-  if (!res.ok) {
-    throw new Error(data.error ?? 'Could not create backup shares for this legacy wallet')
-  }
-  if (!data.secp256k1BackupShare || !data.ed25519BackupShare) {
-    throw new Error('Backup retrofit did not return both curve shares')
-  }
-  return {
-    secp256k1: data.secp256k1BackupShare,
-    ed25519: data.ed25519BackupShare,
-  }
+  return { secp256k1, ed25519 }
 }
 
 async function resolveBackupShares(opts: {
   password: string
-  clientId: string
   walletBackup: WalletBackupRef
   prepare: ExportPrepareResponse
 }): Promise<{ secp256k1: string; ed25519: string; retrofitted: boolean }> {
@@ -106,8 +120,8 @@ async function resolveBackupShares(opts: {
     throw new Error('Could not decrypt your wallet shares — check your password')
   }
 
-  const retro = await retrofitBackupShares({
-    clientId: opts.clientId,
+  const retro = await retrofitBackupSharesClient({
+    sessionToken: opts.prepare.sessionToken,
     secp256k1Share: secpSigning,
     ed25519Share: edSigning,
   })
@@ -143,7 +157,6 @@ export async function exportWalletPrivateKeys(opts: {
   const prepare = await prepareWalletExport(opts.walletBackup.clientId)
   const backup = await resolveBackupShares({
     password: opts.password,
-    clientId: opts.walletBackup.clientId,
     walletBackup: opts.walletBackup,
     prepare,
   })
@@ -192,9 +205,7 @@ export async function prepareWalletExport(clientId: string): Promise<ExportPrepa
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clientId }),
   })
-  const data = await res.json() as ExportPrepareResponse & { error?: string }
-  if (!res.ok) throw new Error(data.error ?? 'Export prepare failed')
-  return data
+  return readJsonResponse<ExportPrepareResponse>(res, '/api/wallet/export/prepare')
 }
 
 export async function completeWalletExport(clientId: string, walletIds: string[]): Promise<void> {
@@ -203,6 +214,5 @@ export async function completeWalletExport(clientId: string, walletIds: string[]
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clientId, walletIds }),
   })
-  const data = await res.json() as { ok?: boolean; error?: string }
-  if (!res.ok) throw new Error(data.error ?? 'Export complete failed')
+  await readJsonResponse<{ ok: boolean }>(res, '/api/wallet/export/complete')
 }

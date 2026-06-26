@@ -342,7 +342,14 @@ export async function executeWithdraw(opts: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(opts),
   })
-  return readJsonResponse<{ transactionHash: string }>(res, 'Withdraw')
+  const started = await readJsonResponse<SwapExecuteStartResponse | { transactionHash: string }>(res, 'Withdraw')
+
+  if ('transactionHash' in started && started.transactionHash) {
+    return { transactionHash: started.transactionHash }
+  }
+
+  const { jobId } = started as SwapExecuteStartResponse
+  return pollSignJob(jobId, undefined, 120_000)
 }
 
 // Legacy external Uniswap links (prefer in-app SwapModal)

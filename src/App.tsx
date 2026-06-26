@@ -31,7 +31,7 @@ function isBridgeDismissed(actionId: number): boolean {
 }
 
 function AppInner() {
-  const [nav, setNav] = useState<NavKey>('crypto')
+  const [nav, setNav] = useState<NavKey>('home')
   const [depositOpen, setDepositOpen] = useState(false)
   const [setupActive, setSetupActive] = useState(false)
   const [bridgeAction, setBridgeAction] = useState<DepositAction | null>(null)
@@ -114,8 +114,6 @@ function AppInner() {
 
         <div className="flex-1 min-w-0 flex flex-col">
           <TopBar
-            nav={nav}
-            onNavigate={handleNavigate}
             onDeposit={() => setDepositOpen(true)}
             notifications={notifications}
             unreadCount={unreadCount}
@@ -137,8 +135,8 @@ function AppInner() {
               <StockDetailPage stock={selectedStock} />
             ) : (
               <>
-                {page === 'markets'   && <MarketsPage />}
-                {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => handleNavigate('crypto')} />}
+                {page === 'markets'   && <MarketsPage nav={nav} />}
+                {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => handleNavigate('home')} />}
                 {page === 'wallet'    && (
                   <WalletPage
                     onDeposit={() => setDepositOpen(true)}

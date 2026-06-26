@@ -1,39 +1,59 @@
-import { useState } from 'react'
 import AssetCard from '../components/AssetCard'
 import { useStocks } from '../hooks/useStocks'
 import { useUI } from '../contexts/UIContext'
 import { formatChange } from '../lib/assets'
+import {
+  MARKET_SECTIONS,
+  matchesMarketCategory,
+} from '../lib/assetCategories'
+import { marketCategoryForNav, marketsPageTitle, type NavKey } from '../lib/nav'
+import type { Stock } from '../types'
 
-const SECTORS = ['All', 'Stocks', 'Crypto', 'Stablecoin']
-const SECTOR_MAP: Record<string, string> = { Stocks: 'xStocks' }
+interface MarketsPageProps {
+  nav: NavKey
+}
 
-export default function MarketsPage() {
+export default function MarketsPage({ nav }: MarketsPageProps) {
   const { stocks, loading, error, lastRefresh, flashMap, reload } = useStocks()
-  const { search, setSearch, openStock } = useUI()
-  const [sector, setSector] = useState('All')
+  const { search, openStock } = useUI()
+  const categoryFilter = marketCategoryForNav(nav)
+  const pageTitle = marketsPageTitle(nav)
 
-  const filtered = stocks.filter(s => {
-    const sectorKey = SECTOR_MAP[sector] ?? sector
-    const matchSector = sector === 'All' || s.sector === sectorKey
-    const matchSearch =
-      !search ||
-      s.symbol.toLowerCase().includes(search.toLowerCase()) ||
-      s.name.toLowerCase().includes(search.toLowerCase())
-    return matchSector && matchSearch
-  })
+  const matchesSearch = (s: Stock) =>
+    !search
+    || s.symbol.toLowerCase().includes(search.toLowerCase())
+    || s.name.toLowerCase().includes(search.toLowerCase())
 
-  const priced = stocks.filter(s => s.price !== null)
+  const filtered = stocks.filter(s =>
+    matchesMarketCategory(s, categoryFilter) && matchesSearch(s),
+  )
+
+  const sections = categoryFilter === 'all'
+    ? MARKET_SECTIONS
+        .map(section => ({
+          ...section,
+          items: stocks.filter(s =>
+            matchesMarketCategory(s, section.key) && matchesSearch(s),
+          ),
+        }))
+        .filter(section => section.items.length > 0)
+    : [{ key: categoryFilter, label: pageTitle, items: filtered }]
+
+  const priced = filtered.filter(s => s.price !== null)
   const withChange = priced.filter(s => s.change24h !== null)
   const gainers = [...withChange].sort((a, b) => (b.change24h ?? 0) - (a.change24h ?? 0))[0]
   const losers = [...withChange].sort((a, b) => (a.change24h ?? 0) - (b.change24h ?? 0))[0]
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
-      {/* Title */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-h2 font-bold font-display">Markets</h1>
-          <p className="text-ink-secondary text-sm mt-1">Every tradable asset in one live feed.</p>
+          <h1 className="text-h2 font-bold font-display">{pageTitle}</h1>
+          <p className="text-ink-secondary text-sm mt-1">
+            {categoryFilter === 'all'
+              ? 'Stocks, crypto, ETFs, and indices — one live feed.'
+              : `Browse ${pageTitle.toLowerCase()} with live prices.`}
+          </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-ink-muted">
           {lastRefresh && <span>Updated {lastRefresh.toLocaleTimeString()}</span>}
@@ -48,52 +68,17 @@ export default function MarketsPage() {
         </div>
       </div>
 
-      {/* Stat strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard label="Listed Assets" value={stocks.length > 0 ? String(stocks.length) : '—'} loading={loading} />
+        <StatCard label="Listed Assets" value={filtered.length > 0 ? String(filtered.length) : '—'} loading={loading} />
         <StatCard label="Live Prices" value={priced.length > 0 ? String(priced.length) : '—'} loading={loading} />
         <StatCard label="Top Gainer" value={gainers?.symbol ?? '—'} sub={gainers?.change24h != null ? formatChange(gainers.change24h) : ''} subColor="text-gain" loading={loading} />
         <StatCard label="Top Loser" value={losers?.symbol ?? '—'} sub={losers?.change24h != null ? formatChange(losers.change24h) : ''} subColor="text-loss" loading={loading} />
-      </div>
-
-      {/* Controls */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-        <div className="relative flex-shrink-0">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
-            <circle cx="6" cy="6" r="4.5" stroke="currentColor" strokeWidth="1.2" />
-            <path d="M9.5 9.5L12 12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-          </svg>
-          <input
-            type="text"
-            placeholder="Search assets…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className="input-elegant pl-8 w-52 py-2"
-          />
-        </div>
-
-        <div className="flex gap-1.5 flex-wrap">
-          {SECTORS.map(s => (
-            <button
-              key={s}
-              onClick={() => setSector(s)}
-              className={`text-caption px-3 py-1.5 rounded-full border font-medium transition-all ${
-                sector === s
-                  ? 'bg-primary-muted border-primary/40 text-primary shadow-glow'
-                  : 'border-hairline text-ink-muted hover:border-hairline-strong hover:text-ink-secondary bg-surface-card/50'
-              }`}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
       </div>
 
       {error && (
         <div className="bg-loss-muted border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm">{error}</div>
       )}
 
-      {/* Card grid */}
       {loading && stocks.length === 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} />)}
@@ -101,21 +86,32 @@ export default function MarketsPage() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-20 text-ink-muted">
           <p className="text-3xl mb-2">🔍</p>
-          <p>No assets match your filters</p>
+          <p>No assets match your search</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map(stock => (
-            <AssetCard
-              key={stock.contract}
-              stock={stock}
-              flash={flashMap[stock.symbol]}
-              onSelect={() => openStock(stock)}
-            />
+        <div className="space-y-10">
+          {sections.map(section => (
+            <section key={section.key}>
+              {categoryFilter === 'all' && (
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-lg font-semibold font-display text-ink-primary">{section.label}</h2>
+                  <span className="text-ink-muted text-xs">{section.items.length} assets</span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {section.items.map(stock => (
+                  <AssetCard
+                    key={stock.contract}
+                    stock={stock}
+                    flash={flashMap[stock.symbol]}
+                    onSelect={() => openStock(stock)}
+                  />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}
-
     </div>
   )
 }

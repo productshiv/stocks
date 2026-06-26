@@ -1,29 +1,20 @@
 import { useState, useRef, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUI } from '../contexts/UIContext'
-import { pageForNav, type NavKey } from '../lib/nav'
 import type { AppNotification } from '../types'
 import { NotificationBell, NotificationPanel } from './NotificationToasts'
 import ThemeToggle from './ThemeToggle'
 import StonksLogo from './StonksLogo'
 
 interface TopBarProps {
-  nav: NavKey
-  onNavigate: (key: NavKey) => void
   onDeposit: () => void
   notifications?: AppNotification[]
   unreadCount?: number
   onMarkAllRead?: () => void
 }
 
-const TOP_LINKS: { key: NavKey; label: string }[] = [
-  { key: 'crypto', label: 'Markets' },
-  { key: 'watchlist', label: 'Watchlist' },
-  { key: 'portfolio', label: 'Portfolio' },
-]
-
 export default function TopBar({
-  nav, onNavigate, onDeposit,
+  onDeposit,
   notifications = [], unreadCount = 0, onMarkAllRead,
 }: TopBarProps) {
   const { user, signIn, signOut, loading } = useAuth()
@@ -32,8 +23,6 @@ export default function TopBar({
   const [notifOpen, setNotifOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
-
-  const currentPage = pageForNav(nav)
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -46,54 +35,31 @@ export default function TopBar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-hairline bg-panel backdrop-blur-2xl">
-      <div className="px-4 h-14 flex items-center gap-4">
-        {/* Mobile logo (sidebar hidden on small screens) */}
+      <div className="px-4 h-14 flex items-center gap-3">
         <div className="flex lg:hidden items-center flex-shrink-0 min-w-0">
           <StonksLogo variant="compact" size="md" />
         </div>
 
-        {/* Top nav */}
-        <nav className="flex items-center gap-1">
-          {TOP_LINKS.map(({ key, label }) => {
-            const active = pageForNav(key) === currentPage
-            return (
-              <button
-                key={key}
-                onClick={() => onNavigate(key)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                  active
-                    ? 'bg-primary-muted text-primary border border-primary/30'
-                    : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover border border-transparent'
-                }`}
-              >
-                {label}
-              </button>
-            )
-          })}
-          <div className="hidden sm:flex items-center gap-1.5 ml-2">
-            <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
-            <span className="text-ink-muted text-caption">Live</span>
-          </div>
-        </nav>
-
-        {/* Centered search */}
-        <div className="flex-1 flex justify-center px-2">
-          <div className="relative w-full max-w-md hidden sm:block">
+        <div className="flex-1 min-w-0 flex items-center gap-3">
+          <div className="relative flex-1 max-w-3xl">
             <svg width="15" height="15" viewBox="0 0 14 14" fill="none" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
               <circle cx="6" cy="6" r="4.5" stroke="currentColor" strokeWidth="1.2" />
               <path d="M9.5 9.5L12 12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
             </svg>
             <input
               type="text"
-              placeholder="Search stocks, ETFs, markets…"
+              placeholder="Search stocks, ETFs, indices, crypto…"
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full bg-surface-raised/70 border border-hairline rounded-full pl-9 pr-4 py-2 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15 transition-colors"
             />
           </div>
+          <div className="hidden sm:flex items-center gap-1.5 flex-shrink-0">
+            <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
+            <span className="text-ink-muted text-caption">Live</span>
+          </div>
         </div>
 
-        {/* Actions */}
         <div className="flex items-center gap-2 flex-shrink-0">
           {user && (
             <button

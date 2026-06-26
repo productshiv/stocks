@@ -1,12 +1,17 @@
 import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
 import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
-import { ensureGasSponsorship } from './gasSponsorship.js'
+import { ensureGasSponsorship, formatGasSponsorshipHint } from './gasSponsorship.js'
 import { withTimeout } from './timeout.js'
-import { tatumRpcUrl } from './evmRpc.js'
+import { nativeBalanceWei, tatumRpcUrl } from './evmRpc.js'
 import { walletChainForId } from './walletChains.js'
 import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
+import { completeSwapJob, failSwapJob } from './swapJobs.js'
+
+/** BSC gasless AA is not supported by Tatum Portal — user pays BNB. */
+const BSC_SPONSOR_GAS = false
+const MIN_BNB_WEI = 50_000_000_000_000n // ~0.00005 BNB
 
 export interface WithdrawRequest {
   chain: string
@@ -29,6 +34,13 @@ function tokenContract(chain: string, token: string): string | null {
   return null
 }
 
+function evmWalletAddress(record: ClientRecord, override?: string): string {
+  return override
+    ?? record.addresses?.['ethereum-mainnet']
+    ?? record.addresses?.['bsc-mainnet']
+    ?? ''
+}
+
 export async function executeWithdraw(opts: {
   sdk: TatumWalletsSdk
   record: ClientRecord
@@ -37,17 +49,37 @@ export async function executeWithdraw(opts: {
   share: string
   apiKey: string
   body: WithdrawRequest
+  walletAddress?: string
 }): Promise<string> {
   const { sdk, record, walletChain, chain, share, apiKey, body } = opts
   const token = tokenContract(chain, body.token)
   if (!token) throw new Error(`Unsupported withdraw token: ${body.token}`)
 
-  await ensureGasSponsorship(sdk, chain)
+  const sponsorGas = chain === 'bsc-mainnet' ? BSC_SPONSOR_GAS : true
+  const walletAddress = evmWalletAddress(record, opts.walletAddress)
+
+  if (chain === 'bsc-mainnet' && !sponsorGas) {
+    if (!walletAddress) throw new Error('Wallet address not found — unlock your wallet and try again')
+    const bnb = await nativeBalanceWei(chain, apiKey, walletAddress)
+    if (bnb < MIN_BNB_WEI) {
+      throw new Error(
+        'Need a small amount of BNB for gas on BNB Chain (~0.0001 BNB). '
+        + 'Send BNB to your wallet address, then retry the withdrawal.',
+      )
+    }
+  } else {
+    await ensureGasSponsorship(sdk, chain)
+  }
 
   const signingToken = await resolveClientSigningToken(sdk, record)
   const client = sdk.initClient({ token: signingToken })
 
-  const result = await withTimeout(120_000, 'Withdraw', () => client.sendAssets({
+  console.log(
+    `[withdraw] chain=${chain} token=${token === 'NATIVE' ? 'native' : token.slice(0, 10)}… `
+    + `amount=${body.amount} sponsorGas=${sponsorGas}`,
+  )
+
+  const result = await withTimeout(90_000, 'Withdraw', () => client.sendAssets({
     body: {
       share,
       chain: walletChain,
@@ -55,7 +87,7 @@ export async function executeWithdraw(opts: {
       token,
       amount: body.amount,
       rpcUrl: tatumRpcUrl(chain, apiKey),
-      sponsorGas: true,
+      sponsorGas,
     },
   }))
 
@@ -64,14 +96,51 @@ export async function executeWithdraw(opts: {
   return hash
 }
 
+export async function runWithdrawInBackground(opts: {
+  jobId: string
+  sdk: TatumWalletsSdk
+  record: ClientRecord
+  walletChain: WalletChain
+  chain: string
+  share: string
+  apiKey: string
+  body: WithdrawRequest
+  walletAddress?: string
+  onSuccess?: (transactionHash: string) => Promise<void>
+}): Promise<void> {
+  const { jobId, onSuccess, ...withdrawOpts } = opts
+  try {
+    const hash = await executeWithdraw(withdrawOpts)
+    completeSwapJob(jobId, hash)
+    if (onSuccess) {
+      try {
+        await onSuccess(hash)
+      } catch (err) {
+        console.warn(`[withdraw] job ${jobId.slice(0, 8)} onSuccess failed:`, err instanceof Error ? err.message : err)
+      }
+    }
+    console.log(`[withdraw] job ${jobId.slice(0, 8)} ok ${hash.slice(0, 12)}…`)
+  } catch (err) {
+    const message = formatWithdrawError(err)
+    failSwapJob(jobId, message)
+    console.warn(`[withdraw] job ${jobId.slice(0, 8)} failed:`, message)
+  }
+}
+
 export function formatWithdrawError(err: unknown): string {
+  const gasHint = formatGasSponsorshipHint(err)
   if (err instanceof WalletsApiError) {
     const detail = err.body != null
       ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
       : ''
-    return detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
+    const base = detail ? `${err.message}: ${detail.slice(0, 400)}` : err.message
+    if (base.includes('Alchemy URL not found') || base.includes('TX_BUILD_FAILED')) {
+      return 'BNB Chain gasless mode is not available — add ~0.0001 BNB to your wallet for gas, then retry.'
+    }
+    return gasHint ? `${gasHint} (${base})` : base
   }
-  return err instanceof Error ? err.message : 'Withdraw failed'
+  const base = err instanceof Error ? err.message : 'Withdraw failed'
+  return gasHint ? `${gasHint} (${base})` : base
 }
 
 export function walletChainForWithdraw(chain: string): WalletChain {

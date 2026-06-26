@@ -21,10 +21,11 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     { key: 'activity', label: 'Activity', icon: <ActivityIcon /> },
   ]
   const markets: Item[] = [
-    { key: 'etfs', label: 'ETFs', icon: <LayersIcon /> },
-    { key: 'indices', label: 'Indices', icon: <TrendIcon /> },
-    { key: 'commodities', label: 'Commodities', icon: <DiamondIcon /> },
+    { key: 'stocks', label: 'Stocks', icon: <TrendIcon /> },
     { key: 'crypto', label: 'Crypto', icon: <CoinIcon /> },
+    { key: 'etfs', label: 'ETFs', icon: <LayersIcon /> },
+    { key: 'indices', label: 'Indices', icon: <ChartIcon /> },
+    { key: 'commodities', label: 'Commodities', icon: <DiamondIcon /> },
   ]
 
   return (
@@ -127,5 +128,6 @@ function WalletIcon() { return <svg {...ico}><rect x="2.5" y="4.5" width="13" he
 function ActivityIcon() { return <svg {...ico}><path d="M2.5 9h2.5l1.5-4 3 8 1.5-4h2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg> }
 function LayersIcon() { return <svg {...ico}><path d="M9 2.5l6 3-6 3-6-3 6-3z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M3 9l6 3 6-3M3 12.5l6 3 6-3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
 function TrendIcon() { return <svg {...ico}><path d="M2.5 12l3.5-3.5 2.5 2.5L14 5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/><path d="M11 5.5h3v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg> }
+function ChartIcon() { return <svg {...ico}><path d="M3 13V7M7 13V4M11 13V9M15 13V5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg> }
 function DiamondIcon() { return <svg {...ico}><path d="M9 2.5L15.5 9 9 15.5 2.5 9 9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
 function CoinIcon() { return <svg {...ico}><circle cx="9" cy="9" r="6.5" stroke="currentColor" strokeWidth="1.4"/><path d="M9 5.5v7M7 7.5h2.5a1.5 1.5 0 0 1 0 3H7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> }

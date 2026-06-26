@@ -261,7 +261,9 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess }: Withdr
           )}
 
           <p className="text-ink-muted text-[11px] leading-relaxed">
-            Gas is sponsored on {chainLabel(chain)}. Double-check the destination — withdrawals cannot be reversed.
+            {chain === 'bsc-mainnet'
+              ? 'BNB Chain withdrawals need a tiny amount of BNB for gas (~0.0001 BNB). Double-check the destination — withdrawals cannot be reversed.'
+              : `Gas is sponsored on ${chainLabel(chain)}. Double-check the destination — withdrawals cannot be reversed.`}
           </p>
 
           <button

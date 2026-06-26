@@ -47,7 +47,7 @@ import { resolvePortfolioSymbol } from './portfolioSymbols.js'
 import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
-import { executeWithdraw, formatWithdrawError } from './withdraw.js'
+import { runWithdrawInBackground } from './withdraw.js'
 import {
   readChartCache,
   writeChartCache,
@@ -1321,7 +1321,7 @@ app.post('/api/wallet/session', async (req, res) => {
   }
 })
 
-// POST /api/wallet/withdraw — send assets to an external address (gas sponsored)
+// POST /api/wallet/withdraw — queue send (responds before proxy timeout)
 app.post('/api/wallet/withdraw', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
@@ -1353,34 +1353,36 @@ app.post('/api/wallet/withdraw', async (req, res) => {
     res.status(404).json({ error: 'Wallet not found' }); return
   }
 
-  try {
-    const hash = await executeWithdraw({
-      sdk: tatumWallets,
-      record,
-      walletChain: walletChainForId(parsed.data.chain),
+  const wallet = parsed.data.walletAddress ?? record.addresses?.['ethereum-mainnet']
+  const job = createSwapJob()
+  res.status(202).json({ jobId: job.id, status: 'pending' })
+
+  void runWithdrawInBackground({
+    jobId: job.id,
+    sdk: tatumWallets,
+    record,
+    walletChain: walletChainForId(parsed.data.chain),
+    chain: parsed.data.chain,
+    share: parsed.data.share,
+    apiKey: TATUM_API_KEY,
+    walletAddress: wallet,
+    body: {
       chain: parsed.data.chain,
-      share: parsed.data.share,
-      apiKey: TATUM_API_KEY,
-      body: {
-        chain: parsed.data.chain,
-        token: parsed.data.token,
-        amount: parsed.data.amount,
-        toAddress: parsed.data.toAddress,
-      },
-    })
-    const wallet = parsed.data.walletAddress ?? record.addresses?.['ethereum-mainnet']
-    if (wallet && TATUM_API_KEY) {
-      const pending = await listDepositActions(wallet)
-      await reconcileDepositActions({
-        evmAddress: wallet,
-        apiKey: TATUM_API_KEY,
-        actions: pending,
-      })
-    }
-    res.json({ transactionHash: hash })
-  } catch (err) {
-    res.status(502).json({ error: formatWithdrawError(err) })
-  }
+      token: parsed.data.token,
+      amount: parsed.data.amount,
+      toAddress: parsed.data.toAddress,
+    },
+    onSuccess: wallet && TATUM_API_KEY
+      ? async () => {
+          const pending = await listDepositActions(wallet)
+          await reconcileDepositActions({
+            evmAddress: wallet,
+            apiKey: TATUM_API_KEY,
+            actions: pending,
+          })
+        }
+      : undefined,
+  })
 })
 
 // GET /api/wallet/aa-check?clientId= — gasless / account-abstraction status

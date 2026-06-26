@@ -48,6 +48,7 @@ export async function isAdminEmail(email: string): Promise<boolean> {
 
 export async function listAdmins(): Promise<AppAdmin[]> {
   if (!pool || !isDbReady()) return []
+  await ensureBootstrapAdmin()
   const { rows } = await pool.query(
     `SELECT email, is_admin, granted_by, created_at
      FROM app_admins

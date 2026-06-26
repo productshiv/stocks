@@ -133,26 +133,50 @@ export default function AdminVaultPage() {
   const [importLabel, setImportLabel] = useState('')
   const [importNotes, setImportNotes] = useState('')
   const [grantEmail, setGrantEmail] = useState('')
+  const [warnings, setWarnings] = useState<string[]>([])
 
   const refreshAll = useCallback(async () => {
     if (!user) return
     setError('')
+    setWarnings([])
     setStatus('Loading…')
-    try {
-      const [db, tatum, vaultRes, adminRes] = await Promise.all([
-        fetchDbWallets(),
-        fetchTatumWallets(200),
-        fetchVaultEntries(),
-        fetchAdminUsers(),
-      ])
-      setDbWallets(db.wallets)
-      setTatumWallets(tatum.wallets.filter(w => w.clientId))
-      setVault(vaultRes.entries)
-      setAdmins(adminRes.admins)
-      setStatus('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Load failed')
-      setStatus('')
+    const results = await Promise.allSettled([
+      fetchDbWallets(),
+      fetchTatumWallets(50),
+      fetchVaultEntries(),
+      fetchAdminUsers(),
+    ])
+    const nextWarnings: string[] = []
+
+    if (results[0].status === 'fulfilled') {
+      setDbWallets(results[0].value.wallets)
+    } else {
+      nextWarnings.push(`Postgres: ${results[0].reason instanceof Error ? results[0].reason.message : 'failed'}`)
+    }
+
+    if (results[1].status === 'fulfilled') {
+      setTatumWallets(results[1].value.wallets.filter(w => w.clientId))
+    } else {
+      setTatumWallets([])
+      nextWarnings.push(`Tatum: ${results[1].reason instanceof Error ? results[1].reason.message : 'failed'}`)
+    }
+
+    if (results[2].status === 'fulfilled') {
+      setVault(results[2].value.entries)
+    } else {
+      nextWarnings.push(`Vault: ${results[2].reason instanceof Error ? results[2].reason.message : 'failed'}`)
+    }
+
+    if (results[3].status === 'fulfilled') {
+      setAdmins(results[3].value.admins)
+    } else {
+      nextWarnings.push(`Admins: ${results[3].reason instanceof Error ? results[3].reason.message : 'failed'}`)
+    }
+
+    setWarnings(nextWarnings)
+    setStatus(nextWarnings.length ? 'Loaded with warnings' : '')
+    if (nextWarnings.length === results.length) {
+      setError('Could not load admin data — check deploy and database connection')
     }
   }, [user])
 
@@ -168,6 +192,7 @@ export default function AdminVaultPage() {
     try {
       const me = await fetchAdminMe(signedInUser.email)
       setIsAdmin(me.admin)
+      if (me.admins?.length) setAdmins(me.admins)
       if (!me.admin) {
         setError(`${signedInUser.email} is not an admin. Ask an existing admin to grant access.`)
       }
@@ -389,6 +414,11 @@ export default function AdminVaultPage() {
         </div>
 
         {error && <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>}
+        {warnings.length > 0 && (
+          <div className="text-amber-200 text-xs bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2 space-y-1">
+            {warnings.map(w => <p key={w}>{w}</p>)}
+          </div>
+        )}
         {status && <p className="text-ink-muted text-xs">{status}</p>}
 
         <section className="space-y-3">

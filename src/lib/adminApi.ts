@@ -16,6 +16,24 @@ function adminHeaders(): HeadersInit {
   }
 }
 
+async function readApiJson<T>(res: Response): Promise<T & { error?: string }> {
+  const text = await res.text()
+  const contentType = res.headers.get('content-type') ?? ''
+  if (!contentType.includes('application/json')) {
+    const preview = text.trim().slice(0, 80)
+    throw new Error(
+      preview.startsWith('<!')
+        ? `Server returned HTML instead of JSON (${res.status}) — try refreshing after deploy`
+        : `Unexpected response (${res.status}): ${preview || 'empty body'}`,
+    )
+  }
+  try {
+    return JSON.parse(text) as T & { error?: string }
+  } catch {
+    throw new Error(`Invalid JSON from server (${res.status})`)
+  }
+}
+
 async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -24,7 +42,7 @@ async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   })
-  const json = await res.json() as T & { error?: string }
+  const json = await readApiJson<T>(res)
   if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`)
   return json
 }
@@ -74,7 +92,7 @@ export async function fetchAdminMe(email: string) {
   const res = await fetch('/api/admin/me', {
     headers: { 'x-admin-email': email.trim().toLowerCase() },
   })
-  const json = await res.json() as { email: string; admin: boolean; error?: string }
+  const json = await readApiJson<{ email: string; admin: boolean; admins?: AdminUserRow[]; error?: string }>(res)
   if (!res.ok) throw new Error(json.error ?? 'Admin check failed')
   return json
 }
@@ -100,7 +118,7 @@ export function fetchDbWallets() {
   return adminFetch<{ wallets: WalletDbRow[] }>('/api/admin/wallets/db')
 }
 
-export function fetchTatumWallets(take = 100) {
+export function fetchTatumWallets(take = 50) {
   return adminFetch<{ wallets: TatumClientRow[]; cursor: string | null }>(
     `/api/admin/wallets/tatum?take=${take}`,
   )

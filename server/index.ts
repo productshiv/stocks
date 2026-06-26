@@ -21,7 +21,8 @@ import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReco
 import { walletAaStatus } from './walletAa.js'
 import { deleteAllWalletClients, completeAllDepositActions, listAllWalletClients } from './walletClients.js'
 import { requireAdmin, adminEmailFromHeader } from './adminAuth.js'
-import { grantAdmin, isAdminEmail, listAdmins, revokeAdmin } from './admins.js'
+import { grantAdmin, isAdminEmail, listAdmins, revokeAdmin, ensureBootstrapAdmin } from './admins.js'
+import { withTimeout } from './timeout.js'
 import {
   importDriveBackupToVault,
   listVaultEntries,
@@ -1614,7 +1615,8 @@ app.get('/api/admin/me', async (req, res) => {
   }
   try {
     const admin = await isAdminEmail(email)
-    res.json({ email, admin })
+    const admins = admin ? await listAdmins() : []
+    res.json({ email, admin, admins })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Admin check failed' })
   }
@@ -1699,9 +1701,11 @@ app.get('/api/admin/wallets/tatum', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }
-  const take = Math.min(Number(req.query.take) || 100, 200)
+  const take = Math.min(Number(req.query.take) || 50, 100)
   try {
-    const page = await tatumWallets.custodian.listClients({ query: { take } })
+    const page = await withTimeout(20_000, 'Tatum listClients', () =>
+      tatumWallets.custodian.listClients({ query: { take } }),
+    )
     const wallets = (page.results ?? []).map(client => ({
       clientId: client.id,
       createdAt: client.createdAt ?? null,

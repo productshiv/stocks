@@ -75,7 +75,7 @@ export function toPortalEthSignParams(tx: NormalizedSwapTx) {
 }
 
 export function publicSwapQuotePayload(quote: {
-  provider: 'tatum' | 'lifi'
+  provider: 'tatum' | 'lifi' | 'openocean'
   fromAmount: string
   toAmount: string
   toAmountHuman: string

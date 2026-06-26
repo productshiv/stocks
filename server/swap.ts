@@ -4,8 +4,10 @@ import {
   NATIVE_TOKEN,
   lifiChainId,
 } from './chains.js'
+import { fetchOpenOceanSwapQuote } from './dexQuotes.js'
 import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransaction } from './swapNormalize.js'
 import { STOCKS } from './stocks.js'
+import { withTimeout } from './timeout.js'
 import { xstockForContract, xstockSharesToTokenAmount } from './xstockPortfolio.js'
 
 const LIFI_BASE = 'https://li.quest/v1'
@@ -20,8 +22,10 @@ const TATUM_CHAIN: Record<string, string> = {
   'polygon-mainnet': 'polygon-mainnet',
 }
 
+const QUOTE_SOURCE_TIMEOUT_MS = 10_000
+
 export interface SwapQuoteResult {
-  provider: 'tatum' | 'lifi'
+  provider: 'tatum' | 'lifi' | 'openocean'
   fromAmount: string
   toAmount: string
   toAmountHuman: string
@@ -151,16 +155,21 @@ function extractTransaction(protocolData: Record<string, unknown> | undefined): 
   }
 }
 
-function pickBestQuote(quotes: Array<SwapQuoteResult | null>): SwapQuoteResult | null {
-  const valid = quotes.filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null)
-  if (valid.length === 0) return null
+function providerRank(provider: SwapQuoteResult['provider'], isXstock: boolean): number {
+  if (isXstock) {
+    if (provider === 'openocean') return 0
+    if (provider === 'tatum') return 1
+    return 2
+  }
+  if (provider === 'openocean') return 0
+  if (provider === 'tatum') return 1
+  return 2
+}
 
-  return valid.sort((a, b) => {
-    // Tatum DeFi routes tend to execute more reliably through gasless AA wallets.
-    if (a.provider !== b.provider) {
-      if (a.provider === 'tatum') return -1
-      if (b.provider === 'tatum') return 1
-    }
+function sortQuotes(quotes: SwapQuoteResult[], isXstock: boolean): SwapQuoteResult[] {
+  return [...quotes].sort((a, b) => {
+    const rankDiff = providerRank(a.provider, isXstock) - providerRank(b.provider, isXstock)
+    if (rankDiff !== 0) return rankDiff
     try {
       const diff = BigInt(b.toAmount) - BigInt(a.toAmount)
       if (diff > 0n) return 1
@@ -169,7 +178,87 @@ function pickBestQuote(quotes: Array<SwapQuoteResult | null>): SwapQuoteResult |
     } catch {
       return 0
     }
-  })[0]
+  })
+}
+
+function pickBestQuote(quotes: Array<SwapQuoteResult | null>, isXstock: boolean): SwapQuoteResult | null {
+  const valid = quotes.filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null)
+  if (valid.length === 0) return null
+  return sortQuotes(valid, isXstock)[0]
+}
+
+async function fetchParallelSwapQuotes(
+  tatumGet: (path: string) => Promise<unknown>,
+  execOpts: Parameters<typeof fetchTatumSwapQuotes>[1],
+  isXstock: boolean,
+): Promise<SwapQuoteResult[]> {
+  const [tatumSettled, openOceanSettled, lifiSettled] = await Promise.allSettled([
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quote', () => fetchOpenOceanSwapQuote(execOpts)),
+    isXstock
+      ? Promise.resolve(null)
+      : withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote(execOpts)),
+  ])
+
+  const tatumQuotes = tatumSettled.status === 'fulfilled' ? tatumSettled.value : []
+  const openOcean = openOceanSettled.status === 'fulfilled' ? openOceanSettled.value : null
+  const lifi = lifiSettled.status === 'fulfilled' ? lifiSettled.value : null
+
+  return sortQuotes(
+    [...tatumQuotes, openOcean, lifi].filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null),
+    isXstock,
+  )
+}
+
+export async function fetchAllSwapQuotes(
+  tatumGet: (path: string) => Promise<unknown>,
+  opts: Parameters<typeof fetchSwapQuote>[1],
+): Promise<SwapQuoteResult[]> {
+  const execOpts = await resolveSwapExecOpts(tatumGet, opts)
+  if (!execOpts) return []
+
+  const sector = STOCKS.find(
+    s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
+  )?.sector ?? null
+  const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
+
+  return fetchParallelSwapQuotes(tatumGet, execOpts, isXstock)
+}
+
+async function resolveSwapExecOpts(
+  tatumGet: (path: string) => Promise<unknown>,
+  opts: Parameters<typeof fetchSwapQuote>[1],
+): Promise<Parameters<typeof fetchTatumSwapQuotes>[1] | null> {
+  const isBuy = opts.side === 'buy'
+  const xstock = xstockForContract(opts.tokenContract)
+
+  if (!isBuy && xstock && opts.chain !== 'bsc-mainnet') {
+    const stockPrice = await getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)
+    if (!stockPrice) return null
+
+    const converted = await xstockSharesToTokenAmount({
+      shareAmount: opts.amount,
+      tokenAddress: opts.tokenContract,
+      stockPriceUsd: stockPrice,
+    })
+    if (!converted) return null
+
+    if (converted.tokenHuman < MIN_XSTOCK_TOKEN_SELL) {
+      const minShares = MIN_XSTOCK_TOKEN_SELL * converted.tokenUnitPriceUsd / stockPrice
+      throw new Error(
+        `Amount too small to sell — try at least ${minShares.toFixed(6)} shares `
+        + `(~$${(minShares * stockPrice).toFixed(2)} of ${xstock.symbol})`,
+      )
+    }
+
+    return {
+      ...opts,
+      amount: tokenHumanToAmountString(converted.tokenHuman),
+      tokenDecimals: 18,
+    }
+  }
+
+  return opts
 }
 
 export async function fetchTatumSwapQuotes(
@@ -331,44 +420,18 @@ export async function fetchSwapQuote(
 ): Promise<SwapQuoteResult | null> {
   const isBuy = opts.side === 'buy'
   const buyDecimals = isBuy ? (opts.tokenDecimals ?? 18) : 6
-  const xstock = xstockForContract(opts.tokenContract)
   const displayAmount = opts.amount
 
-  let execOpts = opts
-  if (!isBuy && xstock && opts.chain !== 'bsc-mainnet') {
-    const stockPrice = await getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)
-    if (!stockPrice) return null
-
-    const converted = await xstockSharesToTokenAmount({
-      shareAmount: opts.amount,
-      tokenAddress: opts.tokenContract,
-      stockPriceUsd: stockPrice,
-    })
-    if (!converted) return null
-
-    if (converted.tokenHuman < MIN_XSTOCK_TOKEN_SELL) {
-      const minShares = MIN_XSTOCK_TOKEN_SELL * converted.tokenUnitPriceUsd / stockPrice
-      throw new Error(
-        `Amount too small to sell — try at least ${minShares.toFixed(6)} shares `
-        + `(~$${(minShares * stockPrice).toFixed(2)} of ${xstock.symbol})`,
-      )
-    }
-
-    execOpts = {
-      ...opts,
-      amount: tokenHumanToAmountString(converted.tokenHuman),
-      tokenDecimals: 18,
-    }
-  }
+  const execOpts = await resolveSwapExecOpts(tatumGet, opts)
+  if (!execOpts) return null
 
   const sector = STOCKS.find(
     s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
   )?.sector ?? null
   const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
 
-  const tatumQuotes = await fetchTatumSwapQuotes(tatumGet, execOpts)
-  const lifi = isXstock ? null : await fetchLifiSwapQuote(execOpts)
-  const best = pickBestQuote([...tatumQuotes, lifi])
+  const ranked = await fetchParallelSwapQuotes(tatumGet, execOpts, isXstock)
+  const best = ranked[0] ?? null
   if (!best) {
     const stock = STOCKS.find(
       s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),

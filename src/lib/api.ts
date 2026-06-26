@@ -10,9 +10,14 @@ async function readJsonResponse<T>(res: Response, path = 'API'): Promise<T> {
   const trimmed = text.trim()
   if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
     if (res.status === 502 || res.status === 504) {
-      throw new Error(
-        `${path} timed out (${res.status}) — swap signing can take up to a minute; retry or raise the proxy timeout to 120s`,
-      )
+      const isQuote = path.includes('/swap/quote')
+      const isExecute = path.includes('/swap/execute') || path.includes('/swap/job')
+      const hint = isQuote
+        ? 'getting a price took too long — try again'
+        : isExecute
+          ? 'completing your order can take up to a minute — try again'
+          : 'try again'
+      throw new Error(`${path} timed out (${res.status}) — ${hint}`)
     }
     throw new Error(
       `${path} returned HTML instead of JSON (${res.status}) — check that the API server is running`,

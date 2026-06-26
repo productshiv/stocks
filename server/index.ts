@@ -766,7 +766,7 @@ app.get('/api/stock/:symbol', async (req, res) => {
   }
 })
 
-// POST /api/swap/quote — Tatum DeFi + Li.Fi fallback, best executable route
+// POST /api/swap/quote — OpenOcean + Tatum DeFi (+ Li.Fi for non-xStocks), best route
 app.post('/api/swap/quote', async (req, res) => {
   const schema = z.object({
     side: z.enum(['buy', 'sell']),

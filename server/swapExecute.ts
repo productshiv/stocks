@@ -2,7 +2,7 @@ import { type TatumWalletsSdk, type WalletChain } from '@tatumio/wallet-sdk'
 import { type ClientRecord } from './walletStore.js'
 import { type SwapRouteUpdate } from './swapNormalize.js'
 import { runMpcSignJob } from './mpcSign.js'
-import { fetchSwapQuote, fetchTatumSwapQuotes, type SwapQuoteResult } from './swap.js'
+import { fetchAllSwapQuotes, fetchSwapQuote, type SwapQuoteResult } from './swap.js'
 
 export { formatMpcSignError as formatPortalError } from './mpcSign.js'
 
@@ -48,10 +48,10 @@ export async function runSwapSignInBackground(opts: {
   async function loadAltQuotes(): Promise<SwapQuoteResult[]> {
     if (!opts.quoteRefresh || !opts.tatumGet) return []
     if (altQuotes?.length) return altQuotes
-    const tatum = await fetchTatumSwapQuotes(opts.tatumGet, opts.quoteRefresh)
-    if (tatum.length > 0) {
-      altQuotes = tatum
-      return tatum
+    const pool = await fetchAllSwapQuotes(opts.tatumGet, opts.quoteRefresh)
+    if (pool.length > 0) {
+      altQuotes = pool
+      return pool
     }
     const single = await fetchSwapQuote(opts.tatumGet, opts.quoteRefresh)
     altQuotes = single ? [single] : []

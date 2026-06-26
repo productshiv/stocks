@@ -50,7 +50,7 @@ import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
 import { completeWalletExport, runExportPrepareInBackground, mintExportSessionToken } from './walletExport.js'
 import { createExportPrepareJob, getExportPrepareJob } from './exportJobs.js'
-import { createWalletBackupShares, registerPortalBackupShares, retrofitBackupFromSigningShares } from './walletBackup.js'
+import { createWalletBackupShares, registerPortalBackupShares, registerPortalBackupForClient, retrofitBackupFromSigningShares, retrofitAndRegisterBackupShares } from './walletBackup.js'
 import {
   readChartCache,
   writeChartCache,
@@ -1347,7 +1347,7 @@ app.post('/api/wallet/export/session', async (req, res) => {
   }
 })
 
-// POST /api/wallet/export/retrofit-backup — derive backup shares from legacy signing shares
+// POST /api/wallet/export/retrofit-backup — derive backup shares from legacy signing shares (server-side; avoids browser CORS)
 app.post('/api/wallet/export/retrofit-backup', async (req, res) => {
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
@@ -1356,6 +1356,10 @@ app.post('/api/wallet/export/retrofit-backup', async (req, res) => {
     clientId: z.string().min(1),
     secp256k1Share: z.string().min(1),
     ed25519Share: z.string().min(1),
+    encryptedBackupShares: z.object({
+      secp256k1: z.object({ iv: z.string(), salt: z.string(), data: z.string() }),
+      ed25519: z.object({ iv: z.string(), salt: z.string(), data: z.string() }),
+    }).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -1366,21 +1370,60 @@ app.post('/api/wallet/export/retrofit-backup', async (req, res) => {
     res.status(404).json({ error: 'Wallet not found' }); return
   }
   try {
-    const backup = await retrofitBackupFromSigningShares(
-      tatumWallets,
-      parsed.data.clientId,
-      {
-        secp256k1: parsed.data.secp256k1Share,
-        ed25519: parsed.data.ed25519Share,
-      },
-    )
+    const signing = {
+      secp256k1: parsed.data.secp256k1Share,
+      ed25519: parsed.data.ed25519Share,
+    }
+    const backup = parsed.data.encryptedBackupShares
+      ? await retrofitAndRegisterBackupShares(
+          tatumWallets,
+          parsed.data.clientId,
+          signing,
+          parsed.data.encryptedBackupShares,
+        )
+      : await retrofitBackupFromSigningShares(tatumWallets, parsed.data.clientId, signing)
     res.json({
       secp256k1BackupShare: backup.secp256k1,
       ed25519BackupShare: backup.ed25519,
+      registered: Boolean(parsed.data.encryptedBackupShares),
     })
   } catch (err) {
     res.status(502).json({
       error: err instanceof Error ? err.message : 'Could not create backup shares from signing shares',
+    })
+  }
+})
+
+// POST /api/wallet/export/register-backup — mark encrypted backup shares stored on Portal
+app.post('/api/wallet/export/register-backup', async (req, res) => {
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const schema = z.object({
+    clientId: z.string().min(1),
+    encryptedBackupShares: z.object({
+      secp256k1: z.object({ iv: z.string(), salt: z.string(), data: z.string() }),
+      ed25519: z.object({ iv: z.string(), salt: z.string(), data: z.string() }),
+    }),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'clientId and encrypted backup shares are required' }); return
+  }
+  const record = await ensureWalletRecord(tatumWallets, parsed.data.clientId)
+  if (!record) {
+    res.status(404).json({ error: 'Wallet not found' }); return
+  }
+  try {
+    await registerPortalBackupForClient(
+      tatumWallets,
+      parsed.data.clientId,
+      parsed.data.encryptedBackupShares,
+    )
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Could not register backup shares on Portal',
     })
   }
 })

@@ -113,6 +113,47 @@ export function signingSharesToGenerateResponse(
   })
 }
 
+/** Create backup shares from signing shares and register encrypted ciphertext on Portal. */
+export async function retrofitAndRegisterBackupShares(
+  sdk: TatumWalletsSdk,
+  clientId: string,
+  signing: { secp256k1: string; ed25519: string },
+  encrypted: { secp256k1: EncryptedBackupPayload; ed25519: EncryptedBackupPayload },
+): Promise<{ secp256k1: string; ed25519: string }> {
+  const token = await mintClientSigningToken(sdk, clientId)
+  const client = sdk.initClient({ token })
+  const details = await client.getClientDetails()
+  const generateResponse = signingSharesToGenerateResponse(details, signing)
+  const backup = await client.backupWallet({ body: { generateResponse } })
+  const secp256k1 = backup.SECP256K1?.share
+  const ed25519 = backup.ED25519?.share
+  const secpId = backup.SECP256K1?.id
+  const edId = backup.ED25519?.id
+  if (!secp256k1 || !ed25519 || !secpId || !edId) {
+    throw new Error('Wallet backup did not return both curve shares and pair IDs')
+  }
+
+  await registerPortalBackupFromCurveShares(
+    client,
+    { SECP256K1: { share: secp256k1, id: secpId }, ED25519: { share: ed25519, id: edId } },
+    encrypted,
+  )
+
+  return { secp256k1, ed25519 }
+}
+
+/** Register password-encrypted backup shares on Portal (after backupWallet). */
+export async function registerPortalBackupForClient(
+  sdk: TatumWalletsSdk,
+  clientId: string,
+  encrypted: { secp256k1?: EncryptedBackupPayload; ed25519?: EncryptedBackupPayload },
+): Promise<void> {
+  const token = await mintClientSigningToken(sdk, clientId)
+  const client = sdk.initClient({ token })
+  const details = await client.getClientDetails()
+  await registerPortalBackupShares(client, details, encrypted)
+}
+
 /** Create backup shares from signing shares for wallets provisioned before backup was saved. */
 export async function retrofitBackupFromSigningShares(
   sdk: TatumWalletsSdk,

@@ -6,15 +6,24 @@ import { walletStore, type ClientRecord } from './walletStore.js'
 export async function mintClientSigningToken(
   sdk: TatumWalletsSdk,
   clientId: string,
+  isAccountAbstracted = true,
 ): Promise<string> {
   const session = await sdk.custodian.createClientSession({
     path: { clientId },
-    body: { isAccountAbstracted: true },
+    body: { isAccountAbstracted },
   })
   if (!session.clientSessionToken) {
     throw new Error('Tatum did not return a client session token')
   }
   return session.clientSessionToken
+}
+
+/** Non-AA session — required for BSC where Portal AA relay (Alchemy) is unavailable. */
+export async function mintLegacySigningToken(
+  sdk: TatumWalletsSdk,
+  clientId: string,
+): Promise<string> {
+  return mintClientSigningToken(sdk, clientId, false)
 }
 
 export async function resolveClientSigningToken(

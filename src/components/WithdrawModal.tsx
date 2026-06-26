@@ -283,7 +283,14 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess }: Withdr
           </div>
 
           {error && (
-            <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>
+            <div className="space-y-2">
+              <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>
+              {error.includes('Base or Ethereum') && (
+                <p className="text-ink-muted text-xs leading-relaxed px-1">
+                  Tip: open Portfolio → bridge USDC from BNB Chain to Base, then withdraw from Base (gas sponsored).
+                </p>
+              )}
+            </div>
           )}
 
           <p className="text-ink-muted text-[11px] leading-relaxed">

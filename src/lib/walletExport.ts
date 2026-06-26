@@ -27,12 +27,35 @@ export interface ExportedKeys {
   retrofittedBackup: boolean
 }
 
+/** Tatum backup shares may be JSON or base64-encoded JSON — reconstruct expects a JSON string. */
+function normalizeMpcShare(share: string): string {
+  const trimmed = share.trim()
+  if (trimmed.startsWith('{')) return trimmed
+  try {
+    const decoded = new TextDecoder().decode(
+      Uint8Array.from(atob(trimmed), c => c.charCodeAt(0)),
+    )
+    if (decoded.trim().startsWith('{')) return decoded
+  } catch {
+    // not base64
+  }
+  return trimmed
+}
+
 async function decryptStoredShare(
   enc: EncryptedPayload | undefined,
   password: string,
 ): Promise<string | null> {
   if (!enc) return null
   return decrypt(enc, password)
+}
+
+async function decryptBackupShare(
+  enc: EncryptedPayload | undefined,
+  password: string,
+): Promise<string | null> {
+  const raw = await decryptStoredShare(enc, password)
+  return raw ? normalizeMpcShare(raw) : null
 }
 
 async function decryptPortalBackupShare(
@@ -43,12 +66,12 @@ async function decryptPortalBackupShare(
   try {
     const parsed = JSON.parse(ciphertext) as EncryptedPayload
     if (parsed?.iv && parsed?.salt && parsed?.data) {
-      return decrypt(parsed, password)
+      return normalizeMpcShare(await decrypt(parsed, password))
     }
   } catch {
     // Portal may return plaintext share JSON
   }
-  return ciphertext
+  return normalizeMpcShare(ciphertext)
 }
 
 /** Legacy backup via our API — Tatum Portal blocks direct browser calls (CORS). */
@@ -74,7 +97,10 @@ async function retrofitBackupViaServer(opts: {
   }>(retrofitRes, '/api/wallet/export/retrofit-backup')
 
   if (backup.registered) {
-    return { secp256k1: backup.secp256k1BackupShare, ed25519: backup.ed25519BackupShare }
+    return {
+      secp256k1: normalizeMpcShare(backup.secp256k1BackupShare),
+      ed25519: normalizeMpcShare(backup.ed25519BackupShare),
+    }
   }
 
   const [encSecp, encEd] = await Promise.all([
@@ -94,7 +120,10 @@ async function retrofitBackupViaServer(opts: {
 
   await new Promise(r => setTimeout(r, 1_500))
 
-  return { secp256k1: backup.secp256k1BackupShare, ed25519: backup.ed25519BackupShare }
+  return {
+    secp256k1: normalizeMpcShare(backup.secp256k1BackupShare),
+    ed25519: normalizeMpcShare(backup.ed25519BackupShare),
+  }
 }
 
 async function resolveBackupShares(opts: {
@@ -106,11 +135,15 @@ async function resolveBackupShares(opts: {
   skipRetrofit?: boolean
 }): Promise<{ secp256k1: string; ed25519: string; retrofitted: boolean }> {
   if (opts.preRetrofit) {
-    return { ...opts.preRetrofit, retrofitted: true }
+    return {
+      secp256k1: normalizeMpcShare(opts.preRetrofit.secp256k1),
+      ed25519: normalizeMpcShare(opts.preRetrofit.ed25519),
+      retrofitted: true,
+    }
   }
 
-  let secp256k1 = await decryptStoredShare(opts.walletBackup.encryptedBackupShares?.secp256k1, opts.password)
-  let ed25519 = await decryptStoredShare(opts.walletBackup.encryptedBackupShares?.ed25519, opts.password)
+  let secp256k1 = await decryptBackupShare(opts.walletBackup.encryptedBackupShares?.secp256k1, opts.password)
+  let ed25519 = await decryptBackupShare(opts.walletBackup.encryptedBackupShares?.ed25519, opts.password)
 
   if (!secp256k1 || !ed25519) {
     for (const wallet of opts.prepare.wallets) {
@@ -141,7 +174,11 @@ async function resolveBackupShares(opts: {
     secp256k1Share: secpSigning,
     ed25519Share: edSigning,
   })
-  return { ...retro, retrofitted: true }
+  return {
+    secp256k1: normalizeMpcShare(retro.secp256k1),
+    ed25519: normalizeMpcShare(retro.ed25519),
+    retrofitted: true,
+  }
 }
 
 /** Persist retrofit backup shares so a repeat export does not need another MPC round. */
@@ -212,25 +249,46 @@ export async function exportWalletPrivateKeys(opts: {
   let evmAddress: string | null = null
   let solanaAddress: string | null = null
 
-  for (const wallet of prepare.wallets) {
-    const clientShare = wallet.curve === 'SECP256K1' ? backup.secp256k1 : backup.ed25519
-    const privateKey = await reconstructPrivateKey({
-      curve: wallet.curve,
-      clientShare,
-      custodianShare: wallet.custodianBackupShare,
-    })
-    if (wallet.curve === 'SECP256K1') {
-      evmPrivateKey = privateKey.startsWith('0x') ? privateKey : `0x${privateKey}`
-      evmAddress = wallet.address
-    } else {
-      solanaPrivateKey = privateKey
-      solanaAddress = wallet.address
+  const wallets = [...prepare.wallets].sort((a, b) => {
+    if (a.curve === 'SECP256K1') return -1
+    if (b.curve === 'SECP256K1') return 1
+    return 0
+  })
+
+  for (const wallet of wallets) {
+    const clientShare = normalizeMpcShare(
+      wallet.curve === 'SECP256K1' ? backup.secp256k1 : backup.ed25519,
+    )
+    try {
+      const privateKey = await reconstructPrivateKey({
+        curve: wallet.curve,
+        clientShare,
+        custodianShare: wallet.custodianBackupShare,
+      })
+      if (wallet.curve === 'SECP256K1') {
+        evmPrivateKey = privateKey.startsWith('0x') ? privateKey : `0x${privateKey}`
+        evmAddress = wallet.address
+      } else {
+        solanaPrivateKey = privateKey
+        solanaAddress = wallet.address
+      }
+    } catch (err) {
+      if (wallet.curve === 'SECP256K1') {
+        throw err instanceof Error ? err : new Error('Could not reconstruct EVM private key')
+      }
+      console.warn(`[export] ${wallet.curve} key skipped:`, err)
     }
+  }
+
+  if (!evmPrivateKey) {
+    throw new Error('Could not reconstruct EVM private key — check your password and try again')
   }
 
   await completeWalletExport(
     opts.walletBackup.clientId,
-    prepare.wallets.map(w => w.walletId),
+    prepare.wallets
+      .filter(w => w.curve === 'SECP256K1' || solanaPrivateKey)
+      .map(w => w.walletId),
   )
 
   return {

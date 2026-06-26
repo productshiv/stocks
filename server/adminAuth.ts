@@ -1,21 +1,26 @@
 import type { Request, Response } from 'express'
+import { isDbReady } from './db.js'
+import { isAdminEmail, normalizeAdminEmail } from './admins.js'
 
-export function adminSecret(): string | undefined {
-  return process.env.ADMIN_SECRET?.trim() || undefined
+export function adminEmailFromHeader(req: Request): string | null {
+  const email = req.header('x-admin-email')?.trim()
+  if (!email || !email.includes('@')) return null
+  return normalizeAdminEmail(email)
 }
 
-export function isAdminRequest(req: Request): boolean {
-  const secret = adminSecret()
-  return Boolean(secret && req.header('x-admin-secret') === secret)
-}
-
-export function requireAdmin(req: Request, res: Response): boolean {
-  if (!adminSecret()) {
-    res.status(503).json({ error: 'ADMIN_SECRET is not configured on the server' })
+export async function requireAdmin(req: Request, res: Response): Promise<boolean> {
+  if (!isDbReady()) {
+    res.status(503).json({ error: 'Database not configured' })
     return false
   }
-  if (!isAdminRequest(req)) {
-    res.status(401).json({ error: 'Unauthorized' })
+  const email = adminEmailFromHeader(req)
+  if (!email) {
+    res.status(401).json({ error: 'Sign in with Google — admin email required' })
+    return false
+  }
+  const ok = await isAdminEmail(email)
+  if (!ok) {
+    res.status(403).json({ error: 'Not an admin' })
     return false
   }
   return true

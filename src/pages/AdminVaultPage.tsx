@@ -2,18 +2,27 @@ import { useCallback, useEffect, useState } from 'react'
 import { useGoogleLogin } from '@react-oauth/google'
 import { fetchDriveBackup } from '../lib/drive'
 import {
-  clearAdminSecret,
+  fetchAdminMe,
+  fetchAdminUsers,
   fetchDbWallets,
   fetchTatumWallets,
   fetchVaultEntries,
+  grantAdminUser,
   importDriveBackup,
-  loadAdminSecret,
-  saveAdminSecret,
+  revokeAdminUser,
+  setAdminEmail,
   snapshotDbToVault,
+  type AdminUserRow,
   type TatumClientRow,
   type VaultEntryRow,
   type WalletDbRow,
 } from '../lib/adminApi'
+
+interface GoogleUser {
+  email: string
+  name: string
+  picture: string
+}
 
 function evmFromAddresses(addresses: Record<string, string>): string {
   return addresses['bsc-mainnet']
@@ -65,28 +74,22 @@ function WalletTable({ rows }: { rows: Array<{
   )
 }
 
-function DriveImportButton({ onLoaded, onError, onStatus }: {
-  onLoaded: (json: string) => void
-  onError: (msg: string) => void
-  onStatus: (msg: string) => void
+function GoogleSignInPanel({ onSignedIn }: {
+  onSignedIn: (user: GoogleUser, accessToken: string) => void
 }) {
   const googleLogin = useGoogleLogin({
     onSuccess: async tokenResponse => {
-      onError('')
-      onStatus('Reading Google Drive backup…')
-      try {
-        const raw = await fetchDriveBackup(tokenResponse.access_token)
-        if (!raw) {
-          onError('No tatum_wallet_v1.json in Drive appData — only the current backup exists there.')
-          onStatus('')
-          return
-        }
-        onLoaded(raw)
-        onStatus('Drive backup loaded — review and click Import.')
-      } catch (err) {
-        onError(err instanceof Error ? err.message : 'Drive read failed')
-        onStatus('')
-      }
+      const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+      })
+      if (!profileRes.ok) throw new Error('Could not load Google profile')
+      const profile = await profileRes.json() as { email?: string; name?: string; picture?: string }
+      if (!profile.email) throw new Error('Google account has no email')
+      onSignedIn({
+        email: profile.email,
+        name: profile.name ?? profile.email,
+        picture: profile.picture ?? '',
+      }, tokenResponse.access_token)
     },
     scope: [
       'openid',
@@ -97,65 +100,113 @@ function DriveImportButton({ onLoaded, onError, onStatus }: {
   })
 
   return (
-    <button type="button" onClick={() => googleLogin()} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
-      Load from Google Drive
-    </button>
+    <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
+      <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface-card p-6 space-y-4 shadow-card">
+        <h1 className="text-xl font-bold font-display">Admin wallet vault</h1>
+        <p className="text-ink-muted text-sm leading-relaxed">
+          Sign in with Google. Only emails marked as admin in the database can access this page.
+        </p>
+        <button
+          type="button"
+          onClick={() => googleLogin()}
+          className="w-full bg-primary hover:bg-primary/90 text-white font-semibold py-3 rounded-xl"
+        >
+          Sign in with Google
+        </button>
+      </div>
+    </div>
   )
 }
 
 export default function AdminVaultPage() {
-  const [unlocked, setUnlocked] = useState(() => Boolean(loadAdminSecret()))
-  const [secretInput, setSecretInput] = useState('')
+  const hasGoogle = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)
+  const [user, setUser] = useState<GoogleUser | null>(null)
+  const [accessToken, setAccessToken] = useState<string | null>(null)
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [dbWallets, setDbWallets] = useState<WalletDbRow[]>([])
   const [tatumWallets, setTatumWallets] = useState<TatumClientRow[]>([])
   const [vault, setVault] = useState<VaultEntryRow[]>([])
+  const [admins, setAdmins] = useState<AdminUserRow[]>([])
   const [pasteJson, setPasteJson] = useState('')
   const [importLabel, setImportLabel] = useState('')
   const [importNotes, setImportNotes] = useState('')
-  const hasGoogleDrive = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)
+  const [grantEmail, setGrantEmail] = useState('')
 
   const refreshAll = useCallback(async () => {
+    if (!user) return
     setError('')
     setStatus('Loading…')
     try {
-      const [db, tatum, vaultRes] = await Promise.all([
+      const [db, tatum, vaultRes, adminRes] = await Promise.all([
         fetchDbWallets(),
         fetchTatumWallets(200),
         fetchVaultEntries(),
+        fetchAdminUsers(),
       ])
       setDbWallets(db.wallets)
       setTatumWallets(tatum.wallets.filter(w => w.clientId))
       setVault(vaultRes.entries)
+      setAdmins(adminRes.admins)
       setStatus('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Load failed')
       setStatus('')
-      if (String(err).includes('Unauthorized')) {
-        clearAdminSecret()
-        setUnlocked(false)
-      }
     }
-  }, [])
+  }, [user])
 
   useEffect(() => {
-    if (unlocked) void refreshAll()
-  }, [unlocked, refreshAll])
+    if (isAdmin) void refreshAll()
+  }, [isAdmin, refreshAll])
 
-  async function handleUnlock() {
+  async function handleSignedIn(signedInUser: GoogleUser, token: string) {
     setError('')
-    saveAdminSecret(secretInput.trim())
-    setUnlocked(true)
-    setSecretInput('')
+    setUser(signedInUser)
+    setAccessToken(token)
+    setAdminEmail(signedInUser.email.toLowerCase())
+    try {
+      const me = await fetchAdminMe(signedInUser.email)
+      setIsAdmin(me.admin)
+      if (!me.admin) {
+        setError(`${signedInUser.email} is not an admin. Ask an existing admin to grant access.`)
+      }
+    } catch (err) {
+      setIsAdmin(false)
+      setError(err instanceof Error ? err.message : 'Admin check failed')
+    }
   }
 
-  function handleLock() {
-    clearAdminSecret()
-    setUnlocked(false)
+  function handleSignOut() {
+    setUser(null)
+    setAccessToken(null)
+    setIsAdmin(null)
+    setAdminEmail(null)
     setDbWallets([])
     setTatumWallets([])
     setVault([])
+    setAdmins([])
+    setError('')
+    setStatus('')
+  }
+
+  async function handleLoadDrive() {
+    if (!accessToken) return
+    setError('')
+    setStatus('Reading Google Drive backup…')
+    try {
+      const raw = await fetchDriveBackup(accessToken)
+      if (!raw) {
+        setError('No tatum_wallet_v1.json in Drive appData.')
+        setStatus('')
+        return
+      }
+      setPasteJson(raw)
+      setStatus('Drive backup loaded — review and click Import.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Drive read failed')
+      setStatus('')
+    }
   }
 
   async function handleImport() {
@@ -192,32 +243,65 @@ export default function AdminVaultPage() {
     }
   }
 
-  if (!unlocked) {
+  async function handleGrantAdmin() {
+    setError('')
+    const email = grantEmail.trim()
+    try {
+      await grantAdminUser(email)
+      setGrantEmail('')
+      await refreshAll()
+      setStatus(`Granted admin to ${email}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Grant failed')
+    }
+  }
+
+  async function handleRevokeAdmin(email: string) {
+    setError('')
+    try {
+      await revokeAdminUser(email)
+      await refreshAll()
+      setStatus(`Revoked admin for ${email}`)
+      if (email.toLowerCase() === user?.email.toLowerCase()) {
+        setIsAdmin(false)
+        setError('You revoked your own admin access.')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Revoke failed')
+    }
+  }
+
+  if (!hasGoogle) {
     return (
       <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface-card p-6 space-y-4 shadow-card">
-          <h1 className="text-xl font-bold font-display">Admin wallet vault</h1>
-          <p className="text-ink-muted text-sm leading-relaxed">
-            Enter <code className="text-xs">ADMIN_SECRET</code> from server env. Stores encrypted Drive backup snapshots for future recovery — never exposes decrypted keys.
-          </p>
-          <input
-            type="password"
-            value={secretInput}
-            onChange={e => setSecretInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && secretInput) void handleUnlock() }}
-            placeholder="Admin secret"
-            className="w-full bg-surface-raised border border-hairline rounded-xl px-4 py-2.5 text-sm"
-          />
+        <p className="text-ink-muted text-sm">VITE_GOOGLE_CLIENT_ID is not configured.</p>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return <GoogleSignInPanel onSignedIn={handleSignedIn} />
+  }
+
+  if (isAdmin === false) {
+    return (
+      <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface-card p-6 space-y-4">
+          <h1 className="text-xl font-bold font-display">Access denied</h1>
+          <p className="text-ink-muted text-sm">{user.email} is not an admin.</p>
           {error && <p className="text-loss text-sm">{error}</p>}
-          <button
-            type="button"
-            disabled={!secretInput.trim()}
-            onClick={() => { void handleUnlock() }}
-            className="w-full bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-semibold py-3 rounded-xl"
-          >
-            Unlock
+          <button type="button" onClick={handleSignOut} className="btn-ghost border border-hairline w-full py-2 rounded-xl text-sm">
+            Sign out
           </button>
         </div>
+      </div>
+    )
+  }
+
+  if (isAdmin === null) {
+    return (
+      <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
+        <p className="text-ink-muted text-sm">Checking admin access…</p>
       </div>
     )
   }
@@ -241,24 +325,66 @@ export default function AdminVaultPage() {
           <div>
             <h1 className="text-2xl font-bold font-display">Admin wallet vault</h1>
             <p className="text-ink-muted text-sm mt-1">
-              Registry for future recovery while you migrate to Solana. Open at <code className="text-xs">#admin</code>.
+              Signed in as <span className="text-ink-secondary">{user.email}</span> · <code className="text-xs">#admin</code>
             </p>
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={() => { void refreshAll() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
               Refresh
             </button>
-            <button type="button" onClick={handleLock} className="text-sm px-3 py-2 rounded-xl border border-loss/30 text-loss">
-              Lock
+            <button type="button" onClick={handleSignOut} className="text-sm px-3 py-2 rounded-xl border border-hairline text-ink-muted">
+              Sign out
             </button>
           </div>
         </div>
 
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-ink-muted leading-relaxed space-y-1">
+        <section className="space-y-3 rounded-xl border border-hairline bg-surface-card p-4">
+          <h2 className="text-lg font-semibold">Admins ({admins.length})</h2>
+          <ul className="space-y-2 text-sm">
+            {admins.map(a => (
+              <li key={a.email} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2 last:border-0">
+                <div>
+                  <p className="text-ink-secondary">{a.email}</p>
+                  <p className="text-ink-muted text-[10px]">
+                    since {a.createdAt.slice(0, 10)}
+                    {a.grantedBy ? ` · by ${a.grantedBy}` : ''}
+                  </p>
+                </div>
+                {admins.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => { void handleRevokeAdmin(a.email) }}
+                    className="text-xs text-loss hover:text-loss/80"
+                  >
+                    Revoke
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2 pt-2">
+            <input
+              type="email"
+              value={grantEmail}
+              onChange={e => setGrantEmail(e.target.value)}
+              placeholder="email@example.com"
+              className="flex-1 min-w-[200px] bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm"
+            />
+            <button
+              type="button"
+              disabled={!grantEmail.includes('@')}
+              onClick={() => { void handleGrantAdmin() }}
+              className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-medium px-4 py-2 rounded-xl text-sm"
+            >
+              Grant admin
+            </button>
+          </div>
+        </section>
+
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-ink-muted leading-relaxed">
           <p className="text-amber-200 font-medium">Drive keeps only one backup file</p>
           <p>
             Google Drive appData stores a single <code>tatum_wallet_v1.json</code>. Creating a new wallet overwrites the previous backup.
-            If you replaced your wallet, import an old backup JSON now if you saved it elsewhere, or check Google Drive file version history.
           </p>
         </div>
 
@@ -267,17 +393,10 @@ export default function AdminVaultPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">Import Drive backup</h2>
-          <p className="text-ink-muted text-xs">
-            Paste JSON or load current Drive backup. Encrypted shares are stored server-side for later export/recovery with your wallet password.
-          </p>
           <div className="flex flex-wrap gap-2">
-            {hasGoogleDrive && (
-              <DriveImportButton
-                onLoaded={setPasteJson}
-                onError={setError}
-                onStatus={setStatus}
-              />
-            )}
+            <button type="button" onClick={() => { void handleLoadDrive() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
+              Load from Google Drive
+            </button>
             <button type="button" onClick={() => { void handleSnapshotDb() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
               Snapshot DB wallets to vault
             </button>
@@ -286,20 +405,13 @@ export default function AdminVaultPage() {
             type="text"
             value={importLabel}
             onChange={e => setImportLabel(e.target.value)}
-            placeholder="Label (optional) — e.g. old wallet Mar 2026"
-            className="w-full bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm"
-          />
-          <input
-            type="text"
-            value={importNotes}
-            onChange={e => setImportNotes(e.target.value)}
-            placeholder="Notes (optional)"
+            placeholder="Label (optional)"
             className="w-full bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm"
           />
           <textarea
             value={pasteJson}
             onChange={e => setPasteJson(e.target.value)}
-            placeholder='Paste Drive backup JSON — { "version": 1, "clientId": "...", ... }'
+            placeholder='Paste Drive backup JSON'
             rows={8}
             className="w-full bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-xs font-mono"
           />
@@ -336,10 +448,7 @@ export default function AdminVaultPage() {
             evm: evmFromAddresses(w.addresses),
             sol: w.addresses['solana-mainnet'] ?? '—',
             extra: w.createdAt?.slice(0, 10) ?? '—',
-            tags: [
-              w.isAccountAbstracted ? 'AA' : 'legacy',
-              `${w.walletCount} wallet(s)`,
-            ],
+            tags: [w.isAccountAbstracted ? 'AA' : 'legacy', `${w.walletCount} wallet(s)`],
           }))} />
         </section>
       </div>

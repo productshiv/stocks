@@ -20,7 +20,8 @@ import { createBridgeAction, listDepositActions, getDepositAction } from './depo
 import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
 import { walletAaStatus } from './walletAa.js'
 import { deleteAllWalletClients, completeAllDepositActions, listAllWalletClients } from './walletClients.js'
-import { requireAdmin } from './adminAuth.js'
+import { requireAdmin, adminEmailFromHeader } from './adminAuth.js'
+import { grantAdmin, isAdminEmail, listAdmins, revokeAdmin } from './admins.js'
 import {
   importDriveBackupToVault,
   listVaultEntries,
@@ -1602,9 +1603,70 @@ app.get('/api/wallet/aa-check', async (req, res) => {
   }
 })
 
-// POST /api/admin/reset-wallets — wipe tracked wallets + close deposit actions (ADMIN_SECRET)
+// GET /api/admin/me — check if signed-in email is an admin
+app.get('/api/admin/me', async (req, res) => {
+  if (!isDbReady()) {
+    res.status(503).json({ error: 'Database not configured' }); return
+  }
+  const email = adminEmailFromHeader(req)
+  if (!email) {
+    res.status(401).json({ error: 'x-admin-email header required' }); return
+  }
+  try {
+    const admin = await isAdminEmail(email)
+    res.json({ email, admin })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Admin check failed' })
+  }
+})
+
+// GET /api/admin/users — list admins
+app.get('/api/admin/users', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
+  try {
+    const admins = await listAdmins()
+    res.json({ admins })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'List failed' })
+  }
+})
+
+// POST /api/admin/users — grant admin
+app.post('/api/admin/users', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
+  const schema = z.object({ email: z.string().email() })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid email is required' }); return
+  }
+  const actor = adminEmailFromHeader(req)!
+  try {
+    const admin = await grantAdmin(parsed.data.email, actor)
+    res.json({ ok: true, admin })
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Grant failed' })
+  }
+})
+
+// DELETE /api/admin/users/:email — revoke admin
+app.delete('/api/admin/users/:email', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
+  const email = decodeURIComponent(req.params.email ?? '')
+  if (!email.includes('@')) {
+    res.status(400).json({ error: 'Valid email is required' }); return
+  }
+  const actor = adminEmailFromHeader(req)!
+  try {
+    await revokeAdmin(email, actor)
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Revoke failed' })
+  }
+})
+
+// POST /api/admin/reset-wallets — wipe tracked wallets + close deposit actions
 app.post('/api/admin/reset-wallets', async (req, res) => {
-  if (!requireAdmin(req, res)) return
+  if (!await requireAdmin(req, res)) return
   if (!isDbReady()) {
     res.status(503).json({ error: 'Database not configured' }); return
   }
@@ -1619,7 +1681,7 @@ app.post('/api/admin/reset-wallets', async (req, res) => {
 
 // GET /api/admin/wallets/db — all wallet_clients rows (metadata only)
 app.get('/api/admin/wallets/db', async (req, res) => {
-  if (!requireAdmin(req, res)) return
+  if (!await requireAdmin(req, res)) return
   if (!isDbReady()) {
     res.status(503).json({ error: 'Database not configured' }); return
   }
@@ -1633,7 +1695,7 @@ app.get('/api/admin/wallets/db', async (req, res) => {
 
 // GET /api/admin/wallets/tatum — custodian client list (metadata only)
 app.get('/api/admin/wallets/tatum', async (req, res) => {
-  if (!requireAdmin(req, res)) return
+  if (!await requireAdmin(req, res)) return
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }
@@ -1655,7 +1717,7 @@ app.get('/api/admin/wallets/tatum', async (req, res) => {
 
 // GET /api/admin/vault — imported Drive backups + snapshots
 app.get('/api/admin/vault', async (req, res) => {
-  if (!requireAdmin(req, res)) return
+  if (!await requireAdmin(req, res)) return
   if (!isDbReady()) {
     res.status(503).json({ error: 'Database not configured' }); return
   }
@@ -1669,7 +1731,7 @@ app.get('/api/admin/vault', async (req, res) => {
 
 // POST /api/admin/vault/import-drive — store encrypted Drive backup JSON for future recovery
 app.post('/api/admin/vault/import-drive', async (req, res) => {
-  if (!requireAdmin(req, res)) return
+  if (!await requireAdmin(req, res)) return
   if (!isDbReady()) {
     res.status(503).json({ error: 'Database not configured' }); return
   }
@@ -1697,7 +1759,7 @@ app.post('/api/admin/vault/import-drive', async (req, res) => {
 
 // POST /api/admin/vault/snapshot-db — copy wallet_clients metadata into vault
 app.post('/api/admin/vault/snapshot-db', async (req, res) => {
-  if (!requireAdmin(req, res)) return
+  if (!await requireAdmin(req, res)) return
   if (!isDbReady()) {
     res.status(503).json({ error: 'Database not configured' }); return
   }

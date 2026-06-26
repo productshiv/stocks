@@ -1,36 +1,39 @@
-const ADMIN_SESSION_KEY = 'tatum_admin_secret'
+let adminEmail: string | null = null
 
-export function loadAdminSecret(): string | null {
-  try {
-    return sessionStorage.getItem(ADMIN_SESSION_KEY)
-  } catch {
-    return null
+export function setAdminEmail(email: string | null) {
+  adminEmail = email ? email.trim().toLowerCase() : null
+}
+
+export function getAdminEmail(): string | null {
+  return adminEmail
+}
+
+function adminHeaders(): HeadersInit {
+  if (!adminEmail) throw new Error('Sign in with Google first')
+  return {
+    'Content-Type': 'application/json',
+    'x-admin-email': adminEmail,
   }
 }
 
-export function saveAdminSecret(secret: string) {
-  sessionStorage.setItem(ADMIN_SESSION_KEY, secret)
-}
-
-export function clearAdminSecret() {
-  sessionStorage.removeItem(ADMIN_SESSION_KEY)
-}
-
 async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const secret = loadAdminSecret()
-  if (!secret) throw new Error('Admin session not unlocked')
-
   const res = await fetch(path, {
     ...init,
     headers: {
-      'Content-Type': 'application/json',
-      'x-admin-secret': secret,
+      ...adminHeaders(),
       ...(init?.headers ?? {}),
     },
   })
   const json = await res.json() as T & { error?: string }
   if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`)
   return json
+}
+
+export interface AdminUserRow {
+  email: string
+  isAdmin: boolean
+  grantedBy: string | null
+  createdAt: string
 }
 
 export interface WalletDbRow {
@@ -65,6 +68,32 @@ export interface TatumClientRow {
   isAccountAbstracted: boolean | null
   addresses: Record<string, string>
   walletCount: number
+}
+
+export async function fetchAdminMe(email: string) {
+  const res = await fetch('/api/admin/me', {
+    headers: { 'x-admin-email': email.trim().toLowerCase() },
+  })
+  const json = await res.json() as { email: string; admin: boolean; error?: string }
+  if (!res.ok) throw new Error(json.error ?? 'Admin check failed')
+  return json
+}
+
+export function fetchAdminUsers() {
+  return adminFetch<{ admins: AdminUserRow[] }>('/api/admin/users')
+}
+
+export function grantAdminUser(email: string) {
+  return adminFetch<{ ok: boolean; admin: AdminUserRow }>('/api/admin/users', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })
+}
+
+export function revokeAdminUser(email: string) {
+  return adminFetch<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(email)}`, {
+    method: 'DELETE',
+  })
 }
 
 export function fetchDbWallets() {

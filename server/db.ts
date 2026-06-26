@@ -103,6 +103,16 @@ export async function initDb(): Promise<boolean> {
       ALTER TABLE wallet_clients ALTER COLUMN client_api_key DROP NOT NULL
     `).catch(() => { /* column may already be nullable */ })
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS app_admins (
+        email TEXT PRIMARY KEY,
+        is_admin BOOLEAN NOT NULL DEFAULT true,
+        granted_by TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+    const { seedBootstrapAdmin } = await import('./admins.js')
+    await seedBootstrapAdmin()
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS admin_wallet_vault (
         id SERIAL PRIMARY KEY,
         client_id TEXT NOT NULL UNIQUE,

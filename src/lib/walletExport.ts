@@ -3,6 +3,7 @@ import {
   reconstructPrivateKey,
   WalletsApiError,
   extractErrorDetail,
+  type BackupWalletResponse,
   type ClientDetails,
 } from '@tatumio/wallet-sdk'
 import { decrypt, encrypt, type EncryptedPayload } from './crypto'
@@ -93,15 +94,90 @@ function signingSharesToGenerateResponse(
   })
 }
 
-/** Derive backup shares from signing shares in-browser (avoids posting large MPC payloads to our API). */
+function backupPairsRegistered(details: ClientDetails): boolean {
+  const wallets = details.wallets ?? []
+  if (wallets.length === 0) return false
+  return wallets.every(w =>
+    (w.backupSharePairs ?? []).some(p => p.status === 'STORED_CLIENT_BACKUP_SHARE'),
+  )
+}
+
+async function registerBackupOnPortal(
+  client: ReturnType<TatumWalletsSdk['initClient']>,
+  backup: BackupWalletResponse,
+  password: string,
+): Promise<void> {
+  const secpId = backup.SECP256K1?.id
+  const edId = backup.ED25519?.id
+  const secpShare = backup.SECP256K1?.share
+  const edShare = backup.ED25519?.share
+  if (!secpId || !edId || !secpShare || !edShare) {
+    throw new Error('Backup response is missing share pair IDs')
+  }
+
+  const [encSecp, encEd] = await Promise.all([
+    encrypt(secpShare, password),
+    encrypt(edShare, password),
+  ])
+
+  await client.storeEncryptedBackupShare({
+    path: { backupSharePairId: secpId },
+    body: { clientCipherText: JSON.stringify(encSecp) },
+  })
+  await client.storeEncryptedBackupShare({
+    path: { backupSharePairId: edId },
+    body: { clientCipherText: JSON.stringify(encEd) },
+  })
+  await client.updateBackupSharePairs({
+    body: {
+      backupSharePairIds: [secpId, edId],
+      status: 'STORED_CLIENT_BACKUP_SHARE',
+    },
+  })
+}
+
+async function loadBackupSharesFromPortal(
+  client: ReturnType<TatumWalletsSdk['initClient']>,
+  password: string,
+): Promise<{ secp256k1: string; ed25519: string } | null> {
+  const details = await client.getClientDetails()
+  let secp256k1: string | null = null
+  let ed25519: string | null = null
+
+  for (const wallet of details.wallets ?? []) {
+    const pairId = wallet.backupSharePairs?.find(p => p.id)?.id
+    if (!pairId || !wallet.curve) continue
+    try {
+      const { cipherText } = await client.getBackupShareCipherText({ path: { backupSharePairId: pairId } })
+      if (!cipherText) continue
+      const share = await decryptPortalBackupShare(cipherText, password)
+      if (!share) continue
+      if (wallet.curve === 'SECP256K1') secp256k1 = share
+      if (wallet.curve === 'ED25519') ed25519 = share
+    } catch {
+      // Pair may exist but ciphertext not stored yet
+    }
+  }
+
+  return secp256k1 && ed25519 ? { secp256k1, ed25519 } : null
+}
+
+/** Derive backup shares from signing shares and register them on Portal for eject. */
 async function retrofitBackupSharesClient(opts: {
   sessionToken: string
+  password: string
   secp256k1Share: string
   ed25519Share: string
 }): Promise<{ secp256k1: string; ed25519: string }> {
   const sdk = new TatumWalletsSdk()
   const client = sdk.initClient({ token: opts.sessionToken })
   const details = await client.getClientDetails()
+
+  if (backupPairsRegistered(details)) {
+    const fromPortal = await loadBackupSharesFromPortal(client, opts.password)
+    if (fromPortal) return fromPortal
+  }
+
   const generateResponse = signingSharesToGenerateResponse(details, {
     secp256k1: opts.secp256k1Share,
     ed25519: opts.ed25519Share,
@@ -113,8 +189,14 @@ async function retrofitBackupSharesClient(opts: {
     if (!secp256k1 || !ed25519) {
       throw new Error('Could not create backup shares from your signing key')
     }
+
+    await registerBackupOnPortal(client, backup, opts.password)
+    await new Promise(r => setTimeout(r, 1_500))
+
     return { secp256k1, ed25519 }
   } catch (err) {
+    const fromPortal = await loadBackupSharesFromPortal(client, opts.password)
+    if (fromPortal) return fromPortal
     throw new Error(formatSdkError(err, 'Backup wallet'))
   }
 }
@@ -194,6 +276,7 @@ async function resolveBackupShares(opts: {
 
   const retro = await retrofitBackupSharesClient({
     sessionToken: opts.sessionToken,
+    password: opts.password,
     secp256k1Share: secpSigning,
     ed25519Share: edSigning,
   })
@@ -246,12 +329,13 @@ export async function exportWalletPrivateKeys(opts: {
     try {
       preRetrofit = await retrofitBackupSharesClient({
         sessionToken,
+        password: opts.password,
         secp256k1Share: secpSigning,
         ed25519Share: edSigning,
       })
     } catch (err) {
-      console.warn('[export] pre-prepare retrofit failed:', formatSdkError(err, 'Backup'))
-      // Prepare may still succeed if Portal already has backup metadata; reconstruct can fall back to signing shares.
+      const msg = formatSdkError(err, 'Backup')
+      throw new Error(`${msg} Export cannot continue until backup shares are registered on Tatum.`)
     }
   }
 

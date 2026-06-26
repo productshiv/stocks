@@ -52,6 +52,33 @@ export async function registerPortalBackupShares(
   }
 }
 
+/** Store encrypted backup ciphertext on Portal and mark pairs stored (required before eject). */
+export async function registerPortalBackupFromCurveShares(
+  client: WalletsClient,
+  backup: { SECP256K1: { share: string; id: string }; ED25519: { share: string; id: string } },
+  encrypted: { secp256k1: EncryptedBackupPayload; ed25519: EncryptedBackupPayload },
+): Promise<void> {
+  const pairs: Array<{ curve: Curve; id: string; cipher: string }> = [
+    { curve: 'SECP256K1', id: backup.SECP256K1.id, cipher: JSON.stringify(encrypted.secp256k1) },
+    { curve: 'ED25519', id: backup.ED25519.id, cipher: JSON.stringify(encrypted.ed25519) },
+  ]
+
+  for (const pair of pairs) {
+    if (!pair.id) throw new Error(`Backup share pair id missing for ${pair.curve}`)
+    await client.storeEncryptedBackupShare({
+      path: { backupSharePairId: pair.id },
+      body: { clientCipherText: pair.cipher },
+    })
+  }
+
+  await client.updateBackupSharePairs({
+    body: {
+      backupSharePairIds: pairs.map(p => p.id),
+      status: 'STORED_CLIENT_BACKUP_SHARE',
+    },
+  })
+}
+
 export async function createWalletBackupShares(
   client: WalletsClient,
   generateResponse: string,

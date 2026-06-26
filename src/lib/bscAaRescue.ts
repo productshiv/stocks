@@ -12,12 +12,13 @@ import {
 import {
   createPublicClient,
   encodeFunctionData,
+  getAddress,
   http,
   type Address,
   type Hex,
 } from 'viem'
 import { createBundlerClient } from 'viem/account-abstraction'
-import { privateKeyToAccount } from 'viem/accounts'
+import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts'
 import { bsc } from 'viem/chains'
 
 const BSC_USDC = '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d' as const
@@ -39,51 +40,154 @@ const erc20Abi = [
   },
 ] as const
 
-export type DetectedAaAccount =
+type AccountCandidate =
   | { kind: 'light'; version: LightAccountVersion<'LightAccount'>; salt: bigint }
   | { kind: 'multi-owner-light'; salt: bigint }
-  | { kind: 'modular-v2-sma'; salt: bigint }
+  | { kind: 'modular-v2-sma'; salt: bigint; implementation: Address }
+  | { kind: 'modular-v2-ma'; salt: bigint; implementation: Address; entityId: number }
 
 function eqAddr(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
+}
+
+function normalizeAddress(addr: string): Address {
+  return getAddress(addr)
 }
 
 /** Brute-force common Alchemy smart-account layouts until one matches the app wallet address. */
 export function detectSmartAccount(
   ownerAddress: Address,
   smartWalletAddress: Address,
-): DetectedAaAccount | null {
+): AccountCandidate | null {
+  const owner = normalizeAddress(ownerAddress)
+  const target = normalizeAddress(smartWalletAddress)
+
   const lightVersions = Object.keys(AccountVersionRegistry.LightAccount) as LightAccountVersion<'LightAccount'>[]
   for (const version of lightVersions) {
-    for (let salt = 0n; salt <= 32n; salt++) {
-      const predicted = predictLightAccountAddress({ version, salt, ownerAddress })
-      if (eqAddr(predicted, smartWalletAddress)) {
-        return { kind: 'light', version, salt }
+    for (let salt = 0n; salt <= 64n; salt++) {
+      const predicted = predictLightAccountAddress({ version, salt, ownerAddress: owner })
+      if (eqAddr(predicted, target)) return { kind: 'light', version, salt }
+    }
+  }
+
+  for (let salt = 0n; salt <= 64n; salt++) {
+    const predicted = predictMultiOwnerLightAccountAddress({ salt, ownerAddresses: [owner] })
+    if (eqAddr(predicted, target)) return { kind: 'multi-owner-light', salt }
+  }
+
+  const impls = [
+    DefaultAddress.SMAV2_BYTECODE,
+    DefaultAddress.SMAV2_STORAGE,
+    DefaultAddress.SMAV2_7702,
+  ] as const
+  for (const implementation of impls) {
+    for (let salt = 0n; salt <= 64n; salt++) {
+      const predicted = predictModularAccountV2Address({
+        factoryAddress: DefaultAddress.MAV2_FACTORY,
+        implementationAddress: implementation,
+        salt,
+        type: 'SMA',
+        ownerAddress: owner,
+      })
+      if (eqAddr(predicted, target)) return { kind: 'modular-v2-sma', salt, implementation }
+      for (let entityId = 0; entityId <= 8; entityId++) {
+        const ma = predictModularAccountV2Address({
+          factoryAddress: DefaultAddress.MAV2_FACTORY,
+          implementationAddress: implementation,
+          salt,
+          type: 'MA',
+          ownerAddress: owner,
+          entityId,
+        })
+        if (eqAddr(ma, target)) {
+          return { kind: 'modular-v2-ma', salt, implementation, entityId }
+        }
       }
     }
   }
 
-  for (let salt = 0n; salt <= 32n; salt++) {
-    const predicted = predictMultiOwnerLightAccountAddress({ salt, ownerAddresses: [ownerAddress] })
-    if (eqAddr(predicted, smartWalletAddress)) {
-      return { kind: 'multi-owner-light', salt }
-    }
-  }
-
-  for (let salt = 0n; salt <= 32n; salt++) {
-    const predicted = predictModularAccountV2Address({
-      factoryAddress: DefaultAddress.MAV2_FACTORY,
-      implementationAddress: DefaultAddress.SMAV2_BYTECODE,
-      salt,
-      type: 'SMA',
-      ownerAddress,
-    })
-    if (eqAddr(predicted, smartWalletAddress)) {
-      return { kind: 'modular-v2-sma', salt }
-    }
-  }
-
   return null
+}
+
+function* defaultAccountCandidates(): Generator<AccountCandidate> {
+  const lightVersions = Object.keys(AccountVersionRegistry.LightAccount) as LightAccountVersion<'LightAccount'>[]
+  for (const version of lightVersions) {
+    for (let salt = 0n; salt <= 8n; salt++) {
+      yield { kind: 'light', version, salt }
+    }
+  }
+  for (let salt = 0n; salt <= 8n; salt++) {
+    yield { kind: 'multi-owner-light', salt }
+  }
+  for (const implementation of [DefaultAddress.SMAV2_BYTECODE, DefaultAddress.SMAV2_STORAGE, DefaultAddress.SMAV2_7702]) {
+    for (let salt = 0n; salt <= 8n; salt++) {
+      yield { kind: 'modular-v2-sma', salt, implementation }
+      for (let entityId = 0; entityId <= 4; entityId++) {
+        yield { kind: 'modular-v2-ma', salt, implementation, entityId }
+      }
+    }
+  }
+}
+
+function* rescueCandidates(
+  owner: Address,
+  target: Address,
+): Generator<AccountCandidate> {
+  const detected = detectSmartAccount(owner, target)
+  if (detected) yield detected
+  const seen = new Set<string>()
+  const key = (c: AccountCandidate) => JSON.stringify(c)
+  if (detected) seen.add(key(detected))
+  for (const candidate of defaultAccountCandidates()) {
+    if (!seen.has(key(candidate))) {
+      seen.add(key(candidate))
+      yield candidate
+    }
+  }
+}
+
+async function buildSmartAccount(
+  candidate: AccountCandidate,
+  publicClient: ReturnType<typeof bscPublicClient>,
+  owner: PrivateKeyAccount,
+  smartWalletAddress: Address,
+) {
+  switch (candidate.kind) {
+    case 'light':
+      return toLightAccount({
+        client: publicClient,
+        owner,
+        version: candidate.version,
+        salt: candidate.salt,
+        accountAddress: smartWalletAddress,
+      })
+    case 'multi-owner-light':
+      return toMultiOwnerLightAccount({
+        client: publicClient,
+        owners: [owner] as [typeof owner],
+        salt: candidate.salt,
+        accountAddress: smartWalletAddress,
+      })
+    case 'modular-v2-sma':
+      return toModularAccountV2({
+        client: publicClient,
+        owner,
+        salt: candidate.salt,
+        implementationAddress: candidate.implementation,
+        accountAddress: smartWalletAddress,
+      })
+    case 'modular-v2-ma':
+      return toModularAccountV2({
+        client: publicClient,
+        owner,
+        salt: candidate.salt,
+        implementationAddress: candidate.implementation,
+        signerEntity: { entityId: candidate.entityId, isGlobalValidation: true },
+        accountAddress: smartWalletAddress,
+      })
+    default:
+      throw new Error('Unsupported smart-account type')
+  }
 }
 
 function pimlicoBundlerUrl(apiKey: string): string {
@@ -136,93 +240,71 @@ export interface RescueUsdcResult {
 
 export async function rescueUsdcFromSmartWallet(opts: RescueUsdcOpts): Promise<RescueUsdcResult> {
   const owner = privateKeyToAccount(opts.evmPrivateKey)
-  const ownerAddress = owner.address
-
-  if (!eqAddr(ownerAddress, opts.recipientAddress)) {
-    // Recipient can differ (e.g. another wallet) — only smart-wallet match is required.
-  }
-
-  opts.onProgress?.('Detecting smart-wallet type…')
-  const detected = detectSmartAccount(ownerAddress, opts.smartWalletAddress)
-  if (!detected) {
-    throw new Error(
-      'Could not match your app wallet to a known smart-account type. '
-      + 'Contact support with your owner and smart-wallet addresses.',
-    )
-  }
+  const smartWalletAddress = normalizeAddress(opts.smartWalletAddress)
+  const recipientAddress = normalizeAddress(opts.recipientAddress)
 
   const publicClient = bscPublicClient()
   const apiKey = pimlicoApiKey()
 
-  const usdcRaw = await readUsdcBalance(publicClient, opts.smartWalletAddress)
+  const usdcRaw = await readUsdcBalance(publicClient, smartWalletAddress)
   if (usdcRaw <= 0n) {
     throw new Error('No USDC left on your BNB Chain smart wallet.')
   }
 
-  const bnbWei = await readBnbBalance(publicClient, opts.smartWalletAddress)
+  const bnbWei = await readBnbBalance(publicClient, smartWalletAddress)
   if (bnbWei < 10_000_000_000_000n) {
     const have = Number(bnbWei) / 1e18
     throw new Error(
       `Not enough BNB for gas on your smart wallet (have ${have.toFixed(6)} BNB). `
-      + 'Send ~0.00005 BNB to your app address on BNB Chain, then retry.',
+      + 'Send a little more BNB to your app address on BNB Chain, then retry.',
     )
   }
-
-  opts.onProgress?.('Building account-abstraction transfer…')
-
-  const account = await (async () => {
-    switch (detected.kind) {
-      case 'light':
-        return toLightAccount({
-          client: publicClient,
-          owner,
-          version: detected.version,
-          salt: detected.salt,
-          accountAddress: opts.smartWalletAddress,
-        })
-      case 'multi-owner-light':
-        return toMultiOwnerLightAccount({
-          client: publicClient,
-          owners: [owner] as [typeof owner],
-          salt: detected.salt,
-          accountAddress: opts.smartWalletAddress,
-        })
-      case 'modular-v2-sma':
-        return toModularAccountV2({
-          client: publicClient,
-          owner,
-          salt: detected.salt,
-          accountAddress: opts.smartWalletAddress,
-        })
-      default:
-        throw new Error('Unsupported smart-account type')
-    }
-  })()
 
   const transferData = encodeFunctionData({
     abi: erc20Abi,
     functionName: 'transfer',
-    args: [opts.recipientAddress, usdcRaw],
+    args: [recipientAddress, usdcRaw],
   })
 
-  const bundlerClient = createBundlerClient({
-    client: publicClient,
-    transport: http(pimlicoBundlerUrl(apiKey)),
-    account,
-  })
+  const candidates = [...rescueCandidates(owner.address, smartWalletAddress)]
+  opts.onProgress?.(
+    candidates[0] && detectSmartAccount(owner.address, smartWalletAddress)
+      ? 'Matched smart-wallet type — submitting transfer…'
+      : 'No standard match — trying account-abstraction layouts (this can take a minute)…',
+  )
 
-  opts.onProgress?.('Submitting UserOperation to BNB Chain (may take a minute)…')
-
-  const userOperationHash = await bundlerClient.sendUserOperation({
-    calls: [{ to: BSC_USDC, data: transferData, value: 0n }],
-  })
-
-  opts.onProgress?.('Waiting for confirmation…')
-  await bundlerClient.waitForUserOperationReceipt({ hash: userOperationHash })
-
-  return {
-    userOperationHash,
-    amountRaw: usdcRaw,
-    recipientAddress: opts.recipientAddress,
+  let lastErr: unknown
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i]!
+    if (i > 0 && i % 5 === 0) {
+      opts.onProgress?.(`Trying layout ${i + 1}/${candidates.length}…`)
+    }
+    try {
+      const account = await buildSmartAccount(candidate, publicClient, owner, smartWalletAddress)
+      const bundlerClient = createBundlerClient({
+        client: publicClient,
+        transport: http(pimlicoBundlerUrl(apiKey)),
+        account,
+      })
+      const userOperationHash = await bundlerClient.sendUserOperation({
+        calls: [{ to: BSC_USDC, data: transferData, value: 0n }],
+      })
+      opts.onProgress?.('Waiting for confirmation…')
+      await bundlerClient.waitForUserOperationReceipt({ hash: userOperationHash })
+      return {
+        userOperationHash,
+        amountRaw: usdcRaw,
+        recipientAddress,
+      }
+    } catch (err) {
+      lastErr = err
+    }
   }
+
+  const hint = lastErr instanceof Error ? lastErr.message.slice(0, 180) : 'bundler rejected all layouts'
+  throw new Error(
+    'Could not move USDC with your exported owner key — your app address has no contract on BNB Chain yet '
+    + '(normal for gasless wallets) but Tatum\'s layout did not match standard types. '
+    + 'Try "Withdraw with MPC password" below first. (' + hint + ')',
+  )
 }

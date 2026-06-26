@@ -9,6 +9,8 @@ import {
 } from '../lib/walletExport'
 import { rescueUsdcFromSmartWallet } from '../lib/bscAaRescue'
 import { explorerTxUrl } from '../lib/chains'
+import { decrypt } from '../lib/crypto'
+import { executeWithdraw, fetchPortfolioAllChains } from '../lib/api'
 
 interface ExportKeyModalProps {
   onClose: () => void
@@ -28,6 +30,9 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
   const [rescuing, setRescuing] = useState(false)
   const [rescueStatus, setRescueStatus] = useState('')
   const [rescueTx, setRescueTx] = useState<string | null>(null)
+  const [exportPassword, setExportPassword] = useState('')
+  const [mpcWithdrawing, setMpcWithdrawing] = useState(false)
+  const [mpcTx, setMpcTx] = useState<string | null>(null)
 
   const isLegacyWallet = !walletBackup?.encryptedBackupShares?.secp256k1
     || !walletBackup?.encryptedBackupShares?.ed25519
@@ -57,6 +62,7 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
       }
       setKeys(exported)
       setStep('keys')
+      setExportPassword(password)
       setPassword('')
       setStatus('')
     } catch (err) {
@@ -64,6 +70,39 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
       setStatus('')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleMpcWithdraw() {
+    if (!walletBackup?.clientId || !keys?.evmSmartWalletAddress || !keys.evmOwnerAddress || !exportPassword) return
+    setMpcWithdrawing(true)
+    setError('')
+    setRescueStatus('')
+    try {
+      const enc = walletBackup.encryptedShares.secp256k1
+      if (!enc) throw new Error('Signing key not available — unlock your wallet and try again')
+      const portfolio = await fetchPortfolioAllChains(keys.evmSmartWalletAddress)
+      const usdc = portfolio.portfolio.find(
+        item => String(item.chain) === 'bsc-mainnet' && String(item.symbol ?? '').toUpperCase() === 'USDC',
+      )
+      const amount = String(usdc?.balance ?? '')
+      if (!amount || parseFloat(amount) <= 0) throw new Error('No BSC USDC balance found on your app address')
+      const share = await decrypt(enc, exportPassword)
+      const result = await executeWithdraw({
+        clientId: walletBackup.clientId,
+        share,
+        chain: 'bsc-mainnet',
+        token: 'USDC',
+        amount,
+        toAddress: keys.evmOwnerAddress,
+        walletAddress: keys.evmSmartWalletAddress,
+      })
+      setMpcTx(result.transactionHash)
+      setRescueStatus('USDC sent via in-app MPC signing.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'MPC withdraw failed')
+    } finally {
+      setMpcWithdrawing(false)
     }
   }
 
@@ -216,9 +255,12 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 space-y-2">
                   <p className="text-amber-200 text-sm font-medium">Gasless smart wallet — read this</p>
                   <p className="text-ink-muted text-xs leading-relaxed">
-                    Your USDC is at the <strong className="text-ink-secondary">app / smart-wallet address</strong> below.
-                    MetaMask will show a <strong className="text-ink-secondary">different owner address</strong> when you import the key — that is normal.
-                    Use <strong className="text-ink-secondary">Rescue USDC to MetaMask</strong> below to move BSC USDC without Tatum&apos;s broken relay.
+                    Your USDC is at the <strong className="text-ink-secondary">app address</strong> below — not your MetaMask owner address.
+                    BscScan shows it as a plain address with <strong className="text-ink-secondary">no contract code</strong> until the first gasless transaction deploys it; that is normal.
+                  </p>
+                  <p className="text-ink-muted text-xs leading-relaxed">
+                    Try <strong className="text-ink-secondary">Withdraw with MPC password</strong> first (uses Tatum signing shares).
+                    If that fails, use Rescue USDC (owner key + Pimlico bundler).
                   </p>
                   <p className="text-ink-muted text-[11px] font-mono break-all">
                     Funds: {keys.evmSmartWalletAddress}
@@ -264,7 +306,29 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   </a>
                 </p>
               )}
-              {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && !rescueTx && (
+              {mpcTx && (
+                <p className="text-gain text-xs text-center">
+                  <a
+                    href={explorerTxUrl('bsc-mainnet', mpcTx)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline hover:text-gain/80"
+                  >
+                    View MPC withdraw on BscScan
+                  </a>
+                </p>
+              )}
+              {keys.evmSmartWalletAddress && keys.evmOwnerAddress && !mpcTx && !rescueTx && (
+                <button
+                  type="button"
+                  disabled={mpcWithdrawing || !exportPassword}
+                  onClick={() => { void handleMpcWithdraw() }}
+                  className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-[#04140C] font-semibold py-3 rounded-xl transition-all"
+                >
+                  {mpcWithdrawing ? 'Withdrawing via MPC…' : 'Withdraw USDC with MPC password'}
+                </button>
+              )}
+              {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && !rescueTx && !mpcTx && (
                 <button
                   type="button"
                   disabled={rescuing}

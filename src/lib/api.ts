@@ -399,9 +399,11 @@ export function formatUsd(value: number | null, compact = false): string {
 
 export function formatBalance(balance: string | number, decimals = 6): string {
   const n = parseFloat(String(balance))
-  if (isNaN(n)) return '0'
-  if (n === 0) return '0'
+  if (isNaN(n) || n === 0) return '0'
   if (n < 0.000001) return '<0.000001'
+  if (n < 0.01) {
+    return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(decimals, 6) })
+  }
   return n.toLocaleString('en-US', { maximumFractionDigits: decimals })
 }
 

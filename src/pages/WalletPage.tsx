@@ -95,7 +95,12 @@ export default function WalletPage({
           <p className="text-ink-muted text-sm">
             {user ? `${user.name.split(' ')[0]}'s portfolio` : 'Your portfolio'}
           </p>
-          <p className="text-ink-muted text-xs mt-0.5">All chains · normalized to USD</p>
+          <p className="text-ink-muted text-xs mt-0.5">
+            All chains · normalized to USD
+            {!loading && sorted.length > 0 && (
+              <> · {sorted.length} token{sorted.length === 1 ? '' : 's'}</>
+            )}
+          </p>
           {loading ? (
             <div className="h-10 w-40 bg-surface-raised rounded animate-pulse mt-1" />
           ) : (
@@ -151,8 +156,11 @@ export default function WalletPage({
 
       {!isEmpty && (
         <div className="card overflow-hidden">
-          <div className="px-5 py-3 border-b border-surface-border bg-surface-raised/40">
+          <div className="px-5 py-3 border-b border-surface-border bg-surface-raised/40 flex items-center justify-between">
             <h2 className="text-ink-primary font-semibold text-sm">Your holdings</h2>
+            {!loading && sorted.length > 0 && (
+              <span className="text-ink-muted text-xs">{sorted.length} token{sorted.length === 1 ? '' : 's'}</span>
+            )}
           </div>
 
           {loading ? (
@@ -306,9 +314,11 @@ function HoldingRow({
 }) {
   const chainLogo = CHAIN_LOGOS[chain]
   const isShares = balanceUnit === 'shares'
+  const isNativeGas = ['BNB', 'ETH', 'POL', 'MATIC', 'MON', 'SOL'].includes(symbol.toUpperCase())
+  const qtyDecimals = isShares ? 6 : isNativeGas ? 6 : 4
   const qtyLabel = isShares
     ? `${formatBalance(balance, 6)} shares`
-    : `${formatBalance(balance, 4)} ${symbol}`
+    : `${formatBalance(balance, qtyDecimals)} ${symbol}`
 
   return (
     <div className="flex items-center gap-4 px-5 py-4 hover:bg-surface-hover/40 transition-all">

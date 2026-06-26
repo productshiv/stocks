@@ -11,7 +11,8 @@ import { completeSwapJob, failSwapJob } from './swapJobs.js'
 
 /** BSC gasless AA is not supported by Tatum Portal — user pays BNB. */
 const BSC_SPONSOR_GAS = false
-const MIN_BNB_WEI = 50_000_000_000_000n // ~0.00005 BNB
+/** ~0.00001 BNB — enough for a typical ERC-20 transfer on BSC. */
+const MIN_BNB_WEI = 10_000_000_000_000n
 
 export interface WithdrawRequest {
   chain: string
@@ -62,9 +63,10 @@ export async function executeWithdraw(opts: {
     if (!walletAddress) throw new Error('Wallet address not found — unlock your wallet and try again')
     const bnb = await nativeBalanceWei(chain, apiKey, walletAddress)
     if (bnb < MIN_BNB_WEI) {
+      const have = Number(bnb) / 1e18
       throw new Error(
-        'Need a small amount of BNB for gas on BNB Chain (~0.0001 BNB). '
-        + 'Send BNB to your wallet address, then retry the withdrawal.',
+        `Not enough BNB for gas — you have ${have.toFixed(6)} BNB but need about 0.00001 BNB. `
+        + 'Send a little more BNB to your wallet on BNB Chain, then retry.',
       )
     }
   } else {

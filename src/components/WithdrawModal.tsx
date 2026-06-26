@@ -28,6 +28,15 @@ function hasWithdrawableBalance(item: PortfolioItem): boolean {
   return parseFloat(String(item.balance ?? 0)) > 0
 }
 
+function bnbBalanceOnChain(holdings: PortfolioItem[], chain: string): number {
+  const row = holdings.find(h =>
+    String(h.chain) === chain && String(h.symbol ?? '').toUpperCase() === 'BNB',
+  )
+  return parseFloat(String(row?.balance ?? 0))
+}
+
+const MIN_BNB_FOR_GAS = 0.00001
+
 export default function WithdrawModal({ evmAddress, onClose, onSuccess }: WithdrawModalProps) {
   const { wallets, walletBackup } = useAuth()
   const walletAddress = getEvmAddress(wallets) ?? evmAddress
@@ -106,6 +115,15 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess }: Withdr
       setError('Amount exceeds your balance')
       return
     }
+    if (chain === 'bsc-mainnet' && symbol.toUpperCase() !== 'BNB') {
+      const bnb = bnbBalanceOnChain(holdings, chain)
+      if (bnb < MIN_BNB_FOR_GAS) {
+        setError(
+          `Not enough BNB for gas — you have ${formatBalance(bnb, 6)} BNB but need about 0.00001 BNB on BNB Chain.`,
+        )
+        return
+      }
+    }
 
     setLoading(true)
     setError('')
@@ -176,7 +194,13 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess }: Withdr
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={e => {
+            e.preventDefault()
+            if (!loading && password) void handleWithdraw()
+          }}
+        >
           <div>
             <p className="text-ink-secondary text-xs font-medium mb-2">Asset</p>
             <div className="space-y-1.5 max-h-40 overflow-y-auto">
@@ -184,6 +208,8 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess }: Withdr
                 const sym = String(h.symbol ?? '???')
                 const ch = String(h.chain ?? 'bsc-mainnet')
                 const bal = parseFloat(String(h.balance ?? 0))
+                const isNative = sym.toUpperCase() === 'BNB' || sym.toUpperCase() === 'ETH'
+                const balDecimals = h.balanceUnit === 'shares' ? 6 : isNative ? 6 : 4
                 return (
                   <button
                     key={`${ch}-${h.tokenAddress ?? sym}-${i}`}
@@ -202,7 +228,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess }: Withdr
                       </p>
                       <p className="text-ink-muted text-xs flex items-center gap-1">
                         {CHAIN_LOGOS[ch] && <img src={CHAIN_LOGOS[ch]} alt="" className="w-3 h-3 rounded-full" />}
-                        {chainLabel(ch)} · {formatBalance(bal, h.balanceUnit === 'shares' ? 6 : 4)}
+                        {chainLabel(ch)} · {formatBalance(bal, balDecimals)}
                         {h.balanceUnit === 'shares' ? ' shares' : ` ${sym}`}
                       </p>
                     </div>
@@ -262,19 +288,18 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess }: Withdr
 
           <p className="text-ink-muted text-[11px] leading-relaxed">
             {chain === 'bsc-mainnet'
-              ? 'BNB Chain withdrawals need a tiny amount of BNB for gas (~0.0001 BNB). Double-check the destination — withdrawals cannot be reversed.'
+              ? `BNB Chain withdrawals need a tiny amount of BNB for gas (you have ${formatBalance(bnbBalanceOnChain(holdings, chain), 6)} BNB). Double-check the destination — withdrawals cannot be reversed.`
               : `Gas is sponsored on ${chainLabel(chain)}. Double-check the destination — withdrawals cannot be reversed.`}
           </p>
 
           <button
-            type="button"
-            onClick={() => { void handleWithdraw() }}
+            type="submit"
             disabled={loading || !password}
             className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-[#04140C] font-semibold py-3 rounded-xl transition-all"
           >
             {loading ? 'Sending…' : 'Withdraw'}
           </button>
-        </div>
+        </form>
       )}
     </ModalShell>
   )

@@ -236,6 +236,11 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
                   type="password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && password && quote?.transactionRequest && !executing) {
+                      void handleBridge()
+                    }
+                  }}
                   disabled={executing}
                   className="w-full bg-surface-raised border border-hairline rounded-xl px-4 py-2.5 text-ink-primary text-sm focus:outline-none focus:border-primary/50 disabled:opacity-50"
                 />

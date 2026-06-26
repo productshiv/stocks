@@ -40,8 +40,8 @@ export default function TopBar({
           <StonksLogo variant="compact" size="md" />
         </div>
 
-        <div className="flex-1 min-w-0 flex items-center gap-3">
-          <div className="relative flex-1 max-w-3xl">
+        <div className="flex-1 min-w-0 flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
             <svg width="15" height="15" viewBox="0 0 14 14" fill="none" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
               <circle cx="6" cy="6" r="4.5" stroke="currentColor" strokeWidth="1.2" />
               <path d="M9.5 9.5L12 12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
@@ -54,13 +54,13 @@ export default function TopBar({
               className="w-full bg-surface-raised/70 border border-hairline rounded-full pl-9 pr-4 py-2 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15 transition-colors"
             />
           </div>
-          <div className="hidden sm:flex items-center gap-1.5 flex-shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 flex-shrink-0 pr-1">
             <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
-            <span className="text-ink-muted text-caption">Live</span>
+            <span className="text-ink-muted text-caption whitespace-nowrap">Live</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 flex-shrink-0 ml-1">
           {user && (
             <button
               onClick={onDeposit}
@@ -98,7 +98,7 @@ export default function TopBar({
                     <span className="text-primary text-xs font-semibold">{user.name[0]}</span>
                   </div>
                 )}
-                <span className="text-ink-primary text-sm font-medium hidden sm:block max-w-[120px] truncate">{user.name}</span>
+                <span className="text-ink-primary text-sm font-medium hidden md:block max-w-[11rem] truncate">{user.name}</span>
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" className="text-ink-muted">
                   <path d="M2 4l3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>

@@ -19,7 +19,15 @@ import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhook
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
 import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
 import { walletAaStatus } from './walletAa.js'
-import { deleteAllWalletClients, completeAllDepositActions } from './walletClients.js'
+import { deleteAllWalletClients, completeAllDepositActions, listAllWalletClients } from './walletClients.js'
+import { requireAdmin } from './adminAuth.js'
+import {
+  importDriveBackupToVault,
+  listVaultEntries,
+  parseDriveBackupMeta,
+  snapshotDbClientsToVault,
+  walletClientSummary,
+} from './adminWalletVault.js'
 import { fetchBridgeExecutableQuote, publicBridgeQuotePayload, isInAppBridgeable, resolveBridgeExecuteQuote } from './bridge.js'
 import { runBridgeSignInBackground } from './bridgeExecute.js'
 import { linkSolanaToEvm, evmForSolana, loadWalletLinks } from './walletLinks.js'
@@ -1596,10 +1604,7 @@ app.get('/api/wallet/aa-check', async (req, res) => {
 
 // POST /api/admin/reset-wallets — wipe tracked wallets + close deposit actions (ADMIN_SECRET)
 app.post('/api/admin/reset-wallets', async (req, res) => {
-  const secret = process.env.ADMIN_SECRET
-  if (!secret || req.header('x-admin-secret') !== secret) {
-    res.status(401).json({ error: 'Unauthorized' }); return
-  }
+  if (!requireAdmin(req, res)) return
   if (!isDbReady()) {
     res.status(503).json({ error: 'Database not configured' }); return
   }
@@ -1609,6 +1614,98 @@ app.post('/api/admin/reset-wallets', async (req, res) => {
     res.json({ ok: true, walletsRemoved, depositsClosed })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Reset failed' })
+  }
+})
+
+// GET /api/admin/wallets/db — all wallet_clients rows (metadata only)
+app.get('/api/admin/wallets/db', async (req, res) => {
+  if (!requireAdmin(req, res)) return
+  if (!isDbReady()) {
+    res.status(503).json({ error: 'Database not configured' }); return
+  }
+  try {
+    const clients = await listAllWalletClients()
+    res.json({ wallets: clients.map(walletClientSummary) })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'List failed' })
+  }
+})
+
+// GET /api/admin/wallets/tatum — custodian client list (metadata only)
+app.get('/api/admin/wallets/tatum', async (req, res) => {
+  if (!requireAdmin(req, res)) return
+  if (!tatumWallets) {
+    res.status(503).json({ error: 'Wallet SDK not configured' }); return
+  }
+  const take = Math.min(Number(req.query.take) || 100, 200)
+  try {
+    const page = await tatumWallets.custodian.listClients({ query: { take } })
+    const wallets = (page.results ?? []).map(client => ({
+      clientId: client.id,
+      createdAt: client.createdAt ?? null,
+      isAccountAbstracted: client.isAccountAbstracted ?? null,
+      addresses: extractAddresses(client),
+      walletCount: client.wallets?.length ?? 0,
+    }))
+    res.json({ wallets, cursor: page.metadata?.cursor ?? null })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Tatum list failed' })
+  }
+})
+
+// GET /api/admin/vault — imported Drive backups + snapshots
+app.get('/api/admin/vault', async (req, res) => {
+  if (!requireAdmin(req, res)) return
+  if (!isDbReady()) {
+    res.status(503).json({ error: 'Database not configured' }); return
+  }
+  try {
+    const entries = await listVaultEntries()
+    res.json({ entries })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Vault list failed' })
+  }
+})
+
+// POST /api/admin/vault/import-drive — store encrypted Drive backup JSON for future recovery
+app.post('/api/admin/vault/import-drive', async (req, res) => {
+  if (!requireAdmin(req, res)) return
+  if (!isDbReady()) {
+    res.status(503).json({ error: 'Database not configured' }); return
+  }
+  const schema = z.object({
+    backup: z.union([z.string(), z.record(z.string(), z.unknown())]),
+    label: z.string().optional(),
+    notes: z.string().optional(),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'backup JSON is required' }); return
+  }
+  try {
+    const meta = parseDriveBackupMeta(parsed.data.backup)
+    const entry = await importDriveBackupToVault({
+      raw: parsed.data.backup,
+      label: parsed.data.label,
+      notes: parsed.data.notes,
+    })
+    res.json({ ok: true, meta, entry })
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Import failed' })
+  }
+})
+
+// POST /api/admin/vault/snapshot-db — copy wallet_clients metadata into vault
+app.post('/api/admin/vault/snapshot-db', async (req, res) => {
+  if (!requireAdmin(req, res)) return
+  if (!isDbReady()) {
+    res.status(503).json({ error: 'Database not configured' }); return
+  }
+  try {
+    const count = await snapshotDbClientsToVault()
+    res.json({ ok: true, count })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Snapshot failed' })
   }
 })
 

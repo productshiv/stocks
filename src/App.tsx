@@ -14,6 +14,7 @@ import MarketsPage from './pages/MarketsPage'
 import WatchlistPage from './pages/WatchlistPage'
 import WalletPage from './pages/WalletPage'
 import StockDetailPage from './pages/StockDetailPage'
+import AdminVaultPage from './pages/AdminVaultPage'
 import { useNotifications } from './hooks/useNotifications'
 import { useUI } from './contexts/UIContext'
 import { pageForNav, NAV_TO_PAGE, type NavKey } from './lib/nav'
@@ -31,6 +32,7 @@ function isBridgeDismissed(actionId: number): boolean {
 }
 
 function AppInner() {
+  const [adminMode] = useState(() => window.location.hash === '#admin')
   const [nav, setNav] = useState<NavKey>('home')
   const [depositOpen, setDepositOpen] = useState(false)
   const [setupActive, setSetupActive] = useState(false)
@@ -96,6 +98,10 @@ function AppInner() {
       setSetupActive(true)
     }
   }, [walletStatus])
+
+  if (adminMode) {
+    return <AdminVaultPage />
+  }
 
   if (!isSignedIn) {
     return <LandingPage />

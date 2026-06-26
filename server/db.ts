@@ -103,6 +103,26 @@ export async function initDb(): Promise<boolean> {
       ALTER TABLE wallet_clients ALTER COLUMN client_api_key DROP NOT NULL
     `).catch(() => { /* column may already be nullable */ })
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS admin_wallet_vault (
+        id SERIAL PRIMARY KEY,
+        client_id TEXT NOT NULL UNIQUE,
+        label TEXT,
+        source TEXT NOT NULL DEFAULT 'drive_import',
+        evm_address TEXT,
+        solana_address TEXT,
+        addresses JSONB NOT NULL DEFAULT '{}'::jsonb,
+        has_signing_shares BOOLEAN NOT NULL DEFAULT false,
+        has_backup_shares BOOLEAN NOT NULL DEFAULT false,
+        drive_snapshot JSONB,
+        notes TEXT,
+        imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS admin_wallet_vault_evm_idx
+      ON admin_wallet_vault (LOWER(evm_address))
+    `)
+    await pool.query(`
       ALTER TABLE deposit_actions ADD COLUMN IF NOT EXISTS bridge_source_tx TEXT
     `).catch(() => { /* column may already exist */ })
     const { initMarketCacheTables } = await import('./marketCacheDb.js')

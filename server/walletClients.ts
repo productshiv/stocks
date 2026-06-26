@@ -153,6 +153,14 @@ export async function deleteAllWalletClients(): Promise<number> {
   return result.rowCount ?? 0
 }
 
+export async function listAllWalletClients(): Promise<WalletClientRecord[]> {
+  if (!pool || !isDbReady()) return []
+  const { rows } = await pool.query(
+    `SELECT * FROM wallet_clients ORDER BY updated_at DESC`,
+  )
+  return rows.map(r => rowToRecord(r as Record<string, unknown>))
+}
+
 export async function completeAllDepositActions(): Promise<number> {
   if (!pool || !isDbReady()) return 0
   const result = await pool.query(

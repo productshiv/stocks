@@ -11,6 +11,9 @@ COPY . .
 ARG VITE_GOOGLE_CLIENT_ID
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 
+ARG VITE_PIMLICO_API_KEY
+ENV VITE_PIMLICO_API_KEY=$VITE_PIMLICO_API_KEY
+
 RUN npm run build
 
 # ── Runtime ───────────────────────────────────────────────────────────────────

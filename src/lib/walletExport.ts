@@ -12,6 +12,13 @@ import type { WalletBackupRef } from '../contexts/AuthContext'
 
 const BACKUP_KEY = 'tatum_wallet_backup'
 
+/** Browser fetch must be wrapped — bare `fetch` reference throws "Illegal invocation". */
+const browserFetch: typeof fetch = (input, init) => fetch(input, init)
+
+function createBrowserWalletsSdk(): TatumWalletsSdk {
+  return new TatumWalletsSdk({ fetch: browserFetch })
+}
+
 export interface ExportPrepareResponse {
   ejectableUntil: string | null
   sessionToken: string
@@ -169,7 +176,7 @@ async function retrofitBackupSharesClient(opts: {
   secp256k1Share: string
   ed25519Share: string
 }): Promise<{ secp256k1: string; ed25519: string }> {
-  const sdk = new TatumWalletsSdk()
+  const sdk = createBrowserWalletsSdk()
   const client = sdk.initClient({ token: opts.sessionToken })
   const details = await client.getClientDetails()
 

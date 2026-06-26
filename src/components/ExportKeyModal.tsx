@@ -6,6 +6,7 @@ import {
   finalizeExportedWallet,
   persistRetrofitBackupShares,
   type ExportedKeys,
+  type LibRecoveryResult,
 } from '../lib/walletExport'
 import { rescueUsdcFromSmartWallet, canRescueUsdcOnBsc, BSC_RESCUE_BLOCKED_MESSAGE } from '../lib/bscAaRescue'
 import { explorerTxUrl } from '../lib/chains'
@@ -260,11 +261,11 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
               )}
               {keys.evmPrivateKey && keys.evmSmartWalletAddress && keys.evmOwnerAddress && (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 space-y-2">
-                  <p className="text-amber-200 text-sm font-medium">SDK export is correct — two addresses</p>
+                  <p className="text-amber-200 text-sm font-medium">Two addresses — both libraries agree on the owner key</p>
                   <p className="text-ink-muted text-xs leading-relaxed">
-                    Tatum&apos;s <code className="text-[10px]">reconstructPrivateKey</code> returns the full MPC owner key (MetaMask address).
+                    <code className="text-[10px]">reconstructPrivateKey</code> (Tatum SDK) and{' '}
+                    <code className="text-[10px]">recoverSecp256k1Key</code> (Portal eject-js) both return the MPC owner key (MetaMask address).
                     Your app shows a <strong className="text-ink-secondary">gasless wallet address</strong> where deposits land — not the same as the exported key.
-                    BscScan shows no contract until the first transaction on that chain; that is normal.
                   </p>
                   {!ownerMatchesAppAddress && (
                     <p className="text-ink-muted text-xs leading-relaxed">
@@ -280,22 +281,11 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   </p>
                 </div>
               )}
-              {keys.evmPrivateKey && (
-                <KeyBlock
-                  label="EVM private key"
-                  hint="Import into MetaMask — this controls the owner EOA, not the smart-wallet balance directly"
-                  value={keys.evmPrivateKey}
-                  copied={copied === 'evm'}
-                  onCopy={() => { void copyValue('evm', keys.evmPrivateKey!) }}
-                />
-              )}
-              {keys.solanaPrivateKey && (
-                <KeyBlock
-                  label="Solana private key"
-                  hint={keys.solanaAddress ? `Address: ${keys.solanaAddress}` : 'Use in Phantom → Import private key'}
-                  value={keys.solanaPrivateKey}
-                  copied={copied === 'sol'}
-                  onCopy={() => { void copyValue('sol', keys.solanaPrivateKey!) }}
+              {keys.recoveryComparison && (
+                <RecoveryComparisonBlock
+                  comparison={keys.recoveryComparison}
+                  copied={copied}
+                  onCopy={copyValue}
                 />
               )}
               {error && (
@@ -381,29 +371,134 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
   )
 }
 
-function KeyBlock({
-  label, hint, value, copied, onCopy,
+function RecoveryComparisonBlock({
+  comparison,
+  copied,
+  onCopy,
 }: {
-  label: string
-  hint: string
-  value: string
-  copied: boolean
-  onCopy: () => void
+  comparison: ExportedKeys['recoveryComparison']
+  copied: string | null
+  onCopy: (label: string, value: string) => void
 }) {
+  const { tatumSdk, portalEject, evmKeysMatch, solanaKeysMatch } = comparison
+  const showSolana = tatumSdk.solanaPrivateKey || portalEject.solanaPrivateKey
+
   return (
-    <div className="rounded-xl border border-hairline bg-surface-raised p-4 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-ink-primary text-sm font-medium">{label}</p>
-        <button
-          type="button"
-          onClick={onCopy}
-          className="text-xs text-accent hover:text-accent-hover font-medium shrink-0"
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+    <div className="rounded-xl border border-hairline bg-surface-raised p-4 space-y-3">
+      <div>
+        <p className="text-ink-primary text-sm font-medium">Library comparison</p>
+        <p className="text-ink-muted text-[11px] mt-0.5">
+          Same client + custodian shares, recovered with both libraries locally.
+        </p>
       </div>
-      <p className="text-ink-muted text-[11px]">{hint}</p>
-      <p className="text-ink-secondary text-xs font-mono break-all select-all">{value}</p>
+
+      <MatchBadge label="EVM keys" match={evmKeysMatch} />
+      <LibKeyBlock
+        title="Tatum SDK"
+        subtitle="reconstructPrivateKey"
+        result={tatumSdk}
+        curve="evm"
+        copyId="evm-tatum"
+        copied={copied}
+        onCopy={onCopy}
+      />
+      <LibKeyBlock
+        title="Portal eject-js"
+        subtitle="recoverSecp256k1Key"
+        result={portalEject}
+        curve="evm"
+        copyId="evm-portal"
+        copied={copied}
+        onCopy={onCopy}
+      />
+
+      {showSolana && (
+        <>
+          <div className="border-t border-hairline pt-3" />
+          <MatchBadge label="Solana keys" match={solanaKeysMatch} />
+          <LibKeyBlock
+            title="Tatum SDK"
+            subtitle="reconstructPrivateKey"
+            result={tatumSdk}
+            curve="sol"
+            copyId="sol-tatum"
+            copied={copied}
+            onCopy={onCopy}
+          />
+          <LibKeyBlock
+            title="Portal eject-js"
+            subtitle="recoverEd25519Key"
+            result={portalEject}
+            curve="sol"
+            copyId="sol-portal"
+            copied={copied}
+            onCopy={onCopy}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+function MatchBadge({ label, match }: { label: string; match: boolean }) {
+  return (
+    <p className={`text-xs font-medium ${match ? 'text-gain' : 'text-loss'}`}>
+      {match ? '✓' : '✗'} {label} {match ? 'match' : 'do not match'}
+    </p>
+  )
+}
+
+function LibKeyBlock({
+  title,
+  subtitle,
+  result,
+  curve,
+  copyId,
+  copied,
+  onCopy,
+}: {
+  title: string
+  subtitle: string
+  result: LibRecoveryResult
+  curve: 'evm' | 'sol'
+  copyId: string
+  copied: string | null
+  onCopy: (label: string, value: string) => void
+}) {
+  const privateKey = curve === 'evm' ? result.evmPrivateKey : result.solanaPrivateKey
+  const ownerAddress = curve === 'evm' ? result.evmOwnerAddress : null
+
+  return (
+    <div className="rounded-lg border border-hairline bg-surface-card px-3 py-2.5 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <p className="text-ink-secondary text-xs font-medium">{title}</p>
+          <p className="text-ink-muted text-[10px] font-mono">{subtitle}</p>
+        </div>
+        {privateKey && (
+          <button
+            type="button"
+            onClick={() => { onCopy(copyId, privateKey) }}
+            className="text-[10px] text-accent hover:text-accent-hover font-medium shrink-0"
+          >
+            {copied === copyId ? 'Copied' : 'Copy key'}
+          </button>
+        )}
+      </div>
+      {result.error && curve === 'evm' && !privateKey && (
+        <p className="text-loss text-[10px]">{result.error}</p>
+      )}
+      {ownerAddress && (
+        <p className="text-ink-muted text-[10px] font-mono break-all">Address: {ownerAddress}</p>
+      )}
+      {privateKey ? (
+        <p className="text-ink-secondary text-[10px] font-mono break-all select-all">{privateKey}</p>
+      ) : (
+        !result.error && <p className="text-ink-muted text-[10px]">No key recovered</p>
+      )}
+      {result.error && privateKey && curve === 'sol' && (
+        <p className="text-loss text-[10px]">{result.error}</p>
+      )}
     </div>
   )
 }

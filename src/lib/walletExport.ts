@@ -1,6 +1,7 @@
 import {
   reconstructPrivateKey,
 } from '@tatumio/wallet-sdk'
+import eject from '@portal-hq/eject-js'
 import { decrypt, encrypt, type EncryptedPayload } from './crypto'
 import { evmAddressFromPrivateKey } from './evmAddress'
 import { readJsonResponse } from './api'
@@ -20,6 +21,13 @@ export interface ExportPrepareResponse {
   }>
 }
 
+export interface LibRecoveryResult {
+  evmPrivateKey: string | null
+  evmOwnerAddress: string | null
+  solanaPrivateKey: string | null
+  error: string | null
+}
+
 export interface ExportedKeys {
   evmPrivateKey: string | null
   /** Gasless smart-wallet address shown in the app — funds live here, not on the owner EOA. */
@@ -28,10 +36,63 @@ export interface ExportedKeys {
   evmOwnerAddress: string | null
   solanaPrivateKey: string | null
   solanaAddress: string | null
+  /** Side-by-side recovery from Tatum SDK vs Portal eject-js. */
+  recoveryComparison: {
+    tatumSdk: LibRecoveryResult
+    portalEject: LibRecoveryResult
+    evmKeysMatch: boolean
+    solanaKeysMatch: boolean
+  }
   retrofittedBackup: boolean
   /** Wallet IDs to pass to finalizeExportedWallet after moving funds. */
   walletIdsToFinalize: string[]
   exportFinalized: boolean
+}
+
+function normalizeEvmPrivateKey(hex: string): string {
+  return hex.startsWith('0x') ? hex : `0x${hex}`
+}
+
+function comparePrivateKeys(a: string | null, b: string | null, curve: 'evm' | 'sol'): boolean {
+  if (!a || !b) return false
+  if (curve === 'evm') {
+    const strip = (k: string) => (k.startsWith('0x') ? k.slice(2) : k).toLowerCase()
+    return strip(a) === strip(b)
+  }
+  return a === b
+}
+
+async function recoverWithTatumSdk(opts: {
+  curve: 'SECP256K1' | 'ED25519'
+  clientShare: string
+  custodianShare: string
+}): Promise<{ privateKey: string; ownerAddress: string | null }> {
+  const privateKey = await reconstructPrivateKey({
+    curve: opts.curve,
+    clientShare: opts.clientShare,
+    custodianShare: opts.custodianShare,
+  })
+  if (opts.curve === 'SECP256K1') {
+    const evmKey = normalizeEvmPrivateKey(privateKey)
+    return { privateKey: evmKey, ownerAddress: evmAddressFromPrivateKey(evmKey) }
+  }
+  return { privateKey, ownerAddress: null }
+}
+
+async function recoverWithPortalEject(opts: {
+  curve: 'SECP256K1' | 'ED25519'
+  clientShare: string
+  custodianShare: string
+}): Promise<{ privateKey: string; ownerAddress: string | null }> {
+  const client = JSON.parse(opts.clientShare)
+  const custodian = JSON.parse(opts.custodianShare)
+  if (opts.curve === 'SECP256K1') {
+    const hex = await eject.recoverSecp256k1Key(client, custodian)
+    const evmKey = normalizeEvmPrivateKey(hex)
+    return { privateKey: evmKey, ownerAddress: evmAddressFromPrivateKey(evmKey) }
+  }
+  const solKey = await eject.recoverEd25519Key(client, custodian)
+  return { privateKey: solKey, ownerAddress: null }
 }
 
 /** Tatum backup shares may be JSON or base64-encoded JSON — reconstruct expects a JSON string. */
@@ -255,6 +316,18 @@ export async function exportWalletPrivateKeys(opts: {
   let solanaPrivateKey: string | null = null
   let evmSmartWalletAddress: string | null = null
   let solanaAddress: string | null = null
+  const tatumSdk: LibRecoveryResult = {
+    evmPrivateKey: null,
+    evmOwnerAddress: null,
+    solanaPrivateKey: null,
+    error: null,
+  }
+  const portalEject: LibRecoveryResult = {
+    evmPrivateKey: null,
+    evmOwnerAddress: null,
+    solanaPrivateKey: null,
+    error: null,
+  }
 
   const wallets = [...prepare.wallets].sort((a, b) => {
     if (a.curve === 'SECP256K1') return -1
@@ -266,30 +339,62 @@ export async function exportWalletPrivateKeys(opts: {
     const clientShare = normalizeMpcShare(
       wallet.curve === 'SECP256K1' ? backup.secp256k1 : backup.ed25519,
     )
+    const custodianShare = normalizeMpcShare(wallet.custodianBackupShare)
+
     try {
-      const privateKey = await reconstructPrivateKey({
+      const recovered = await recoverWithTatumSdk({
         curve: wallet.curve,
         clientShare,
-        custodianShare: wallet.custodianBackupShare,
+        custodianShare,
       })
       if (wallet.curve === 'SECP256K1') {
-        evmPrivateKey = privateKey.startsWith('0x') ? privateKey : `0x${privateKey}`
+        evmPrivateKey = recovered.privateKey
+        tatumSdk.evmPrivateKey = recovered.privateKey
+        tatumSdk.evmOwnerAddress = recovered.ownerAddress
         evmSmartWalletAddress = wallet.address
       } else {
-        solanaPrivateKey = privateKey
+        solanaPrivateKey = recovered.privateKey
+        tatumSdk.solanaPrivateKey = recovered.privateKey
         solanaAddress = wallet.address
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Tatum SDK recovery failed'
       if (wallet.curve === 'SECP256K1') {
+        tatumSdk.error = msg
         throw err instanceof Error ? err : new Error('Could not reconstruct EVM private key')
       }
-      console.warn(`[export] ${wallet.curve} key skipped:`, err)
+      console.warn(`[export] Tatum SDK ${wallet.curve} skipped:`, err)
+    }
+
+    try {
+      const recovered = await recoverWithPortalEject({
+        curve: wallet.curve,
+        clientShare,
+        custodianShare,
+      })
+      if (wallet.curve === 'SECP256K1') {
+        portalEject.evmPrivateKey = recovered.privateKey
+        portalEject.evmOwnerAddress = recovered.ownerAddress
+      } else {
+        portalEject.solanaPrivateKey = recovered.privateKey
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Portal eject recovery failed'
+      if (wallet.curve === 'SECP256K1') {
+        portalEject.error = portalEject.error ? `${portalEject.error}; ${msg}` : msg
+      } else {
+        portalEject.error = portalEject.error ? `${portalEject.error}; ${msg}` : msg
+        console.warn(`[export] Portal eject ${wallet.curve} skipped:`, err)
+      }
     }
   }
 
   if (!evmPrivateKey) {
     throw new Error('Could not reconstruct EVM private key — check your password and try again')
   }
+
+  const evmKeysMatch = comparePrivateKeys(tatumSdk.evmPrivateKey, portalEject.evmPrivateKey, 'evm')
+  const solanaKeysMatch = comparePrivateKeys(tatumSdk.solanaPrivateKey, portalEject.solanaPrivateKey, 'sol')
 
   const walletIdsToFinalize = prepare.wallets
     .filter(w => w.curve === 'SECP256K1' || solanaPrivateKey)
@@ -301,6 +406,12 @@ export async function exportWalletPrivateKeys(opts: {
     evmSmartWalletAddress,
     evmOwnerAddress: evmAddressFromPrivateKey(evmPrivateKey),
     solanaAddress,
+    recoveryComparison: {
+      tatumSdk,
+      portalEject,
+      evmKeysMatch,
+      solanaKeysMatch,
+    },
     retrofittedBackup: backup.retrofitted,
     walletIdsToFinalize,
     exportFinalized: false,

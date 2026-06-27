@@ -62,6 +62,7 @@ export interface AuthState {
   // Called by PasswordModal
   createWallet: (password: string) => Promise<void>
   restoreWallet: (password: string) => Promise<void>
+  deferWalletUpgrade: () => void
   setWalletError: Dispatch<SetStateAction<string>>
 }
 
@@ -71,7 +72,7 @@ const AuthContext = createContext<AuthState>({
   user: null, wallets: [], walletBackup: null, walletStatus: 'idle', walletError: '',
   loading: false,
   signIn: () => {}, signOut: () => {},
-  createWallet: async () => {}, restoreWallet: async () => {},
+  createWallet: async () => {}, restoreWallet: async () => {}, deferWalletUpgrade: () => {},
   setWalletError: () => {},
 })
 
@@ -81,6 +82,30 @@ const USER_KEY = 'tatum_auth_user'
 const WALLETS_KEY = 'tatum_wallets_unlocked'
 const BACKUP_KEY = 'tatum_wallet_backup'
 const AA_VERIFIED_CLIENT_KEY = 'tatum_aa_verified_client'
+/** Bump when existing users must see the upgrade modal (e.g. Ethereum mainnet pivot). */
+const WALLET_GATE_VERSION = 2
+const WALLET_GATE_KEY = 'tatum_wallet_gate_v'
+
+function hasPassedWalletGate(): boolean {
+  return localStorage.getItem(WALLET_GATE_KEY) === String(WALLET_GATE_VERSION)
+}
+
+function markWalletGatePassed(): void {
+  localStorage.setItem(WALLET_GATE_KEY, String(WALLET_GATE_VERSION))
+}
+
+function resolveInitialWalletStatus(): WalletStatus {
+  try {
+    const user = JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as GoogleUser | null
+    const wallets = JSON.parse(localStorage.getItem(WALLETS_KEY) ?? 'null') as ProvisionedWallet[] ?? []
+    if (!user) return 'idle'
+    if (wallets.length === 0) return 'checking'
+    if (!hasPassedWalletGate()) return 'needs-recreate'
+    return 'ready'
+  } catch {
+    return 'idle'
+  }
+}
 
 export interface WalletBackupRef {
   clientId: string
@@ -144,9 +169,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     try { return JSON.parse(localStorage.getItem(WALLETS_KEY) ?? 'null') as ProvisionedWallet[] ?? [] }
     catch { return [] }
   })
-  const [walletStatus, setWalletStatus] = useState<WalletStatus>(
-    () => (wallets.length > 0 ? 'ready' : user ? 'checking' : 'idle')
-  )
+  const [walletStatus, setWalletStatus] = useState<WalletStatus>(resolveInitialWalletStatus)
   const [walletError, setWalletError] = useState('')
   const [walletBackup, setWalletBackup] = useState<WalletBackupRef | null>(loadWalletBackup)
   const [loading, setLoading] = useState(false)
@@ -173,18 +196,19 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // Legacy wallets (pre–gasless) must be re-provisioned with account abstraction.
   useEffect(() => {
     if (walletStatus !== 'ready' || !walletBackup?.clientId) return
-    if (localStorage.getItem(AA_VERIFIED_CLIENT_KEY) === walletBackup.clientId) return
     let cancelled = false
     void fetch(`/api/wallet/aa-check?clientId=${encodeURIComponent(walletBackup.clientId)}`)
-      .then(res => res.json() as Promise<{ needsRecreate?: boolean; isAccountAbstracted?: boolean }>)
+      .then(res => res.json() as Promise<{ needsRecreate?: boolean; isAccountAbstracted?: boolean; uncertain?: boolean }>)
       .then(data => {
         if (cancelled) return
+        if (data.uncertain) return
         if (data.isAccountAbstracted) {
           localStorage.setItem(AA_VERIFIED_CLIENT_KEY, walletBackup.clientId)
           return
         }
         if (data.needsRecreate) {
           localStorage.removeItem(AA_VERIFIED_CLIENT_KEY)
+          markWalletGatePassed()
           setWalletStatus('needs-recreate')
           setWalletError(
             'Your wallet predates gasless mode (account abstraction). Upgrade to trade on Ethereum — export or withdraw funds from your old address first.',
@@ -194,6 +218,16 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       .catch(() => {})
     return () => { cancelled = true }
   }, [walletStatus, walletBackup?.clientId])
+
+  // Ethereum pivot: prompt returning users who still have a cached session.
+  useEffect(() => {
+    if (walletStatus !== 'needs-recreate' || walletError) return
+    if (!hasPassedWalletGate()) {
+      setWalletError(
+        'Trading now settles on Ethereum with gasless wallets. Upgrade for a clean deposit address, or keep your current wallet if funds are already there.',
+      )
+    }
+  }, [walletStatus, walletError])
 
   // ── Google sign-in callback ────────────────────────────────────────────────
   const handleGoogleSuccess = useCallback(async (tokenResponse: { access_token: string }) => {
@@ -246,6 +280,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   })
 
   const signIn = useCallback(() => { googleLogin() }, [googleLogin])
+
+  const deferWalletUpgrade = useCallback(() => {
+    markWalletGatePassed()
+    setWalletStatus('ready')
+    setWalletError('')
+  }, [])
 
   const signOut = useCallback(() => {
     setUser(null)
@@ -357,6 +397,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       saveWalletBackup(backupRef)
       setWalletBackup(backupRef)
       localStorage.setItem(AA_VERIFIED_CLIENT_KEY, prov.clientId)
+      markWalletGatePassed()
       setPendingBackup(backup)
       setWalletStatus('ready')
       setWalletError('')
@@ -408,12 +449,19 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       }
 
       if (aaNeedsRecreate) {
+        markWalletGatePassed()
         setWalletStatus('needs-recreate')
         setWalletError(
           'Your wallet predates gasless mode (account abstraction). Upgrade to trade on Ethereum — export or withdraw funds from your old address first.',
         )
       } else {
         setWalletStatus('ready')
+        if (!hasPassedWalletGate()) {
+          setWalletStatus('needs-recreate')
+          setWalletError(
+            'Trading now settles on Ethereum with gasless wallets. Upgrade for a clean deposit address, or keep your current wallet if funds are already there.',
+          )
+        }
       }
 
       try {
@@ -438,7 +486,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user, wallets, walletBackup, walletStatus, walletError, loading,
-      signIn, signOut, createWallet, restoreWallet, setWalletError,
+      signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>
       {children}
     </AuthContext.Provider>
@@ -529,10 +577,16 @@ function DemoAuthProviderInner({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const deferWalletUpgrade = useCallback(() => {
+    markWalletGatePassed()
+    setWalletStatus('ready')
+    setWalletError('')
+  }, [])
+
   return (
     <AuthContext.Provider value={{
       user, wallets, walletBackup: null, walletStatus, walletError, loading: false,
-      signIn, signOut, createWallet, restoreWallet, setWalletError,
+      signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>
       {children}
     </AuthContext.Provider>

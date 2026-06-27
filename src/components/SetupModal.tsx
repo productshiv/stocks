@@ -8,6 +8,7 @@ interface SetupModalProps {
   error?: string
   onSubmit: (password: string) => void
   onComplete: () => void
+  onDeferUpgrade?: () => void
 }
 
 const MAGIC_MESSAGES = [
@@ -18,7 +19,7 @@ const MAGIC_MESSAGES = [
 ]
 
 export default function SetupModal({
-  mode, userName, walletStatus, error, onSubmit, onComplete,
+  mode, userName, walletStatus, error, onSubmit, onComplete, onDeferUpgrade,
 }: SetupModalProps) {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -148,6 +149,16 @@ export default function SetupModal({
               >
                 {mode === 'recreate' ? 'Upgrade wallet' : isCreate ? 'Continue' : 'Sign in'}
               </button>
+
+              {mode === 'recreate' && onDeferUpgrade && (
+                <button
+                  type="button"
+                  onClick={onDeferUpgrade}
+                  className="w-full text-ink-muted hover:text-ink-secondary text-xs py-2 transition-colors"
+                >
+                  Keep current wallet for now
+                </button>
+              )}
 
               {isCreate && (
                 <p className="text-ink-muted text-xs text-center leading-relaxed">

@@ -38,7 +38,7 @@ function AppInner() {
   const [setupActive, setSetupActive] = useState(false)
   const [bridgeAction, setBridgeAction] = useState<DepositAction | null>(null)
 
-  const { user, wallets, walletStatus, walletError, createWallet, restoreWallet, setWalletError } = useAuth()
+  const { user, wallets, walletStatus, walletError, createWallet, restoreWallet, deferWalletUpgrade, setWalletError } = useAuth()
 
   const isSignedIn = user !== null
   const walletReady = walletStatus === 'ready'
@@ -182,6 +182,10 @@ function AppInner() {
             }
           }}
           onComplete={completeSetup}
+          onDeferUpgrade={walletStatus === 'needs-recreate' ? () => {
+            deferWalletUpgrade()
+            completeSetup()
+          } : undefined}
         />
       )}
 

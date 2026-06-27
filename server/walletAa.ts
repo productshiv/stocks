@@ -17,7 +17,7 @@ export async function walletAaStatus(opts: {
 export async function walletAaStatusForRecord(
   sdk: TatumWalletsSdk,
   record: ClientRecord,
-): Promise<{ isAccountAbstracted: boolean; needsRecreate: boolean }> {
+): Promise<{ isAccountAbstracted: boolean; needsRecreate: boolean; uncertain?: boolean }> {
   try {
     const signingToken = await resolveClientSigningToken(sdk, record)
     const client = sdk.initClient({ token: signingToken })
@@ -26,9 +26,9 @@ export async function walletAaStatusForRecord(
     return { isAccountAbstracted, needsRecreate: !isAccountAbstracted }
   } catch (err) {
     console.warn(
-      '[wallet] AA check failed — not forcing recreate:',
+      '[wallet] AA check failed — will not assume gasless:',
       err instanceof Error ? err.message : err,
     )
-    return { isAccountAbstracted: true, needsRecreate: false }
+    return { isAccountAbstracted: false, needsRecreate: false, uncertain: true }
   }
 }

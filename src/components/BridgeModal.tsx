@@ -10,7 +10,7 @@ import {
   checkBridgeProgress,
 } from '../lib/api'
 import { getEvmAddress } from '../lib/wallets'
-import { chainLabel } from '../lib/chains'
+import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
 import { CHAIN_LOGOS } from '../lib/logos'
 import type { DepositAction, BridgeQuoteResponse } from '../types'
 import { DEPOSIT_REFRESH_EVENT, dispatchBridgeProgressRefresh } from '../lib/depositEvents'
@@ -35,10 +35,10 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   const [status, setStatus] = useState('')
 
   const isSolana = action.sourceChain === 'solana-mainnet'
-  const destChain = action.destChain ?? quote?.destChain ?? 'solana-mainnet'
+  const destChain = action.destChain ?? quote?.destChain ?? TARGET_TRADE_CHAIN
   const destLabel = chainLabel(destChain)
   const isBscSource = action.sourceChain === 'bsc-mainnet'
-  const modalTitle = destChain === 'base-mainnet' ? 'Bridge to Base' : `Bridge to ${destLabel}`
+  const modalTitle = destChain === TARGET_TRADE_CHAIN ? 'Bridge to Ethereum' : `Bridge to ${destLabel}`
   const blockDismiss = executing && !submitted
 
   useEffect(() => {
@@ -328,7 +328,7 @@ function SolanaFallback({ action, onClose }: { action: DepositAction; onClose: (
   return (
     <div className="space-y-4 text-center">
       <p className="text-ink-secondary text-sm">
-        Solana bridges require an external bridge. Use the link below to move {action.amount} {action.symbol} to BNB Chain.
+        Solana bridges require an external bridge. Use the link below to move {action.amount} {action.symbol} to Ethereum.
       </p>
       {action.bridgeUrl && (
         <a

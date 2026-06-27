@@ -1,4 +1,4 @@
-import { chainLabel, explorerTxUrl } from '../lib/chains'
+import { chainLabel, explorerTxUrl, TARGET_TRADE_CHAIN } from '../lib/chains'
 import { CHAIN_LOGOS } from '../lib/logos'
 import type { BridgeProgressItem } from '../hooks/useBridgeProgress'
 
@@ -28,7 +28,7 @@ export default function BridgeInProgressBanner({ items, destUsdcBalance }: Bridg
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="flex-1 min-w-0">
                 <p className="text-ink-primary text-sm font-medium">
-                  ~{item.amount} {item.symbol} → USDC on {chainLabel(item.destChain ?? 'solana-mainnet')}
+                  ~{item.amount} {item.symbol} → USDC on {chainLabel(item.destChain ?? TARGET_TRADE_CHAIN)}
                 </p>
                 <p className="text-ink-muted text-xs mt-1 flex items-center gap-1.5">
                   {CHAIN_LOGOS[item.sourceChain] && (

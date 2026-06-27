@@ -13,10 +13,11 @@ export interface ChainConfig {
 
 export const BSC_MAINNET = 'bsc-mainnet'
 export const BASE_MAINNET = 'base-mainnet'
+export const ETHEREUM_MAINNET = 'ethereum-mainnet'
 export const SOLANA_MAINNET = 'solana-mainnet'
-export const TARGET_TRADE_CHAIN = SOLANA_MAINNET
+export const TARGET_TRADE_CHAIN = ETHEREUM_MAINNET
 /** EVM chain for moving funds off BNB Chain (withdraw / gas-sponsored send). */
-export const BRIDGE_WITHDRAW_DEST = BASE_MAINNET
+export const BRIDGE_WITHDRAW_DEST = ETHEREUM_MAINNET
 
 export function resolveBridgeDestChain(opts: {
   sourceChain: string
@@ -28,9 +29,9 @@ export function resolveBridgeDestChain(opts: {
 }
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
+  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', lifiChainId: 1, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', lifiChainId: 56, nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
   { id: 'base-mainnet', label: 'Base', shortLabel: 'Base', lifiChainId: 8453, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
-  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', lifiChainId: 1, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'arb-one-mainnet', label: 'Arbitrum', shortLabel: 'Arb', lifiChainId: 42161, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'polygon-mainnet', label: 'Polygon', shortLabel: 'POL', lifiChainId: 137, nativeSymbol: 'POL', evm: true, sharedEvmAddress: true },
   { id: 'monad-mainnet', label: 'Monad', shortLabel: 'Monad', lifiChainId: 143, nativeSymbol: 'MON', evm: true, sharedEvmAddress: true },
@@ -50,11 +51,11 @@ export const ALL_DEPOSIT_CHAINS: ChainConfig[] = [...EVM_DEPOSIT_CHAINS, SOLANA_
 
 export const EVM_DEPOSIT_CHAIN_IDS = EVM_DEPOSIT_CHAINS.map(c => c.id)
 
-/** Solana first for trading; EVM chains for legacy deposits. */
+/** Ethereum-first trading; all EVM deposit chains in portfolio. */
 export const PORTFOLIO_EVM_CHAINS = EVM_DEPOSIT_CHAIN_IDS
 
-/** Chains included in multi-chain portfolio (Solana + EVM). */
-export const PORTFOLIO_CHAINS = [SOLANA_MAINNET, ...EVM_DEPOSIT_CHAIN_IDS]
+/** Chains included in multi-chain portfolio (trade chain first, then other EVM + Solana). */
+export const PORTFOLIO_CHAINS = [ETHEREUM_MAINNET, ...EVM_DEPOSIT_CHAIN_IDS.filter(c => c !== ETHEREUM_MAINNET), SOLANA_MAINNET]
 
 export function chainById(id: string): ChainConfig | undefined {
   return ALL_DEPOSIT_CHAINS.find(c => c.id === id)

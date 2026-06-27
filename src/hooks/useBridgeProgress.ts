@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { fetchDepositActions, checkBridgeProgress } from '../lib/api'
 import { loadBridgeProgress, clearBridgeProgress, type BridgeProgress } from '../lib/bridgeProgress'
 import { DEPOSIT_REFRESH_EVENT, BRIDGE_PROGRESS_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
-import { chainLabel } from '../lib/chains'
+import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
 import type { DepositAction } from '../types'
 
 export interface BridgeProgressItem {
@@ -49,7 +49,7 @@ export function useBridgeProgress(evmAddress: string | undefined) {
       symbol: a.symbol,
       amount: a.amount,
       sourceTxHash: a.bridgeSourceTx ?? null,
-      message: a.message ?? `Moving ~${a.amount} ${a.symbol} to ${chainLabel(a.destChain ?? 'solana-mainnet')}…`,
+      message: a.message ?? `Moving ~${a.amount} ${a.symbol} to ${chainLabel(a.destChain ?? TARGET_TRADE_CHAIN)}…`,
       startedAt: a.updatedAt,
     }))
     if (!local) return fromServer

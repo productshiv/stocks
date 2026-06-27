@@ -184,9 +184,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
           return
         }
         if (data.needsRecreate) {
+          localStorage.removeItem(AA_VERIFIED_CLIENT_KEY)
           setWalletStatus('needs-recreate')
           setWalletError(
-            'Your wallet was created before gasless mode. Create a new wallet to bridge and trade — withdraw any funds from your old address first.',
+            'Your wallet predates gasless mode (account abstraction). Upgrade to trade on Ethereum — export or withdraw funds from your old address first.',
           )
         }
       })
@@ -388,17 +389,32 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       }
       saveWalletBackup(backupRef)
       setWalletBackup(backupRef)
-      setWalletStatus('ready')
       setWalletError('')
 
-      void fetch(`/api/wallet/aa-check?clientId=${encodeURIComponent(pendingBackup.clientId)}`)
-        .then(res => res.json() as Promise<{ isAccountAbstracted?: boolean }>)
-        .then(data => {
-          if (data.isAccountAbstracted) {
-            localStorage.setItem(AA_VERIFIED_CLIENT_KEY, pendingBackup.clientId)
-          }
-        })
-        .catch(() => {})
+      let aaNeedsRecreate = false
+      try {
+        const aaRes = await fetch(
+          `/api/wallet/aa-check?clientId=${encodeURIComponent(pendingBackup.clientId)}`,
+        )
+        const aaData = await aaRes.json() as { needsRecreate?: boolean; isAccountAbstracted?: boolean }
+        if (aaData.isAccountAbstracted) {
+          localStorage.setItem(AA_VERIFIED_CLIENT_KEY, pendingBackup.clientId)
+        } else if (aaData.needsRecreate) {
+          aaNeedsRecreate = true
+          localStorage.removeItem(AA_VERIFIED_CLIENT_KEY)
+        }
+      } catch {
+        // Non-fatal — post-restore effect will re-check
+      }
+
+      if (aaNeedsRecreate) {
+        setWalletStatus('needs-recreate')
+        setWalletError(
+          'Your wallet predates gasless mode (account abstraction). Upgrade to trade on Ethereum — export or withdraw funds from your old address first.',
+        )
+      } else {
+        setWalletStatus('ready')
+      }
 
       try {
         await fetch('/api/wallet/rehydrate', {

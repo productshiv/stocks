@@ -1,4 +1,4 @@
-import { chainLabel } from '../lib/chains'
+import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
 import type { DepositAction } from '../types'
 
 interface PendingDepositsProps {
@@ -9,7 +9,7 @@ interface PendingDepositsProps {
 export default function PendingDeposits({ actions, onBridge }: PendingDepositsProps) {
   if (actions.length === 0) return null
 
-  const destLabels = [...new Set(actions.map(a => chainLabel(a.destChain ?? 'solana-mainnet')))]
+  const destLabels = [...new Set(actions.map(a => chainLabel(a.destChain ?? TARGET_TRADE_CHAIN)))]
   const heading = destLabels.length === 1 ? `Bridge to ${destLabels[0]}` : 'Bridge deposits'
 
   return (

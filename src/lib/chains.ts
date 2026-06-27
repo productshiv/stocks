@@ -9,12 +9,12 @@ export interface ChainConfig {
   sharedEvmAddress: boolean
 }
 
-export const TARGET_TRADE_CHAIN = 'solana-mainnet'
+export const TARGET_TRADE_CHAIN = 'ethereum-mainnet'
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
+  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
   { id: 'base-mainnet', label: 'Base', shortLabel: 'Base', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
-  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'arb-one-mainnet', label: 'Arbitrum', shortLabel: 'Arb', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'polygon-mainnet', label: 'Polygon', shortLabel: 'POL', nativeSymbol: 'POL', evm: true, sharedEvmAddress: true },
   { id: 'monad-mainnet', label: 'Monad', shortLabel: 'Monad', nativeSymbol: 'MON', evm: true, sharedEvmAddress: true },

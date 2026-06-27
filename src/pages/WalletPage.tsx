@@ -3,7 +3,7 @@ import { fetchPortfolioAllChains, fetchStocks, formatUsd, formatBalance } from '
 import { useAuth } from '../contexts/AuthContext'
 import { useUI } from '../contexts/UIContext'
 import { getEvmAddress } from '../lib/wallets'
-import { chainLabel } from '../lib/chains'
+import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
 import { CHAIN_LOGOS } from '../lib/logos'
 import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
@@ -218,7 +218,7 @@ export default function WalletPage({
             <div className="text-4xl mb-3">📊</div>
             <h2 className="text-ink-primary font-bold text-lg">Your portfolio is empty</h2>
             <p className="text-ink-secondary text-sm mt-1 max-w-sm mx-auto">
-              Deposit on Solana, Base, Ethereum, and more — trading settles on Solana.
+              Deposit USDC on Ethereum to trade stocks — or use Base, BNB Chain, and more (bridge to Ethereum).
             </p>
             <button
               onClick={onDeposit}
@@ -294,7 +294,7 @@ function BscWithdrawBridgeBanner({
             {amount} {sym} on BNB Chain
           </p>
           <p className="text-ink-muted text-xs mt-0.5">
-            BNB Chain signing is limited — bridge to Base to withdraw (gas sponsored on Base).
+            BNB Chain signing is limited — bridge to Ethereum to trade or withdraw (gas sponsored).
           </p>
         </div>
         <button
@@ -303,7 +303,7 @@ function BscWithdrawBridgeBanner({
             id: 0,
             evmAddress: '',
             sourceChain: 'bsc-mainnet',
-            destChain: 'base-mainnet',
+            destChain: TARGET_TRADE_CHAIN,
             symbol: sym,
             amount,
             amountRaw: null,
@@ -317,7 +317,7 @@ function BscWithdrawBridgeBanner({
           })}
           className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all shrink-0"
         >
-          Bridge to Base
+          Bridge to Ethereum
         </button>
       </div>
     </div>
@@ -337,8 +337,8 @@ function CrossChainHoldingsBanner({
   const stable = holdings.find(h => {
     const sym = String(h.symbol ?? '').toUpperCase()
     const chain = String(h.chain ?? '')
-    return chain !== 'bsc-mainnet'
-      && chain !== 'solana-mainnet'
+    return chain !== TARGET_TRADE_CHAIN
+      && chain !== 'bsc-mainnet'
       && (sym === 'USDC' || sym === 'USDT')
       && parseFloat(String(h.balance ?? 0)) > 0
   })
@@ -356,7 +356,7 @@ function CrossChainHoldingsBanner({
             {amount} {sym} on {chainLabel(chain)}
           </p>
           <p className="text-ink-muted text-xs mt-0.5">
-            Bridge to Solana to trade stocks — takes a few minutes after signing.
+            Bridge to Ethereum to trade stocks — takes a few minutes after signing.
           </p>
         </div>
         <button
@@ -365,7 +365,7 @@ function CrossChainHoldingsBanner({
             id: 0,
             evmAddress: '',
             sourceChain: chain,
-            destChain: 'solana-mainnet',
+            destChain: TARGET_TRADE_CHAIN,
             symbol: sym,
             amount,
             amountRaw: null,

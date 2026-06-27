@@ -786,9 +786,9 @@ app.get('/api/stock/:symbol', async (req, res) => {
 
 const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/
-const GAS_SPONSORSHIP_CHAIN = 'base-mainnet'
+const GAS_SPONSORSHIP_CHAIN = 'ethereum-mainnet'
 
-// POST /api/swap/quote — Jupiter on Solana; EVM aggregators on other chains
+// POST /api/swap/quote — EVM aggregators (Tatum DeFi, Li.Fi, OpenOcean on BSC)
 app.post('/api/swap/quote', async (req, res) => {
   const schema = z.object({
     side: z.enum(['buy', 'sell']),
@@ -1329,7 +1329,7 @@ app.post('/api/wallet/confirm', async (req, res) => {
       addresses,
     })
 
-    res.json({ ok: true, addresses })
+    res.json({ ok: true, addresses, isAccountAbstracted: Boolean(confirmed.isAccountAbstracted) })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Confirm failed' })
   }
@@ -1868,7 +1868,7 @@ const server = app.listen(PORT, () => {
             console.log(`[gas] ${GAS_SPONSORSHIP_CHAIN} sponsorship ready (${status?.gasUsage ?? 0}/${status?.allowanceLimit ?? 0} used)`)
           })
           .catch(err => {
-            console.warn('[gas] Gas sponsorship not ready on Base (EVM bridges):', err instanceof Error ? err.message : err)
+            console.warn('[gas] Gas sponsorship not ready on Ethereum:', err instanceof Error ? err.message : err)
           })
       }
     }

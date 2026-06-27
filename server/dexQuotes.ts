@@ -84,7 +84,7 @@ export async function fetchOpenOceanSwapQuote(opts: {
   amount: string
   walletAddress: string
 }): Promise<OpenOceanSwapQuote | null> {
-  if (opts.chain !== TARGET_TRADE_CHAIN && opts.chain !== 'bsc-mainnet') return null
+  if (opts.chain !== 'bsc-mainnet') return null
 
   const usdc = USDC_BY_CHAIN[opts.chain] ?? USDC_BY_CHAIN[TARGET_TRADE_CHAIN]
   const tokenDecimals = opts.tokenDecimals ?? 18

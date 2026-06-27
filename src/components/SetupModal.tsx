@@ -97,7 +97,7 @@ export default function SetupModal({
               </h2>
               <p className="text-ink-secondary text-sm mt-1">
                 {mode === 'recreate'
-                  ? 'Create a new gasless wallet. Withdraw funds from your old address first — the deposit address will change.'
+                  ? 'Upgrade to a gasless wallet (account abstraction). Export or withdraw from your old Ethereum address first — your new deposit address will differ.'
                   : isCreate
                     ? 'Pick a password to secure your account.'
                     : 'Enter your password to continue.'}
@@ -146,7 +146,7 @@ export default function SetupModal({
                 disabled={!password || (isCreate && password !== confirm)}
                 className="w-full bg-neon-cyan text-[#04121A] disabled:opacity-40 font-semibold py-3 rounded-xl transition-all text-sm mt-1 shadow-glow hover:brightness-110"
               >
-                {mode === 'recreate' ? 'Create new wallet' : isCreate ? 'Continue' : 'Sign in'}
+                {mode === 'recreate' ? 'Upgrade wallet' : isCreate ? 'Continue' : 'Sign in'}
               </button>
 
               {isCreate && (

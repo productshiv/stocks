@@ -5,6 +5,7 @@ import {
   EVM_DEPOSIT_CHAINS,
   SOLANA_CHAIN,
   DEPOSIT_ASSETS,
+  TARGET_TRADE_CHAIN,
 } from '../lib/chains'
 import { getEvmAddress, getSolanaAddress } from '../lib/wallets'
 import { CHAIN_LOGOS, CRYPTO_LOGOS } from '../lib/logos'
@@ -17,7 +18,7 @@ interface DepositModalProps {
 
 export default function DepositModal({ onClose, trackingEnabled, onEnableTracking }: DepositModalProps) {
   const { wallets } = useAuth()
-  const [selectedChain, setSelectedChain] = useState(EVM_DEPOSIT_CHAINS[0].id)
+  const [selectedChain, setSelectedChain] = useState(TARGET_TRADE_CHAIN)
   const [copied, setCopied] = useState(false)
 
   const evmAddress = getEvmAddress(wallets)
@@ -83,7 +84,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
             </div>
             {!isSolana && (
               <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
-                Deposit USDC on Solana to trade stocks. EVM deposits can be bridged separately.
+                Deposit USDC on Ethereum to trade stocks. Other EVM chains can be bridged to Ethereum.
               </p>
             )}
             {isSolana && !solanaAddress && (

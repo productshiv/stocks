@@ -44,7 +44,7 @@ export async function fetchStocks(): Promise<StocksResponse> {
   return apiFetch<StocksResponse>('/api/stocks')
 }
 
-export async function fetchPortfolio(addresses: string, chain = 'solana-mainnet'): Promise<PortfolioResponse> {
+export async function fetchPortfolio(addresses: string, chain = 'ethereum-mainnet'): Promise<PortfolioResponse> {
   return apiFetch<PortfolioResponse>(
     `/api/portfolio?addresses=${encodeURIComponent(addresses)}&chain=${encodeURIComponent(chain)}`
   )

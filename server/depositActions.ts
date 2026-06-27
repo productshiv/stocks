@@ -81,9 +81,9 @@ export async function createBridgeAction(opts: {
   })
 
   const status: DepositActionStatus = quote ? 'ready' : 'pending'
-  const message = opts.sourceChain === 'solana-mainnet'
-    ? 'Solana deposit detected — you can trade stocks on Solana once USDC arrives'
-    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge in-app to Solana USDC`
+  const message = opts.sourceChain === TARGET_TRADE_CHAIN
+    ? 'Deposit detected — USDC on Ethereum is ready to trade'
+    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge in-app to Ethereum USDC`
 
   const { rows } = await pool.query(
     `INSERT INTO deposit_actions (

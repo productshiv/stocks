@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import {
   ALL_DEPOSIT_CHAINS,
-  EVM_DEPOSIT_CHAINS,
   SOLANA_CHAIN,
   DEPOSIT_ASSETS,
   TARGET_TRADE_CHAIN,

@@ -227,12 +227,15 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
 
   const receiveLabel = (() => {
     if (!quote || !quoteMatchesAmount) return null
-    const usd = quote.toAmountUsd
-      ? formatUsd(parseFloat(quote.toAmountUsd))
-      : formatUsd(parseFloat(amount))
+    const inputUsd = parseFloat(amount)
+    const outputUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : inputUsd
+    const usd = formatUsd(outputUsd)
     if (side === 'buy') {
       if (stock.sector === 'xStocks') {
-        return `~${usd} of ${stock.symbol}`
+        const shares = quote.toAmountHuman ? formatBalance(quote.toAmountHuman, 6) : null
+        return shares
+          ? `~${usd} · ${shares} shares of ${stock.symbol}`
+          : `~${usd} of ${stock.symbol}`
       }
       const qty = quote.toAmountHuman ? formatBalance(quote.toAmountHuman, 6) : null
       return qty ? `${qty} ${stock.symbol} (~${usd})` : `~${usd} of ${stock.symbol}`
@@ -241,6 +244,15 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       return `${usd} USDC for ${formatBalance(amount, 6)} shares`
     }
     return `${usd} USDC`
+  })()
+
+  const poorRouteWarning = (() => {
+    if (!quote || !quoteMatchesAmount || side !== 'buy' || stock.sector !== 'xStocks') return null
+    const inputUsd = parseFloat(amount)
+    const outputUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : null
+    if (!outputUsd || !inputUsd || outputUsd >= inputUsd * 0.95) return null
+    const pct = Math.round((outputUsd / inputUsd) * 100)
+    return `This route only delivers ~${pct}% of your USDC ($${outputUsd.toFixed(2)} back for $${inputUsd.toFixed(2)}). Consider a larger amount.`
   })()
 
   return (
@@ -323,6 +335,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                     : receiveLabel ?? '—'}
                 </span>
               </div>
+              {poorRouteWarning && !quoteLoading && (
+                <p className="text-warning text-xs mt-2 leading-snug">{poorRouteWarning}</p>
+              )}
             </div>
 
             <div>

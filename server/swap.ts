@@ -6,10 +6,10 @@ import {
   usdcDecimals,
 } from './chains.js'
 import { fetchOpenOceanSwapQuote } from './dexQuotes.js'
-import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransaction } from './swapNormalize.js'
+import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransaction, formatRawAmount } from './swapNormalize.js'
 import { STOCKS } from './stocks.js'
 import { withTimeout } from './timeout.js'
-import { xstockForContract, xstockSharesToTokenAmount } from './xstockPortfolio.js'
+import { getXStockTokenUnitPriceUsd, xstockForContract, xstockSharesToTokenAmount } from './xstockPortfolio.js'
 
 const LIFI_BASE = 'https://li.quest/v1'
 const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
@@ -24,8 +24,10 @@ const TATUM_CHAIN: Record<string, string> = {
 }
 
 const QUOTE_SOURCE_TIMEOUT_MS = 15_000
-/** xStock pools on Ethereum are thin — Li.Fi default 10% max price impact hides all routes. */
-const XSTOCK_LIFI_MAX_PRICE_IMPACT = 0.95
+/** Reject Li.Fi routes with extreme price impact on xStocks. */
+const XSTOCK_LIFI_MAX_PRICE_IMPACT = 0.15
+/** Minimum fraction of USDC input we must receive back (by DEX token-unit price). */
+const MIN_XSTOCK_BUY_OUTPUT_RATIO = 0.85
 
 export interface SwapQuoteResult {
   provider: 'tatum' | 'lifi' | 'openocean'
@@ -117,7 +119,62 @@ async function getXStockSharePrice(
 
 /** Li.Fi NVDAx pools need ~1000+ on-chain token units; below that returns no route. */
 const MIN_XSTOCK_TOKEN_SELL = 1000
-const MIN_XSTOCK_BUY_USD = 1
+const MIN_XSTOCK_BUY_USD = 5
+
+async function estimateXStockBuyOutputUsd(
+  tokenContract: string,
+  toAmountRaw: string,
+  decimals: number,
+): Promise<number | null> {
+  const tokenHuman = parseFloat(formatRawAmount(toAmountRaw, decimals))
+  if (!Number.isFinite(tokenHuman) || tokenHuman <= 0) return null
+  const unitPrice = await getXStockTokenUnitPriceUsd(tokenContract)
+  if (unitPrice == null || unitPrice <= 0) return null
+  return tokenHuman * unitPrice
+}
+
+async function filterViableXStockBuyQuotes(
+  quotes: SwapQuoteResult[],
+  tokenContract: string,
+  fromUsd: number,
+  buyDecimals: number,
+): Promise<SwapQuoteResult[]> {
+  const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
+  const viable: SwapQuoteResult[] = []
+  for (const quote of quotes) {
+    const outputUsd = await estimateXStockBuyOutputUsd(tokenContract, quote.toAmount, buyDecimals)
+    if (outputUsd == null || outputUsd < minOutput) continue
+    viable.push({ ...quote, toAmountUsd: String(outputUsd) })
+  }
+  viable.sort((a, b) => {
+    const aUsd = parseFloat(a.toAmountUsd ?? '0')
+    const bUsd = parseFloat(b.toAmountUsd ?? '0')
+    return bUsd - aUsd
+  })
+  return viable
+}
+
+/** Block execution when a refreshed route would deliver far less USDC than the user pays. */
+export async function assertViableXStockBuyQuote(opts: {
+  tokenContract: string
+  amount: string
+  toAmount: string
+  tokenDecimals?: number
+}): Promise<void> {
+  const fromUsd = parseFloat(opts.amount)
+  if (!Number.isFinite(fromUsd) || fromUsd <= 0) return
+  const decimals = opts.tokenDecimals ?? 18
+  const outputUsd = await estimateXStockBuyOutputUsd(opts.tokenContract, opts.toAmount, decimals)
+  const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
+  if (outputUsd == null || outputUsd < minOutput) {
+    const pct = outputUsd != null && fromUsd > 0 ? Math.round((outputUsd / fromUsd) * 100) : null
+    throw new Error(
+      pct != null
+        ? `Route expired — would only deliver ~$${outputUsd.toFixed(2)} (${pct}% of $${fromUsd.toFixed(2)}). Get a new quote.`
+        : 'Route expired — output could not be verified. Get a new quote.',
+    )
+  }
+}
 
 function lifiTokenAddress(address: string): string {
   if (address.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee') {
@@ -244,7 +301,7 @@ async function resolveSwapExecOpts(
     if (!Number.isFinite(usd) || usd < MIN_XSTOCK_BUY_USD) {
       throw new Error(
         `Amount too small to buy ${xstock.symbol} — use at least $${MIN_XSTOCK_BUY_USD} USDC `
-        + '(micro trades lose most of the value to pool fees and slippage).',
+        + '(Ethereum xStock pools need more size for fair pricing).',
       )
     }
   }
@@ -452,9 +509,44 @@ export async function fetchSwapQuote(
   const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
 
   const ranked = await fetchParallelSwapQuotes(tatumGet, execOpts, isXstock)
-  const best = ranked[0] ?? null
+  let candidates = ranked
+  if (isXstock && isBuy) {
+    const fromUsd = parseFloat(displayAmount)
+    if (!Number.isFinite(fromUsd) || fromUsd <= 0) return null
+    candidates = await filterViableXStockBuyQuotes(ranked, opts.tokenContract, fromUsd, buyDecimals)
+    if (candidates.length === 0) {
+      const bestEffort = ranked[0]
+      if (bestEffort) {
+        const outputUsd = await estimateXStockBuyOutputUsd(opts.tokenContract, bestEffort.toAmount, buyDecimals)
+        const pct = outputUsd != null && fromUsd > 0 ? Math.round((outputUsd / fromUsd) * 100) : null
+        throw new Error(
+          pct != null
+            ? `No fair route for ${xstockForContract(opts.tokenContract)?.symbol ?? 'this stock'} — `
+              + `best quote only delivers ~$${outputUsd!.toFixed(2)} (${pct}% of your $${fromUsd.toFixed(2)}). `
+              + 'Try $10+ USDC or try again later.'
+            : 'No fair route for this trade right now — try a larger amount.',
+        )
+      }
+      return null
+    }
+  }
+  const best = candidates[0] ?? null
   if (!best) return null
-  return enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
+
+  let shareEstimate: string | undefined
+  if (isXstock && isBuy) {
+    const stockPrice = await getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)
+    const outputUsd = parseFloat(best.toAmountUsd ?? '0')
+    if (stockPrice && stockPrice > 0 && outputUsd > 0) {
+      shareEstimate = (outputUsd / stockPrice).toFixed(6).replace(/\.?0+$/, '')
+    }
+  }
+
+  const enriched = enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
+  if (shareEstimate) {
+    enriched.toAmountHuman = shareEstimate
+  }
+  return enriched
 }
 
 export async function refreshSwapQuoteByProvider(

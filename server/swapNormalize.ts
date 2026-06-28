@@ -209,7 +209,8 @@ export function enrichQuoteDisplay(
   const fromUsd = parseFloat(opts.amount)
   let toAmountUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : null
 
-  if (opts.side === 'buy' && !Number.isNaN(fromUsd)) {
+  // Stable / non-xStock buys: Li.Fi USD metadata is usually fine; clamp wild outliers only.
+  if (opts.side === 'buy' && opts.sector !== 'xStocks' && !Number.isNaN(fromUsd)) {
     if (toAmountUsd == null || toAmountUsd > fromUsd * 1.02 || toAmountUsd < fromUsd * 0.5) {
       toAmountUsd = fromUsd
     }
@@ -220,9 +221,7 @@ export function enrichQuoteDisplay(
     if (Number.isNaN(toAmountUsd)) toAmountUsd = null
   }
 
-  // Li.Fi xStock token metadata uses a bogus priceUSD — raw token counts are not human shares.
-  const hideTokenQty = opts.sector === 'xStocks' && opts.side === 'buy'
-  const toAmountHuman = hideTokenQty ? '' : formatRawAmount(quote.toAmount, buyDecimals)
+  const toAmountHuman = formatRawAmount(quote.toAmount, buyDecimals)
 
   return {
     ...quote,

@@ -3,6 +3,7 @@ import { type ClientRecord } from './walletStore.js'
 import { type SwapRouteUpdate } from './swapNormalize.js'
 import { runMpcSignJob } from './mpcSign.js'
 import {
+  assertViableXStockBuyQuote,
   fetchAllSwapQuotes,
   fetchSwapQuote,
   refreshSwapQuoteByProvider,
@@ -65,6 +66,15 @@ export async function runSwapSignInBackground(opts: {
     return altQuotes
   }
 
+  async function validateRouteQuote(quote: SwapQuoteResult): Promise<void> {
+    if (!opts.quoteRefresh || opts.quoteRefresh.side !== 'buy') return
+    await assertViableXStockBuyQuote({
+      tokenContract: opts.quoteRefresh.tokenContract,
+      amount: opts.quoteRefresh.amount,
+      toAmount: quote.toAmount,
+    })
+  }
+
   async function pullFreshRoute(intent: 'refresh' | 'alternate'): Promise<SwapRouteUpdate> {
     if (!opts.quoteRefresh || !opts.tatumGet) {
       return { tx, approvalAddress, sellToken, sellAmountRaw }
@@ -85,6 +95,7 @@ export async function runSwapSignInBackground(opts: {
     if (activeProvider) {
       const fresh = await refreshSwapQuoteByProvider(opts.tatumGet, activeProvider, opts.quoteRefresh)
       if (fresh?.transactionRequest) {
+        await validateRouteQuote(fresh)
         const route = toRouteUpdate(fresh)
         tx = route.tx
         approvalAddress = route.approvalAddress
@@ -96,6 +107,7 @@ export async function runSwapSignInBackground(opts: {
 
     const quote = pool[altIndex % pool.length]
     activeProvider = quote.provider
+    await validateRouteQuote(quote)
     const route = toRouteUpdate(quote)
     tx = route.tx
     approvalAddress = route.approvalAddress

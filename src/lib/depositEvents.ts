@@ -8,6 +8,14 @@ export function dispatchDepositRefresh() {
   window.dispatchEvent(new CustomEvent(DEPOSIT_REFRESH_EVENT))
 }
 
+/** Re-fetch portfolio after trades — Tatum/RPC can lag a few seconds. */
+export function schedulePortfolioRefresh() {
+  dispatchDepositRefresh()
+  for (const delayMs of [3_000, 15_000, 45_000]) {
+    window.setTimeout(() => dispatchDepositRefresh(), delayMs)
+  }
+}
+
 export function dispatchBridgeProgressRefresh() {
   window.dispatchEvent(new CustomEvent(BRIDGE_PROGRESS_EVENT))
 }

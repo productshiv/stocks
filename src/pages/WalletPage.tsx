@@ -36,7 +36,10 @@ export default function WalletPage({
   const [picks, setPicks] = useState<Stock[]>([])
   const [allStocks, setAllStocks] = useState<Stock[]>([])
   const [withdrawOpen, setWithdrawOpen] = useState(false)
+  const [hideDust, setHideDust] = useState(false)
   const { items: bridgeProgressItems, isActive: bridgeInProgress, destUsdcBalance } = useBridgeProgress(evmAddress)
+
+  const DUST_USD = 0.01
 
   const loadPortfolio = useCallback(async () => {
     if (!evmAddress) return
@@ -44,10 +47,7 @@ export default function WalletPage({
     setError('')
     try {
       const data = await fetchPortfolioAllChains(evmAddress)
-      const withBalance = data.portfolio.filter(
-        t => parseFloat(String(t.balance ?? 0)) > 0,
-      )
-      setPortfolio(withBalance)
+      setPortfolio(data.portfolio)
       setTotalUsd(data.totalUsd)
       setLastRefresh(new Date())
     } catch (err) {
@@ -85,8 +85,16 @@ export default function WalletPage({
     if (stock) openStock(stock)
   }, [allStocks, openStock])
 
-  const sorted = [...portfolio].sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
-  const isEmpty = !loading && sorted.length === 0
+  const sorted = [...portfolio]
+    .filter(t => {
+      if (!hideDust) return true
+      const value = t.valueUsd
+      if (value == null) return true
+      return value >= DUST_USD
+    })
+    .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
+  const isEmpty = !loading && portfolio.length === 0
+  const allDustHidden = !loading && portfolio.length > 0 && sorted.length === 0 && hideDust
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
@@ -161,13 +169,24 @@ export default function WalletPage({
         onBridge={onBridge}
       />
 
-      {!isEmpty && (
+      {!isEmpty && !allDustHidden && (
         <div className="card overflow-hidden">
-          <div className="px-5 py-3 border-b border-surface-border bg-surface-raised/40 flex items-center justify-between">
+          <div className="px-5 py-3 border-b border-surface-border bg-surface-raised/40 flex items-center justify-between gap-3">
             <h2 className="text-ink-primary font-semibold text-sm">Your holdings</h2>
-            {!loading && sorted.length > 0 && (
-              <span className="text-ink-muted text-xs">{sorted.length} token{sorted.length === 1 ? '' : 's'}</span>
-            )}
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-1.5 text-ink-muted text-xs cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={hideDust}
+                  onChange={e => setHideDust(e.target.checked)}
+                  className="rounded border-hairline"
+                />
+                Hide dust (&lt;$0.01)
+              </label>
+              {!loading && sorted.length > 0 && (
+                <span className="text-ink-muted text-xs">{sorted.length} token{sorted.length === 1 ? '' : 's'}</span>
+              )}
+            </div>
           </div>
 
           {loading ? (
@@ -190,6 +209,7 @@ export default function WalletPage({
                   symbol={String(token.symbol ?? '???')}
                   balance={token.balance}
                   balanceUnit={token.balanceUnit}
+                  onChainTokenBalance={token.onChainTokenBalance}
                   priceUsd={token.priceUsd}
                   valueUsd={token.valueUsd}
                   chain={String(token.chain ?? 'bsc-mainnet')}
@@ -199,6 +219,12 @@ export default function WalletPage({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {allDustHidden && (
+        <div className="card px-5 py-4 text-sm text-ink-secondary">
+          All holdings are below $0.01 — uncheck &quot;Hide dust&quot; to see them.
         </div>
       )}
 
@@ -369,11 +395,12 @@ function CrossChainHoldingsBanner({
 }
 
 function HoldingRow({
-  symbol, balance, balanceUnit, priceUsd, valueUsd, chain, contractAddress, onTrade,
+  symbol, balance, balanceUnit, onChainTokenBalance, priceUsd, valueUsd, chain, contractAddress, onTrade,
 }: {
   symbol: string
   balance: string | number
   balanceUnit?: 'shares' | 'tokens'
+  onChainTokenBalance?: string
   priceUsd: number | null
   valueUsd: number | null
   chain: string
@@ -387,6 +414,11 @@ function HoldingRow({
   const qtyLabel = isShares
     ? `${formatBalance(balance, 6)} shares`
     : `${formatBalance(balance, qtyDecimals)} ${symbol}`
+  const onChainNote = isShares && onChainTokenBalance
+    && parseFloat(onChainTokenBalance) > 0
+    && parseFloat(onChainTokenBalance) < 0.01
+    ? ` · ${formatBalance(onChainTokenBalance, 8)} on-chain`
+    : null
 
   return (
     <div className="flex items-center gap-4 px-5 py-4 hover:bg-surface-hover/40 transition-all">
@@ -399,7 +431,10 @@ function HoldingRow({
             {chainLabel(chain)}
           </span>
         </div>
-        <p className="text-ink-muted text-xs">{qtyLabel}</p>
+        <p className="text-ink-muted text-xs">
+          {qtyLabel}
+          {onChainNote && <span className="text-ink-muted/80">{onChainNote}</span>}
+        </p>
       </div>
       <div className="text-right hidden sm:block">
         <p className="text-ink-secondary text-sm font-mono">{priceUsd !== null ? formatUsd(priceUsd) : '—'}</p>

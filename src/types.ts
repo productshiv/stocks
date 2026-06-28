@@ -22,6 +22,8 @@ export interface PortfolioItem {
   valueUsd: number | null
   /** shares for xStocks, tokens otherwise */
   balanceUnit?: 'shares' | 'tokens'
+  /** On-chain ERC-20 units for Ethereum xStocks (before share conversion). */
+  onChainTokenBalance?: string
   // Tatum may return additional fields
   [key: string]: unknown
 }

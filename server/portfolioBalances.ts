@@ -9,11 +9,8 @@ import {
 
 const NATIVE_PLACEHOLDER = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 
-/** Contracts we always check on-chain (curated list + stables on every chain). */
-function curatedContractsForChain(chain: string): string[] {
-  const fromStocks = STOCKS
-    .filter(s => s.chain === chain && !s.isNative && s.contract.toLowerCase() !== NATIVE_PLACEHOLDER)
-    .map(s => s.contract.toLowerCase())
+/** Stables + WETH we always check on-chain. xStocks are discovered via Tatum + held contracts. */
+function coreContractsForChain(chain: string): string[] {
   const stables: string[] = []
   const usdc = USDC_BY_CHAIN[chain]
   const usdt = USDT_BY_CHAIN[chain]
@@ -21,7 +18,34 @@ function curatedContractsForChain(chain: string): string[] {
   if (usdc) stables.push(usdc.toLowerCase())
   if (usdt) stables.push(usdt.toLowerCase())
   if (weth) stables.push(weth.toLowerCase())
-  return [...new Set([...fromStocks, ...stables])]
+  return stables
+}
+
+const XSTOCK_CONTRACTS_BY_CHAIN = new Map<string, string[]>()
+for (const s of STOCKS) {
+  if (s.isNative || s.contract.toLowerCase() === NATIVE_PLACEHOLDER) continue
+  const key = s.chain
+  const list = XSTOCK_CONTRACTS_BY_CHAIN.get(key) ?? []
+  list.push(s.contract.toLowerCase())
+  XSTOCK_CONTRACTS_BY_CHAIN.set(key, list)
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return []
+  const results = new Array<R>(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const idx = next++
+      results[idx] = await fn(items[idx])
+    }
+  })
+  await Promise.all(workers)
+  return results
 }
 
 function metadataFromTatumItems(items: unknown[]): Map<string, string> {
@@ -72,10 +96,16 @@ export async function fetchPortfolioWithRpcBalances(opts: {
   const wallet = opts.addresses.split(',')[0]?.trim()
   if (!wallet) return []
 
-  const contracts = new Set([
-    ...contractsFromTatumItems(opts.tatumItems),
-    ...curatedContractsForChain(opts.chain),
-  ])
+  const discovered = contractsFromTatumItems(opts.tatumItems)
+  const xstockCatalog = XSTOCK_CONTRACTS_BY_CHAIN.get(opts.chain) ?? []
+  // Tatum-discovered + core stables first; then scan xStock catalog (rate-limited RPC).
+  const contracts = [
+    ...new Set([
+      ...discovered,
+      ...coreContractsForChain(opts.chain),
+      ...xstockCatalog,
+    ]),
+  ]
   const tatumSymbols = metadataFromTatumItems(opts.tatumItems)
 
   const items: RpcPortfolioItem[] = []
@@ -98,7 +128,7 @@ export async function fetchPortfolioWithRpcBalances(opts: {
     console.warn(`[portfolio] native RPC balance failed on ${opts.chain}:`, err instanceof Error ? err.message : err)
   }
 
-  await Promise.all([...contracts].map(async (tokenAddress) => {
+  await mapWithConcurrency(contracts, 12, async (tokenAddress) => {
     try {
       const [raw, decimals] = await Promise.all([
         erc20BalanceRaw(opts.chain, opts.apiKey, tokenAddress, wallet),
@@ -120,7 +150,7 @@ export async function fetchPortfolioWithRpcBalances(opts: {
     } catch (err) {
       console.warn(`[portfolio] ERC-20 RPC balance failed ${tokenAddress}:`, err instanceof Error ? err.message : err)
     }
-  }))
+  })
 
   return items
 }

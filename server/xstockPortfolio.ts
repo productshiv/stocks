@@ -138,6 +138,7 @@ export async function enrichPortfolioToken(
         valueUsd,
         balance: String(shareBalance),
         balanceUnit: 'shares',
+        onChainTokenBalance: String(tokenBalance),
       }
     }
 

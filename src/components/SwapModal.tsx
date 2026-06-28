@@ -8,6 +8,7 @@ import { getAssetLabel } from '../lib/logos'
 import AssetIcon from './AssetIcon'
 import { tokenColor } from '../lib/assets'
 import { explorerTxUrl } from '../lib/chains'
+import { schedulePortfolioRefresh } from '../lib/depositEvents'
 import type { Stock } from '../types'
 
 const BUY_PROGRESS = [
@@ -185,6 +186,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       })
       setTxHash(result.transactionHash)
       setStep('done')
+      schedulePortfolioRefresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Order failed')
     } finally {

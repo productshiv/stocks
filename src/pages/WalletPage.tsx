@@ -9,7 +9,6 @@ import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
 import BridgeInProgressBanner from '../components/BridgeInProgressBanner'
 import WithdrawModal from '../components/WithdrawModal'
-import ExportKeyModal from '../components/ExportKeyModal'
 import { getAssetLabel } from '../lib/logos'
 import { DEPOSIT_REFRESH_EVENT, BRIDGE_PROGRESS_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
 import { useBridgeProgress } from '../hooks/useBridgeProgress'
@@ -37,7 +36,6 @@ export default function WalletPage({
   const [picks, setPicks] = useState<Stock[]>([])
   const [allStocks, setAllStocks] = useState<Stock[]>([])
   const [withdrawOpen, setWithdrawOpen] = useState(false)
-  const [exportOpen, setExportOpen] = useState(false)
   const { items: bridgeProgressItems, isActive: bridgeInProgress, destUsdcBalance } = useBridgeProgress(evmAddress)
 
   const loadPortfolio = useCallback(async () => {
@@ -128,14 +126,6 @@ export default function WalletPage({
               className="btn-ghost border border-hairline"
             >
               Withdraw
-            </button>
-          )}
-          {evmAddress && (
-            <button
-              onClick={() => setExportOpen(true)}
-              className="btn-ghost border border-amber-500/30 text-amber-200/90"
-            >
-              Export key
             </button>
           )}
           <button
@@ -241,19 +231,11 @@ export default function WalletPage({
         </div>
       )}
 
-      {exportOpen && (
-        <ExportKeyModal onClose={() => setExportOpen(false)} />
-      )}
-
       {withdrawOpen && evmAddress && (
         <WithdrawModal
           evmAddress={evmAddress}
           onClose={() => setWithdrawOpen(false)}
           onBridge={onBridge}
-          onExport={() => {
-            setWithdrawOpen(false)
-            setExportOpen(true)
-          }}
           onSuccess={() => {
             void loadPortfolio()
             dispatchDepositRefresh()

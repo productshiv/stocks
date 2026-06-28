@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useGoogleLogin } from '@react-oauth/google'
 import { useAuth } from '../contexts/AuthContext'
 import { useAdmin } from '../hooks/useAdmin'
+import ExportKeyModal from '../components/ExportKeyModal'
 import { fetchDriveBackup, fetchDriveBackupById, listDriveBackups, type DriveBackupFile } from '../lib/drive'
 import {
   fetchAdminUsers,
@@ -69,9 +70,10 @@ function WalletTable({ rows }: { rows: Array<{
 }
 
 export default function AdminVaultPage() {
-  const { user, googleAccessToken, storeGoogleAccessToken } = useAuth()
+  const { user, googleAccessToken, storeGoogleAccessToken, walletBackup } = useAuth()
   const { isAdmin, loading: adminLoading } = useAdmin()
   const [accessToken, setAccessToken] = useState<string | null>(googleAccessToken)
+  const [exportOpen, setExportOpen] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [dbWallets, setDbWallets] = useState<WalletDbRow[]>([])
@@ -318,6 +320,26 @@ export default function AdminVaultPage() {
         </div>
       )}
 
+      <section className="rounded-xl border border-amber-500/30 bg-surface-card p-4 space-y-3">
+        <h2 className="text-lg font-semibold">Export private key</h2>
+        <p className="text-ink-muted text-sm">
+          Reconstruct MPC keys for your signed-in wallet. Admin-only — use for rescue, migration, or support.
+        </p>
+        {walletBackup?.clientId ? (
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            className="text-sm font-medium px-4 py-2 rounded-xl border border-amber-500/30 text-amber-200/90 hover:bg-amber-500/10 transition-colors"
+          >
+            Export key
+          </button>
+        ) : (
+          <p className="text-ink-muted text-xs">
+            Unlock your wallet in the app first (complete the password step on sign-in).
+          </p>
+        )}
+      </section>
+
       <section className="space-y-3 rounded-xl border border-hairline bg-surface-card p-4">
         <h2 className="text-lg font-semibold">Admins ({admins.length})</h2>
         <ul className="space-y-2 text-sm">
@@ -461,6 +483,10 @@ export default function AdminVaultPage() {
           tags: [w.isAccountAbstracted ? 'AA' : 'legacy', `${w.walletCount} wallet(s)`],
         }))} />
       </section>
+
+      {exportOpen && (
+        <ExportKeyModal onClose={() => setExportOpen(false)} />
+      )}
     </div>
   )
 }

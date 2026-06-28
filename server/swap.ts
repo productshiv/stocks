@@ -23,7 +23,9 @@ const TATUM_CHAIN: Record<string, string> = {
   'polygon-mainnet': 'polygon-mainnet',
 }
 
-const QUOTE_SOURCE_TIMEOUT_MS = 10_000
+const QUOTE_SOURCE_TIMEOUT_MS = 15_000
+/** xStock pools on Ethereum are thin — Li.Fi default 10% max price impact hides all routes. */
+const XSTOCK_LIFI_MAX_PRICE_IMPACT = 0.95
 
 export interface SwapQuoteResult {
   provider: 'tatum' | 'lifi' | 'openocean'
@@ -158,9 +160,10 @@ function extractTransaction(protocolData: Record<string, unknown> | undefined): 
 
 function providerRank(provider: SwapQuoteResult['provider'], isXstock: boolean): number {
   if (isXstock) {
-    if (provider === 'openocean') return 0
-    if (provider === 'tatum') return 1
-    return 2
+    if (provider === 'lifi') return 0
+    if (provider === 'openocean') return 1
+    if (provider === 'tatum') return 2
+    return 3
   }
   if (provider === 'openocean') return 0
   if (provider === 'tatum') return 1
@@ -196,9 +199,10 @@ async function fetchParallelSwapQuotes(
   const [tatumSettled, openOceanSettled, lifiSettled] = await Promise.allSettled([
     withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
     withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quote', () => fetchOpenOceanSwapQuote(execOpts)),
-    isXstock
-      ? Promise.resolve(null)
-      : withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote(execOpts)),
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
+      ...execOpts,
+      maxPriceImpact: isXstock ? XSTOCK_LIFI_MAX_PRICE_IMPACT : undefined,
+    })),
   ])
 
   const tatumQuotes = tatumSettled.status === 'fulfilled' ? tatumSettled.value : []
@@ -351,6 +355,7 @@ async function fetchLifiSwapQuote(opts: {
   tokenDecimals?: number
   amount: string
   walletAddress: string
+  maxPriceImpact?: number
 }): Promise<SwapQuoteResult | null> {
   const chainId = lifiChainId(opts.chain) ?? lifiChainId(TARGET_TRADE_CHAIN)
   if (!chainId) return null
@@ -375,6 +380,9 @@ async function fetchLifiSwapQuote(opts: {
     slippage: '0.05',
     order: 'CHEAPEST',
   })
+  if (opts.maxPriceImpact != null) {
+    params.set('maxPriceImpact', String(opts.maxPriceImpact))
+  }
 
   try {
     const res = await fetch(`${LIFI_BASE}/quote?${params}`, {
@@ -433,18 +441,7 @@ export async function fetchSwapQuote(
 
   const ranked = await fetchParallelSwapQuotes(tatumGet, execOpts, isXstock)
   const best = ranked[0] ?? null
-  if (!best) {
-    const stock = STOCKS.find(
-      s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
-    )
-    if (stock?.sector === 'xStocks') {
-      throw new Error(
-        `No market for ${stock.symbol} at this size right now. `
-        + 'Try a larger amount or a major name like AAPLx / NVDAx.',
-      )
-    }
-    return null
-  }
+  if (!best) return null
   return enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
 }
 
@@ -459,8 +456,16 @@ export async function refreshSwapQuoteByProvider(
   switch (provider) {
     case 'openocean':
       return fetchOpenOceanSwapQuote(execOpts)
-    case 'lifi':
-      return fetchLifiSwapQuote(execOpts)
+    case 'lifi': {
+      const sector = STOCKS.find(
+        s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
+      )?.sector ?? null
+      const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
+      return fetchLifiSwapQuote({
+        ...execOpts,
+        maxPriceImpact: isXstock ? XSTOCK_LIFI_MAX_PRICE_IMPACT : undefined,
+      })
+    }
     case 'tatum': {
       const quotes = await fetchTatumSwapQuotes(tatumGet, execOpts)
       return quotes[0] ?? null

@@ -8,6 +8,16 @@ export function getAdminEmail(): string | null {
   return adminEmail
 }
 
+/** Headers for admin-gated API routes (e.g. wallet export). */
+export function adminAuthHeaders(extra?: HeadersInit): HeadersInit {
+  if (!adminEmail) throw new Error('Sign in with Google first')
+  return {
+    'Content-Type': 'application/json',
+    ...extra,
+    'x-admin-email': adminEmail,
+  }
+}
+
 function adminHeaders(): HeadersInit {
   if (!adminEmail) throw new Error('Sign in with Google first')
   return {

@@ -826,7 +826,13 @@ app.post('/api/swap/quote', async (req, res) => {
   try {
     const quote = await fetchSwapQuote(tatum, parsed.data)
     if (!quote?.transactionRequest) {
-      res.status(404).json({ error: 'No market found for this trade right now' }); return
+      const stock = STOCKS.find(
+        s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase(),
+      )
+      const hint = stock?.sector === 'xStocks'
+        ? `No market for ${stock.symbol} at this size right now — try a different amount.`
+        : 'No market found for this trade right now'
+      res.status(404).json({ error: hint }); return
     }
     res.json(publicSwapQuotePayload(quote))
   } catch (err) {
@@ -1338,6 +1344,7 @@ app.post('/api/wallet/confirm', async (req, res) => {
 
 // POST /api/wallet/export/session — mint client session token for in-browser backup step
 app.post('/api/wallet/export/session', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }
@@ -1360,6 +1367,7 @@ app.post('/api/wallet/export/session', async (req, res) => {
 
 // POST /api/wallet/export/retrofit-backup — derive backup shares from legacy signing shares (server-side; avoids browser CORS)
 app.post('/api/wallet/export/retrofit-backup', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }
@@ -1407,6 +1415,7 @@ app.post('/api/wallet/export/retrofit-backup', async (req, res) => {
 
 // POST /api/wallet/export/register-backup — mark encrypted backup shares stored on Portal
 app.post('/api/wallet/export/register-backup', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }
@@ -1441,6 +1450,7 @@ app.post('/api/wallet/export/register-backup', async (req, res) => {
 
 // POST /api/wallet/export/prepare — queue eject prep (responds before Tatum calls finish)
 app.post('/api/wallet/export/prepare', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }
@@ -1463,7 +1473,8 @@ app.post('/api/wallet/export/prepare', async (req, res) => {
 })
 
 // GET /api/wallet/export/jobs/:jobId — poll export prepare result
-app.get('/api/wallet/export/jobs/:jobId', (req, res) => {
+app.get('/api/wallet/export/jobs/:jobId', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
   const job = getExportPrepareJob(req.params.jobId)
   if (!job) {
     res.status(404).json({ error: 'Export job not found' }); return
@@ -1478,6 +1489,7 @@ app.get('/api/wallet/export/jobs/:jobId', (req, res) => {
 
 // POST /api/wallet/export/complete — finalize eject after client reconstructed keys
 app.post('/api/wallet/export/complete', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
   if (!tatumWallets) {
     res.status(503).json({ error: 'Wallet SDK not configured' }); return
   }

@@ -5,6 +5,7 @@ import eject from '@portal-hq/eject-js'
 import { decrypt, encrypt, type EncryptedPayload } from './crypto'
 import { evmAddressFromPrivateKey } from './evmAddress'
 import { readJsonResponse } from './api'
+import { adminAuthHeaders } from './adminApi'
 import type { WalletBackupRef } from '../contexts/AuthContext'
 
 const BACKUP_KEY = 'tatum_wallet_backup'
@@ -151,7 +152,7 @@ async function retrofitBackupViaServer(opts: {
 }): Promise<{ secp256k1: string; ed25519: string }> {
   const retrofitRes = await fetch('/api/wallet/export/retrofit-backup', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminAuthHeaders(),
     body: JSON.stringify({
       clientId: opts.clientId,
       secp256k1Share: opts.secp256k1Share,
@@ -178,7 +179,7 @@ async function retrofitBackupViaServer(opts: {
 
   const registerRes = await fetch('/api/wallet/export/register-backup', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminAuthHeaders(),
     body: JSON.stringify({
       clientId: opts.clientId,
       encryptedBackupShares: { secp256k1: encSecp, ed25519: encEd },
@@ -427,7 +428,7 @@ export async function prepareWalletExport(
 ): Promise<ExportPrepareResponse> {
   const res = await fetch('/api/wallet/export/prepare', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminAuthHeaders(),
     body: JSON.stringify({ clientId }),
   })
 
@@ -445,7 +446,9 @@ export async function prepareWalletExport(
 
   while (Date.now() < deadline) {
     await new Promise(r => setTimeout(r, 2_000))
-    const statusRes = await fetch(`/api/wallet/export/jobs/${encodeURIComponent(jobId)}`)
+    const statusRes = await fetch(`/api/wallet/export/jobs/${encodeURIComponent(jobId)}`, {
+      headers: adminAuthHeaders(),
+    })
     const job = await readJsonResponse<{
       status: string
       result: ExportPrepareResponse | null
@@ -471,7 +474,7 @@ export async function finalizeExportedWallet(clientId: string, walletIds: string
 export async function completeWalletExport(clientId: string, walletIds: string[]): Promise<void> {
   const res = await fetch('/api/wallet/export/complete', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminAuthHeaders(),
     body: JSON.stringify({ clientId, walletIds }),
   })
   await readJsonResponse<{ ok: boolean }>(res, '/api/wallet/export/complete')

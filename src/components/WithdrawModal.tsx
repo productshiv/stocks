@@ -14,7 +14,6 @@ interface WithdrawModalProps {
   onClose: () => void
   onSuccess?: () => void
   onBridge?: (action: DepositAction) => void
-  onExport?: () => void
 }
 
 const WITHDRAW_CHAINS = new Set([
@@ -39,7 +38,7 @@ function bnbBalanceOnChain(holdings: PortfolioItem[], chain: string): number {
 
 const MIN_BNB_FOR_GAS = 0.00001
 
-export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge, onExport }: WithdrawModalProps) {
+export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge }: WithdrawModalProps) {
   const { wallets, walletBackup } = useAuth()
   const walletAddress = getEvmAddress(wallets) ?? evmAddress
 
@@ -309,31 +308,18 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
           {error && (
             <div className="space-y-2">
               <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>
-              {(error.includes('Bridge to Base') || error.includes('signing relay') || error.includes('backup share')) && (
-                <div className="flex flex-col gap-2">
-                  {onBridge && isBscStable && (
-                    <button
-                      type="button"
-                      onClick={openBridgeToBase}
-                      className="w-full text-center text-xs font-semibold px-4 py-2.5 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all"
-                    >
-                      Bridge to Base
-                    </button>
-                  )}
-                  {onExport && (
-                    <button
-                      type="button"
-                      onClick={onExport}
-                      className="w-full text-center text-xs font-semibold px-4 py-2.5 rounded-xl border border-amber-500/30 text-amber-200/90 hover:bg-amber-500/10 transition-all"
-                    >
-                      Export private key
-                    </button>
-                  )}
-                </div>
+              {(error.includes('Bridge to Base') || error.includes('signing relay') || error.includes('backup share')) && onBridge && isBscStable && (
+                <button
+                  type="button"
+                  onClick={openBridgeToBase}
+                  className="w-full text-center text-xs font-semibold px-4 py-2.5 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all"
+                >
+                  Bridge to Base
+                </button>
               )}
               {error.includes('Rescue USDC') && (
                 <p className="text-ink-muted text-xs leading-relaxed px-1">
-                  Export your key, then use Rescue USDC to MetaMask on the export screen — it bypasses Tatum&apos;s broken BSC relay.
+                  Bridge stablecoins to Ethereum, or ask an admin to export the wallet key from the Admin vault.
                 </p>
               )}
               {error.includes('Base') && !error.includes('Bridge to Base') && !error.includes('Rescue USDC') && (
@@ -344,31 +330,20 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
             </div>
           )}
 
-          {(isBscStable || chain === 'bsc-mainnet') && (onBridge || onExport) && !error && (
+          {(isBscStable || chain === 'bsc-mainnet') && onBridge && !error && (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2.5 space-y-2">
               <p className="text-ink-muted text-[11px] leading-relaxed">
-                BNB Chain in-app signing may fail. Export your key, then use Rescue USDC to MetaMask — or try Bridge to Base.
+                BNB Chain in-app signing may fail — bridge to Ethereum to withdraw or trade (gas sponsored).
               </p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                {onBridge && isBscStable && (
-                  <button
-                    type="button"
-                    onClick={openBridgeToBase}
-                    className="flex-1 text-center text-xs font-semibold px-4 py-2 rounded-xl border border-primary/30 text-accent hover:bg-primary-muted transition-all"
-                  >
-                    Bridge to Base
-                  </button>
-                )}
-                {onExport && (
-                  <button
-                    type="button"
-                    onClick={onExport}
-                    className="flex-1 text-center text-xs font-semibold px-4 py-2 rounded-xl border border-amber-500/30 text-amber-200/90 hover:bg-amber-500/10 transition-all"
-                  >
-                    Export key
-                  </button>
-                )}
-              </div>
+              {isBscStable && (
+                <button
+                  type="button"
+                  onClick={openBridgeToBase}
+                  className="w-full text-center text-xs font-semibold px-4 py-2 rounded-xl border border-primary/30 text-accent hover:bg-primary-muted transition-all"
+                >
+                  Bridge to Ethereum
+                </button>
+              )}
             </div>
           )}
 

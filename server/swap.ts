@@ -160,9 +160,10 @@ function extractTransaction(protocolData: Record<string, unknown> | undefined): 
 
 function providerRank(provider: SwapQuoteResult['provider'], isXstock: boolean): number {
   if (isXstock) {
-    if (provider === 'lifi') return 0
+    // Prefer Tatum DeFi (Uniswap, etc.) when available; Li.Fi is fallback for thin pools.
+    if (provider === 'tatum') return 0
     if (provider === 'openocean') return 1
-    if (provider === 'tatum') return 2
+    if (provider === 'lifi') return 2
     return 3
   }
   if (provider === 'openocean') return 0

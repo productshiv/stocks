@@ -2,7 +2,7 @@ import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumi
 import { resolveClientSigningToken, mintLegacySigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, type SwapRouteUpdate, toPortalEthSignParams, formatRawAmount } from './swapNormalize.js'
-import { USDC_BY_CHAIN, usdcDecimals } from './chains.js'
+import { USDC_BY_CHAIN, usdcDecimals, explorerName } from './chains.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { erc20Allowance, erc20ApproveCalldata, erc20BalanceRaw, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
@@ -41,7 +41,7 @@ function maskRpcUrl(url: string): string {
   return url.replace(/\/[a-f0-9-]{20,}$/i, '/***')
 }
 
-export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap'): string {
+export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap', chain?: string): string {
   if (err instanceof GasSponsorshipNotReadyError) return err.message
   const gasHint = formatGasSponsorshipHint(err)
   const portal = portalErrorBody(err)
@@ -82,10 +82,11 @@ export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap'): st
     return 'Couldn\'t complete your order — the trade may have moved. Tap Retry or try a slightly larger amount. Your cash stays put.'
   }
   if (base.includes('Timed out waiting for transaction confirmation')) {
+    const scan = chain ? explorerName(chain) : 'the block explorer'
     if (kind === 'bridge') {
       return 'Confirmation is slow — check your portfolio; the bridge may still complete in a few minutes.'
     }
-    return 'Swap confirmation is slow — check your portfolio or BscScan in a minute.'
+    return `Swap submitted — confirmation is slow. Check ${scan} in a minute; your order may still land.`
   }
   return gasHint ? `${gasHint} (${base})` : base
 }
@@ -403,7 +404,7 @@ export async function runMpcSignJob(opts: {
       }
     }
 
-    const message = formatMpcSignError(err, signKind)
+    const message = formatMpcSignError(err, signKind, chain)
     if (opts.onFailure) await opts.onFailure()
     failSwapJob(jobId, message)
     const portal = portalErrorBody(err)

@@ -118,6 +118,7 @@ export async function runSwapSignInBackground(opts: {
     sellToken,
     sellAmountRaw,
     logPrefix: 'swap',
+    releaseJobOnSubmit: true,
     beforeMainTx: opts.quoteRefresh && opts.tatumGet ? pullFreshRoute : undefined,
   })
 }

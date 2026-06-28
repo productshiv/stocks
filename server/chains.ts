@@ -109,3 +109,14 @@ export const WETH_BY_CHAIN: Record<string, string> = {
 export const NATIVE_TOKEN = '0x0000000000000000000000000000000000000000'
 
 export const BRIDGEABLE_SYMBOLS = new Set(['USDC', 'USDT', 'ETH', 'WETH', 'BNB', 'POL', 'MATIC', 'MON', 'SOL'])
+
+export function explorerName(chain: string): string {
+  switch (chain) {
+    case 'ethereum-mainnet': return 'Etherscan'
+    case 'bsc-mainnet': return 'BscScan'
+    case 'base-mainnet': return 'Basescan'
+    case 'arb-one-mainnet': return 'Arbiscan'
+    case 'polygon-mainnet': return 'Polygonscan'
+    default: return 'the block explorer'
+  }
+}

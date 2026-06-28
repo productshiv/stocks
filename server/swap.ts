@@ -119,7 +119,8 @@ async function getXStockSharePrice(
 
 /** Li.Fi NVDAx pools need ~1000+ on-chain token units; below that returns no route. */
 const MIN_XSTOCK_TOKEN_SELL = 1000
-const MIN_XSTOCK_BUY_USD = 5
+/** Suggested in UI — viability is enforced by MIN_XSTOCK_BUY_OUTPUT_RATIO, not this floor. */
+export const RECOMMENDED_XSTOCK_BUY_USD = 10
 
 async function estimateXStockBuyOutputUsd(
   tokenContract: string,
@@ -295,16 +296,6 @@ async function resolveSwapExecOpts(
 ): Promise<Parameters<typeof fetchTatumSwapQuotes>[1] | null> {
   const isBuy = opts.side === 'buy'
   const xstock = xstockForContract(opts.tokenContract)
-
-  if (isBuy && xstock && opts.chain === TARGET_TRADE_CHAIN) {
-    const usd = parseFloat(opts.amount)
-    if (!Number.isFinite(usd) || usd < MIN_XSTOCK_BUY_USD) {
-      throw new Error(
-        `Amount too small to buy ${xstock.symbol} — use at least $${MIN_XSTOCK_BUY_USD} USDC `
-        + '(Ethereum xStock pools need more size for fair pricing).',
-      )
-    }
-  }
 
   if (!isBuy && xstock && opts.chain !== 'bsc-mainnet') {
     const stockPrice = await getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)

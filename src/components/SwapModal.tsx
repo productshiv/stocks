@@ -7,7 +7,7 @@ import { getEvmAddress, getSolanaAddress } from '../lib/wallets'
 import { getAssetLabel } from '../lib/logos'
 import AssetIcon from './AssetIcon'
 import { tokenColor } from '../lib/assets'
-import { explorerTxUrl } from '../lib/chains'
+import { explorerTxUrl, TARGET_TRADE_CHAIN } from '../lib/chains'
 import { schedulePortfolioRefresh } from '../lib/depositEvents'
 import type { Stock } from '../types'
 
@@ -34,6 +34,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const isSolana = stock.chain === 'solana-mainnet'
   const tradeAddress = isSolana ? getSolanaAddress(wallets) : getEvmAddress(wallets)
   const evmAddress = getEvmAddress(wallets)
+  const isEthereumXstock = stock.sector === 'xStocks' && stock.chain === TARGET_TRADE_CHAIN
   const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
   const [maxShares, setMaxShares] = useState<string | null>(null)
   const [password, setPassword] = useState('')
@@ -324,6 +325,30 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   </button>
                 )}
               </div>
+              {side === 'buy' && isEthereumXstock && (
+                <p className="text-ink-muted text-[11px] mt-1.5 leading-snug">
+                  $10+ USDC recommended — smaller amounts often fail liquidity checks or get poor pool pricing.
+                </p>
+              )}
+              {side === 'buy' && isEthereumXstock && (
+                <div className="flex gap-2 mt-2">
+                  {['5', '10', '25'].map(preset => (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={purchasing}
+                      onClick={() => setAmount(preset)}
+                      className={`text-xs px-2.5 py-1 rounded-lg border transition-colors disabled:opacity-40 ${
+                        amount === preset
+                          ? 'border-primary bg-primary-muted text-primary'
+                          : 'border-hairline text-ink-muted hover:text-ink-primary'
+                      }`}
+                    >
+                      ${preset}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="bg-surface-raised border border-hairline rounded-xl p-3 text-sm">

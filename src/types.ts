@@ -38,7 +38,7 @@ export interface StocksResponse {
   updatedAt?: string | null
 }
 
-export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock'
+export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock' | 'admin'
 
 export type NotificationKind = 'deposit' | 'withdrawal' | 'activity'
 

@@ -32,8 +32,9 @@ function isBridgeDismissed(actionId: number): boolean {
 }
 
 function AppInner() {
-  const [adminMode] = useState(() => window.location.hash === '#admin')
-  const [nav, setNav] = useState<NavKey>('home')
+  const [nav, setNav] = useState<NavKey>(() => (
+    window.location.hash === '#admin' ? 'admin' : 'home'
+  ))
   const [depositOpen, setDepositOpen] = useState(false)
   const [setupActive, setSetupActive] = useState(false)
   const [bridgeAction, setBridgeAction] = useState<DepositAction | null>(null)
@@ -88,6 +89,13 @@ function AppInner() {
   }, [])
 
   useEffect(() => {
+    if (window.location.hash === '#admin') {
+      setNav('admin')
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+  }, [])
+
+  useEffect(() => {
     if (
       walletStatus === 'needs-create' ||
       walletStatus === 'needs-recreate' ||
@@ -98,10 +106,6 @@ function AppInner() {
       setSetupActive(true)
     }
   }, [walletStatus])
-
-  if (adminMode) {
-    return <AdminVaultPage />
-  }
 
   if (!isSignedIn) {
     return <LandingPage />
@@ -121,6 +125,8 @@ function AppInner() {
         <div className="flex-1 min-w-0 flex flex-col">
           <TopBar
             onDeposit={() => setDepositOpen(true)}
+            onNavigate={handleNavigate}
+            nav={nav}
             notifications={notifications}
             unreadCount={unreadCount}
             onMarkAllRead={() => { void markAllRead() }}
@@ -151,6 +157,7 @@ function AppInner() {
                     onBridge={setBridgeAction}
                   />
                 )}
+                {page === 'admin'     && <AdminVaultPage />}
               </>
             )}
           </main>

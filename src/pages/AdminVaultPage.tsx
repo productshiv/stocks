@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useGoogleLogin } from '@react-oauth/google'
+import { useAuth } from '../contexts/AuthContext'
+import { useAdmin } from '../hooks/useAdmin'
 import { fetchDriveBackup, fetchDriveBackupById, listDriveBackups, type DriveBackupFile } from '../lib/drive'
 import {
-  fetchAdminMe,
   fetchAdminUsers,
   fetchDbWallets,
   fetchTatumWallets,
@@ -10,19 +11,12 @@ import {
   grantAdminUser,
   importDriveBackup,
   revokeAdminUser,
-  setAdminEmail,
   snapshotDbToVault,
   type AdminUserRow,
   type TatumClientRow,
   type VaultEntryRow,
   type WalletDbRow,
 } from '../lib/adminApi'
-
-interface GoogleUser {
-  email: string
-  name: string
-  picture: string
-}
 
 function evmFromAddresses(addresses: Record<string, string>): string {
   return addresses['bsc-mainnet']
@@ -74,55 +68,10 @@ function WalletTable({ rows }: { rows: Array<{
   )
 }
 
-function GoogleSignInPanel({ onSignedIn }: {
-  onSignedIn: (user: GoogleUser, accessToken: string) => void
-}) {
-  const googleLogin = useGoogleLogin({
-    onSuccess: async tokenResponse => {
-      const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-      })
-      if (!profileRes.ok) throw new Error('Could not load Google profile')
-      const profile = await profileRes.json() as { email?: string; name?: string; picture?: string }
-      if (!profile.email) throw new Error('Google account has no email')
-      onSignedIn({
-        email: profile.email,
-        name: profile.name ?? profile.email,
-        picture: profile.picture ?? '',
-      }, tokenResponse.access_token)
-    },
-    scope: [
-      'openid',
-      'profile',
-      'email',
-      'https://www.googleapis.com/auth/drive.appdata',
-    ].join(' '),
-  })
-
-  return (
-    <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface-card p-6 space-y-4 shadow-card">
-        <h1 className="text-xl font-bold font-display">Admin wallet vault</h1>
-        <p className="text-ink-muted text-sm leading-relaxed">
-          Sign in with Google. Only emails marked as admin in the database can access this page.
-        </p>
-        <button
-          type="button"
-          onClick={() => googleLogin()}
-          className="w-full bg-primary hover:bg-primary/90 text-white font-semibold py-3 rounded-xl"
-        >
-          Sign in with Google
-        </button>
-      </div>
-    </div>
-  )
-}
-
 export default function AdminVaultPage() {
-  const hasGoogle = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)
-  const [user, setUser] = useState<GoogleUser | null>(null)
-  const [accessToken, setAccessToken] = useState<string | null>(null)
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
+  const { user, googleAccessToken, storeGoogleAccessToken } = useAuth()
+  const { isAdmin, loading: adminLoading } = useAdmin()
+  const [accessToken, setAccessToken] = useState<string | null>(googleAccessToken)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [dbWallets, setDbWallets] = useState<WalletDbRow[]>([])
@@ -135,6 +84,24 @@ export default function AdminVaultPage() {
   const [grantEmail, setGrantEmail] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
   const [driveFiles, setDriveFiles] = useState<DriveBackupFile[]>([])
+
+  useEffect(() => {
+    setAccessToken(googleAccessToken)
+  }, [googleAccessToken])
+
+  const reconnectDrive = useGoogleLogin({
+    onSuccess: tokenResponse => {
+      storeGoogleAccessToken(tokenResponse.access_token)
+      setAccessToken(tokenResponse.access_token)
+      setStatus('Google Drive access restored.')
+    },
+    scope: [
+      'openid',
+      'profile',
+      'email',
+      'https://www.googleapis.com/auth/drive.appdata',
+    ].join(' '),
+  })
 
   const refreshAll = useCallback(async () => {
     if (!user) return
@@ -184,37 +151,6 @@ export default function AdminVaultPage() {
   useEffect(() => {
     if (isAdmin) void refreshAll()
   }, [isAdmin, refreshAll])
-
-  async function handleSignedIn(signedInUser: GoogleUser, token: string) {
-    setError('')
-    setUser(signedInUser)
-    setAccessToken(token)
-    setAdminEmail(signedInUser.email.toLowerCase())
-    try {
-      const me = await fetchAdminMe(signedInUser.email)
-      setIsAdmin(me.admin)
-      if (me.admins?.length) setAdmins(me.admins)
-      if (!me.admin) {
-        setError(`${signedInUser.email} is not an admin. Ask an existing admin to grant access.`)
-      }
-    } catch (err) {
-      setIsAdmin(false)
-      setError(err instanceof Error ? err.message : 'Admin check failed')
-    }
-  }
-
-  function handleSignOut() {
-    setUser(null)
-    setAccessToken(null)
-    setIsAdmin(null)
-    setAdminEmail(null)
-    setDbWallets([])
-    setTatumWallets([])
-    setVault([])
-    setAdmins([])
-    setError('')
-    setStatus('')
-  }
 
   async function handleListDrive() {
     if (!accessToken) return
@@ -305,45 +241,38 @@ export default function AdminVaultPage() {
       await refreshAll()
       setStatus(`Revoked admin for ${email}`)
       if (email.toLowerCase() === user?.email.toLowerCase()) {
-        setIsAdmin(false)
-        setError('You revoked your own admin access.')
+        setError('You revoked your own admin access. Reload the page to continue.')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Revoke failed')
     }
   }
 
-  if (!hasGoogle) {
-    return (
-      <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
-        <p className="text-ink-muted text-sm">VITE_GOOGLE_CLIENT_ID is not configured.</p>
-      </div>
-    )
-  }
-
   if (!user) {
-    return <GoogleSignInPanel onSignedIn={handleSignedIn} />
-  }
-
-  if (isAdmin === false) {
     return (
-      <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface-card p-6 space-y-4">
-          <h1 className="text-xl font-bold font-display">Access denied</h1>
-          <p className="text-ink-muted text-sm">{user.email} is not an admin.</p>
-          {error && <p className="text-loss text-sm">{error}</p>}
-          <button type="button" onClick={handleSignOut} className="btn-ghost border border-hairline w-full py-2 rounded-xl text-sm">
-            Sign out
-          </button>
-        </div>
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
+        <p className="text-ink-muted text-sm">Sign in to use the app.</p>
       </div>
     )
   }
 
-  if (isAdmin === null) {
+  if (adminLoading) {
     return (
-      <div className="min-h-screen bg-space text-ink-primary flex items-center justify-center p-6">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
         <p className="text-ink-muted text-sm">Checking admin access…</p>
+      </div>
+    )
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
+        <div className="card p-6 max-w-md space-y-3">
+          <h1 className="text-xl font-bold font-display">Admin access required</h1>
+          <p className="text-ink-muted text-sm">
+            {user.email} is not an admin. Ask an existing admin to grant access.
+          </p>
+        </div>
       </div>
     )
   }
@@ -361,169 +290,177 @@ export default function AdminVaultPage() {
   }))
 
   return (
-    <div className="min-h-screen bg-space text-ink-primary p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold font-display">Admin wallet vault</h1>
-            <p className="text-ink-muted text-sm mt-1">
-              Signed in as <span className="text-ink-secondary">{user.email}</span> · <code className="text-xs">#admin</code>
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => { void refreshAll() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
-              Refresh
-            </button>
-            <button type="button" onClick={handleSignOut} className="text-sm px-3 py-2 rounded-xl border border-hairline text-ink-muted">
-              Sign out
-            </button>
-          </div>
-        </div>
-
-        <section className="space-y-3 rounded-xl border border-hairline bg-surface-card p-4">
-          <h2 className="text-lg font-semibold">Admins ({admins.length})</h2>
-          <ul className="space-y-2 text-sm">
-            {admins.map(a => (
-              <li key={a.email} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2 last:border-0">
-                <div>
-                  <p className="text-ink-secondary">{a.email}</p>
-                  <p className="text-ink-muted text-[10px]">
-                    since {a.createdAt.slice(0, 10)}
-                    {a.grantedBy ? ` · by ${a.grantedBy}` : ''}
-                  </p>
-                </div>
-                {admins.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => { void handleRevokeAdmin(a.email) }}
-                    className="text-xs text-loss hover:text-loss/80"
-                  >
-                    Revoke
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <input
-              type="email"
-              value={grantEmail}
-              onChange={e => setGrantEmail(e.target.value)}
-              placeholder="email@example.com"
-              className="flex-1 min-w-[200px] bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm"
-            />
-            <button
-              type="button"
-              disabled={!grantEmail.includes('@')}
-              onClick={() => { void handleGrantAdmin() }}
-              className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-medium px-4 py-2 rounded-xl text-sm"
-            >
-              Grant admin
-            </button>
-          </div>
-        </section>
-
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-ink-muted leading-relaxed">
-          <p className="text-amber-200 font-medium">Drive backups are versioned</p>
-          <p>
-            The active file is <code>tatum_wallet_v1.json</code>. Before each save, the previous active file is renamed with a timestamp
-            (e.g. <code>tatum_wallet_v1_2026-06-26T12-00-00-000Z.json</code>) so wallet upgrades do not delete older backups.
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold font-display">Admin wallet vault</h1>
+          <p className="text-ink-muted text-sm mt-1">
+            Signed in as <span className="text-ink-secondary">{user.email}</span>
           </p>
         </div>
+        <button type="button" onClick={() => { void refreshAll() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
+          Refresh
+        </button>
+      </div>
 
-        {error && <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>}
-        {warnings.length > 0 && (
-          <div className="text-amber-200 text-xs bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2 space-y-1">
-            {warnings.map(w => <p key={w}>{w}</p>)}
-          </div>
-        )}
-        {status && <p className="text-ink-muted text-xs">{status}</p>}
+      {!accessToken && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-ink-secondary">
+            Reconnect Google Drive to list or import wallet backups.
+          </p>
+          <button
+            type="button"
+            onClick={() => reconnectDrive()}
+            className="text-sm font-medium px-3 py-2 rounded-xl bg-primary text-white hover:bg-primary/90"
+          >
+            Connect Drive
+          </button>
+        </div>
+      )}
 
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">Import Drive backup</h2>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => { void handleLoadDrive() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
-              Load active backup
-            </button>
-            <button type="button" onClick={() => { void handleListDrive() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
-              List all Drive backups
-            </button>
-            <button type="button" onClick={() => { void handleSnapshotDb() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
-              Snapshot DB wallets to vault
-            </button>
-          </div>
-          {driveFiles.length > 0 && (
-            <ul className="rounded-xl border border-hairline divide-y divide-hairline text-xs">
-              {driveFiles.map(file => (
-                <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                  <div>
-                    <p className="text-ink-secondary font-mono break-all">{file.name}</p>
-                    {file.modifiedTime && (
-                      <p className="text-ink-muted text-[10px]">{file.modifiedTime.slice(0, 19).replace('T', ' ')} UTC</p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => { void handleLoadDrive(file.id) }}
-                    className="text-accent hover:text-accent-hover font-medium shrink-0"
-                  >
-                    Load
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+      <section className="space-y-3 rounded-xl border border-hairline bg-surface-card p-4">
+        <h2 className="text-lg font-semibold">Admins ({admins.length})</h2>
+        <ul className="space-y-2 text-sm">
+          {admins.map(a => (
+            <li key={a.email} className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2 last:border-0">
+              <div>
+                <p className="text-ink-secondary">{a.email}</p>
+                <p className="text-ink-muted text-[10px]">
+                  since {a.createdAt.slice(0, 10)}
+                  {a.grantedBy ? ` · by ${a.grantedBy}` : ''}
+                </p>
+              </div>
+              {admins.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => { void handleRevokeAdmin(a.email) }}
+                  className="text-xs text-loss hover:text-loss/80"
+                >
+                  Revoke
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-2 pt-2">
           <input
-            type="text"
-            value={importLabel}
-            onChange={e => setImportLabel(e.target.value)}
-            placeholder="Label (optional)"
-            className="w-full bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm"
-          />
-          <textarea
-            value={pasteJson}
-            onChange={e => setPasteJson(e.target.value)}
-            placeholder='Paste Drive backup JSON'
-            rows={8}
-            className="w-full bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-xs font-mono"
+            type="email"
+            value={grantEmail}
+            onChange={e => setGrantEmail(e.target.value)}
+            placeholder="email@example.com"
+            className="flex-1 min-w-[200px] bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm"
           />
           <button
             type="button"
-            disabled={!pasteJson.trim()}
-            onClick={() => { void handleImport() }}
-            className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-semibold px-4 py-2 rounded-xl text-sm"
+            disabled={!grantEmail.includes('@')}
+            onClick={() => { void handleGrantAdmin() }}
+            className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-medium px-4 py-2 rounded-xl text-sm"
           >
-            Import to vault
+            Grant admin
           </button>
-        </section>
+        </div>
+      </section>
 
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">Vault ({vault.length})</h2>
-          <WalletTable rows={vaultRows} />
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">Postgres wallet_clients ({dbWallets.length})</h2>
-          <WalletTable rows={dbWallets.map(w => ({
-            clientId: w.clientId,
-            evm: w.evmAddress ?? evmFromAddresses(w.addresses),
-            sol: w.solanaAddress ?? w.addresses['solana-mainnet'] ?? '—',
-            extra: w.userId ? `user ${w.userId.slice(0, 8)}…` : '—',
-            tags: [w.sharesConfirmed ? 'confirmed' : ''],
-          }))} />
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">Tatum custodian ({tatumWallets.length})</h2>
-          <WalletTable rows={tatumWallets.map(w => ({
-            clientId: w.clientId!,
-            evm: evmFromAddresses(w.addresses),
-            sol: w.addresses['solana-mainnet'] ?? '—',
-            extra: w.createdAt?.slice(0, 10) ?? '—',
-            tags: [w.isAccountAbstracted ? 'AA' : 'legacy', `${w.walletCount} wallet(s)`],
-          }))} />
-        </section>
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-ink-muted leading-relaxed">
+        <p className="text-amber-200 font-medium">Drive backups are versioned</p>
+        <p>
+          The active file is <code>tatum_wallet_v1.json</code>. Before each save, the previous active file is renamed with a timestamp
+          (e.g. <code>tatum_wallet_v1_2026-06-26T12-00-00-000Z.json</code>) so wallet upgrades do not delete older backups.
+        </p>
       </div>
+
+      {error && <p className="text-loss text-sm bg-loss-muted border border-loss/20 rounded-xl px-3 py-2">{error}</p>}
+      {warnings.length > 0 && (
+        <div className="text-amber-200 text-xs bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2 space-y-1">
+          {warnings.map(w => <p key={w}>{w}</p>)}
+        </div>
+      )}
+      {status && <p className="text-ink-muted text-xs">{status}</p>}
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Import Drive backup</h2>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => { void handleLoadDrive() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
+            Load active backup
+          </button>
+          <button type="button" onClick={() => { void handleListDrive() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
+            List all Drive backups
+          </button>
+          <button type="button" onClick={() => { void handleSnapshotDb() }} className="btn-ghost border border-hairline text-sm px-3 py-2 rounded-xl">
+            Snapshot DB wallets to vault
+          </button>
+        </div>
+        {driveFiles.length > 0 && (
+          <ul className="rounded-xl border border-hairline divide-y divide-hairline text-xs">
+            {driveFiles.map(file => (
+              <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <div>
+                  <p className="text-ink-secondary font-mono break-all">{file.name}</p>
+                  {file.modifiedTime && (
+                    <p className="text-ink-muted text-[10px]">{file.modifiedTime.slice(0, 19).replace('T', ' ')} UTC</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { void handleLoadDrive(file.id) }}
+                  className="text-accent hover:text-accent-hover font-medium shrink-0"
+                >
+                  Load
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <input
+          type="text"
+          value={importLabel}
+          onChange={e => setImportLabel(e.target.value)}
+          placeholder="Label (optional)"
+          className="w-full bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm"
+        />
+        <textarea
+          value={pasteJson}
+          onChange={e => setPasteJson(e.target.value)}
+          placeholder="Paste Drive backup JSON"
+          rows={8}
+          className="w-full bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-xs font-mono"
+        />
+        <button
+          type="button"
+          disabled={!pasteJson.trim()}
+          onClick={() => { void handleImport() }}
+          className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-semibold px-4 py-2 rounded-xl text-sm"
+        >
+          Import to vault
+        </button>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Vault ({vault.length})</h2>
+        <WalletTable rows={vaultRows} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Postgres wallet_clients ({dbWallets.length})</h2>
+        <WalletTable rows={dbWallets.map(w => ({
+          clientId: w.clientId,
+          evm: w.evmAddress ?? evmFromAddresses(w.addresses),
+          sol: w.solanaAddress ?? w.addresses['solana-mainnet'] ?? '—',
+          extra: w.userId ? `user ${w.userId.slice(0, 8)}…` : '—',
+          tags: [w.sharesConfirmed ? 'confirmed' : ''],
+        }))} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Tatum custodian ({tatumWallets.length})</h2>
+        <WalletTable rows={tatumWallets.map(w => ({
+          clientId: w.clientId!,
+          evm: evmFromAddresses(w.addresses),
+          sol: w.addresses['solana-mainnet'] ?? '—',
+          extra: w.createdAt?.slice(0, 10) ?? '—',
+          tags: [w.isAccountAbstracted ? 'AA' : 'legacy', `${w.walletCount} wallet(s)`],
+        }))} />
+      </section>
     </div>
   )
 }

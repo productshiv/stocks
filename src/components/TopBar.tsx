@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useAdmin } from '../hooks/useAdmin'
 import { useUI } from '../contexts/UIContext'
+import type { NavKey } from '../lib/nav'
 import type { AppNotification } from '../types'
 import { NotificationBell, NotificationPanel } from './NotificationToasts'
 import ThemeToggle from './ThemeToggle'
@@ -8,6 +10,8 @@ import StonksLogo from './StonksLogo'
 
 interface TopBarProps {
   onDeposit: () => void
+  onNavigate?: (key: NavKey) => void
+  nav?: NavKey
   notifications?: AppNotification[]
   unreadCount?: number
   onMarkAllRead?: () => void
@@ -15,9 +19,12 @@ interface TopBarProps {
 
 export default function TopBar({
   onDeposit,
+  onNavigate,
+  nav,
   notifications = [], unreadCount = 0, onMarkAllRead,
 }: TopBarProps) {
   const { user, signIn, signOut, loading } = useAuth()
+  const { isAdmin } = useAdmin()
   const { search, setSearch } = useUI()
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
@@ -110,6 +117,18 @@ export default function TopBar({
                     <p className="text-ink-primary text-sm font-medium truncate">{user.name}</p>
                     <p className="text-ink-muted text-caption truncate mt-0.5">{user.email}</p>
                   </div>
+                  {isAdmin && onNavigate && (
+                    <button
+                      onClick={() => { onNavigate('admin'); setDropdownOpen(false) }}
+                      className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${
+                        nav === 'admin'
+                          ? 'text-primary bg-primary-muted'
+                          : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover'
+                      }`}
+                    >
+                      Admin vault
+                    </button>
+                  )}
                   <button
                     onClick={() => { signOut(); setDropdownOpen(false) }}
                     className="w-full text-left px-4 py-2.5 text-sm text-ink-secondary hover:text-loss hover:bg-loss-muted transition-colors"

@@ -79,6 +79,19 @@ export async function registerPortalBackupFromCurveShares(
   })
 }
 
+export async function markSigningSharesStoredClient(
+  client: WalletsClient,
+  details: ClientDetails,
+): Promise<void> {
+  const pairIds = (details.wallets ?? []).flatMap(w =>
+    (w.signingSharePairs ?? []).flatMap(p => (p.id ? [p.id] : [])),
+  )
+  if (pairIds.length === 0) return
+  await client.updateSigningSharePairs({
+    body: { signingSharePairIds: pairIds, status: 'STORED_CLIENT' },
+  })
+}
+
 export async function createWalletBackupShares(
   client: WalletsClient,
   generateResponse: string,

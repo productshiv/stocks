@@ -60,7 +60,7 @@ import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
 import { completeWalletExport, runExportPrepareInBackground, mintExportSessionToken } from './walletExport.js'
 import { createExportPrepareJob, getExportPrepareJob } from './exportJobs.js'
-import { createWalletBackupShares, registerPortalBackupShares, registerPortalBackupForClient, retrofitBackupFromSigningShares, retrofitAndRegisterBackupShares } from './walletBackup.js'
+import { createWalletBackupShares, markSigningSharesStoredClient, registerPortalBackupShares, registerPortalBackupForClient, retrofitBackupFromSigningShares, retrofitAndRegisterBackupShares } from './walletBackup.js'
 import {
   readChartCache,
   writeChartCache,
@@ -1230,6 +1230,9 @@ app.post('/api/wallet/provision', async (req, res) => {
     const details = await client.getClientDetails()
     const addresses = extractAddresses(details)
 
+    // Portal requires STORED_CLIENT before backupWallet (AA wallets default to STORED_DATABASE).
+    await markSigningSharesStoredClient(client, details)
+
     const generateResponse = JSON.stringify(shares)
     const { secp256k1: secp256k1BackupShare, ed25519: ed25519BackupShare } =
       await createWalletBackupShares(client, generateResponse)
@@ -1297,9 +1300,7 @@ app.post('/api/wallet/confirm', async (req, res) => {
       (w.signingSharePairs ?? []).flatMap(p => (p.id ? [p.id] : []))
     )
     if (pairIds.length > 0) {
-      await client.updateSigningSharePairs({
-        body: { signingSharePairIds: pairIds, status: 'STORED_CLIENT' },
-      })
+      await markSigningSharesStoredClient(client, details)
     }
 
     if (parsed.data.encryptedBackupShares) {

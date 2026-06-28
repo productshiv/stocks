@@ -1,5 +1,6 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { NAV_TO_PAGE, type NavKey } from '../lib/nav'
+import { useAdmin } from '../hooks/useAdmin'
 import StonksLogo from './StonksLogo'
 
 interface SidebarProps {
@@ -14,6 +15,7 @@ interface Item {
 }
 
 export default function Sidebar({ nav, onNavigate }: SidebarProps) {
+  const { isAdmin } = useAdmin()
   const overview: Item[] = [
     { key: 'home', label: 'Home', icon: <HomeIcon /> },
     { key: 'watchlist', label: 'Watchlist', icon: <StarIcon /> },
@@ -27,6 +29,9 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     { key: 'indices', label: 'Indices', icon: <ChartIcon /> },
     { key: 'commodities', label: 'Commodities', icon: <DiamondIcon /> },
   ]
+  const adminItems: Item[] = isAdmin
+    ? [{ key: 'admin', label: 'Admin', icon: <ShieldIcon /> }]
+    : []
 
   return (
     <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-hairline bg-panel backdrop-blur-2xl">
@@ -40,6 +45,9 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
       <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
         <Section title="Overview" items={overview} nav={nav} onNavigate={onNavigate} />
         <Section title="Markets" items={markets} nav={nav} onNavigate={onNavigate} />
+        {adminItems.length > 0 && (
+          <Section title="Admin" items={adminItems} nav={nav} onNavigate={onNavigate} />
+        )}
       </nav>
 
       {/* Bottom cards */}
@@ -131,3 +139,4 @@ function TrendIcon() { return <svg {...ico}><path d="M2.5 12l3.5-3.5 2.5 2.5L14 
 function ChartIcon() { return <svg {...ico}><path d="M3 13V7M7 13V4M11 13V9M15 13V5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg> }
 function DiamondIcon() { return <svg {...ico}><path d="M9 2.5L15.5 9 9 15.5 2.5 9 9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
 function CoinIcon() { return <svg {...ico}><circle cx="9" cy="9" r="6.5" stroke="currentColor" strokeWidth="1.4"/><path d="M9 5.5v7M7 7.5h2.5a1.5 1.5 0 0 1 0 3H7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> }
+function ShieldIcon() { return <svg {...ico}><path d="M9 2.5l5.5 2v4.5c0 3-2.2 5.5-5.5 6.5C5.7 14.5 3.5 12 3.5 9V4.5L9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }

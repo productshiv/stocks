@@ -140,6 +140,14 @@ async function estimateXStockBuyOutputUsd(
   return tokenHuman * price
 }
 
+function formatOutputPercent(outputUsd: number, fromUsd: number): string {
+  if (fromUsd <= 0) return '0'
+  const pct = (outputUsd / fromUsd) * 100
+  if (pct > 0 && pct < 1) return '<1'
+  if (pct < 10) return pct.toFixed(1).replace(/\.0$/, '')
+  return String(Math.round(pct))
+}
+
 async function scoreXStockBuyQuotes(
   quotes: SwapQuoteResult[],
   tokenContract: string,
@@ -170,7 +178,7 @@ function formatNoViableXStockRouteError(
     .sort((a, b) => (b.outputUsd ?? 0) - (a.outputUsd ?? 0))[0]
 
   if (bestLow?.outputUsd != null) {
-    const pct = Math.round((bestLow.outputUsd / fromUsd) * 100)
+    const pct = formatOutputPercent(bestLow.outputUsd, fromUsd)
     return `No fair route for ${symbol} — best quote delivers ~$${bestLow.outputUsd.toFixed(2)} `
       + `(${pct}% of your $${fromUsd.toFixed(2)}). Try $10+ USDC.`
   }
@@ -221,7 +229,7 @@ export async function assertViableXStockBuyQuote(opts: {
     throw new Error('Route expired — quote looks unreliable. Get a new quote.')
   }
   if (outputUsd < minOutput) {
-    const pct = fromUsd > 0 ? Math.round((outputUsd / fromUsd) * 100) : null
+    const pct = fromUsd > 0 ? formatOutputPercent(outputUsd, fromUsd) : null
     throw new Error(
       pct != null
         ? `Route expired — would only deliver ~$${outputUsd.toFixed(2)} (${pct}% of $${fromUsd.toFixed(2)}). Get a new quote.`

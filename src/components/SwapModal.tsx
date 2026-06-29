@@ -252,7 +252,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     const inputUsd = parseFloat(amount)
     const outputUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : null
     if (!outputUsd || !inputUsd || outputUsd >= inputUsd * 0.95) return null
-    const pct = Math.round((outputUsd / inputUsd) * 100)
+    const pct = outputUsd / inputUsd < 0.01
+      ? '<1'
+      : String(Math.round((outputUsd / inputUsd) * 100))
     return `This route only delivers ~${pct}% of your USDC ($${outputUsd.toFixed(2)} back for $${inputUsd.toFixed(2)}). Consider a larger amount.`
   })()
 

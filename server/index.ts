@@ -46,7 +46,7 @@ import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN, SOLANA_MAINNET } from './chains.js'
 import { fetchStockProfile } from './yahooProfile.js'
-import { fetchSwapQuote, resolveSwapExecuteQuote } from './swap.js'
+import { fetchSwapQuoteWithDeadline, resolveSwapExecuteQuote } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
 import { runSolanaSwapSignInBackground } from './solanaSign.js'
@@ -824,7 +824,7 @@ app.post('/api/swap/quote', async (req, res) => {
     res.status(400).json({ error: 'Invalid EVM wallet address' }); return
   }
   try {
-    const quote = await fetchSwapQuote(tatum, parsed.data)
+    const quote = await fetchSwapQuoteWithDeadline(tatum, parsed.data)
     if (!quote?.transactionRequest) {
       const stock = STOCKS.find(
         s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase(),
@@ -837,7 +837,9 @@ app.post('/api/swap/quote', async (req, res) => {
     res.json(publicSwapQuotePayload(quote))
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Quote failed'
-    const status = message.includes('Amount too small') ? 404 : 502
+    const isClientError = /Amount too small|No fair route|only delivers|try a larger amount|No market/i.test(message)
+    const isTimeout = /timed out/i.test(message)
+    const status = isClientError ? 404 : isTimeout ? 504 : 502
     res.status(status).json({ error: message })
   }
 })

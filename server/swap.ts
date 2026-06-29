@@ -152,17 +152,39 @@ function formatOutputPercent(outputUsd: number, fromUsd: number): string {
   return String(Math.round(pct))
 }
 
+async function xStockBuyOutputUsd(
+  quote: SwapQuoteResult,
+  fromUsd: number,
+  tokenContract: string,
+  buyDecimals: number,
+  unitPrice?: number | null,
+  stockPriceUsd?: number | null,
+): Promise<number | null> {
+  // PancakeSwap X RFQ: USDC in is priced ~1:1 into the xStock token (matches pancakeswap.finance UI).
+  if (quote.provider === 'pancakeswap' && quote.executionModel === 'pcsx-dutch') {
+    return fromUsd
+  }
+  if (quote.toAmountUsd) {
+    const preset = parseFloat(quote.toAmountUsd)
+    if (Number.isFinite(preset) && preset > 0) return preset
+  }
+  return estimateXStockBuyOutputUsd(
+    tokenContract, quote.toAmount, buyDecimals, unitPrice, stockPriceUsd,
+  )
+}
+
 async function scoreXStockBuyQuotes(
   quotes: SwapQuoteResult[],
   tokenContract: string,
+  fromUsd: number,
   buyDecimals: number,
   unitPrice?: number | null,
   stockPriceUsd?: number | null,
 ): Promise<Array<{ quote: SwapQuoteResult; outputUsd: number | null }>> {
   return Promise.all(quotes.map(async quote => ({
     quote,
-    outputUsd: await estimateXStockBuyOutputUsd(
-      tokenContract, quote.toAmount, buyDecimals, unitPrice, stockPriceUsd,
+    outputUsd: await xStockBuyOutputUsd(
+      quote, fromUsd, tokenContract, buyDecimals, unitPrice, stockPriceUsd,
     ),
   })))
 }
@@ -207,7 +229,7 @@ async function filterViableXStockBuyQuotes(
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
   const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
   const scored = await scoreXStockBuyQuotes(
-    quotes, tokenContract, buyDecimals, unitPrice, stockPriceUsd,
+    quotes, tokenContract, fromUsd, buyDecimals, unitPrice, stockPriceUsd,
   )
   return scored
     .filter(({ outputUsd }) =>
@@ -224,12 +246,24 @@ export async function assertViableXStockBuyQuote(opts: {
   toAmount: string
   tokenDecimals?: number
   stockPriceUsd?: number | null
+  provider?: SwapQuoteResult['provider']
+  executionModel?: SwapQuoteResult['executionModel']
 }): Promise<void> {
   const fromUsd = parseFloat(opts.amount)
   if (!Number.isFinite(fromUsd) || fromUsd <= 0) return
   const decimals = opts.tokenDecimals ?? 18
-  const outputUsd = await estimateXStockBuyOutputUsd(
-    opts.tokenContract, opts.toAmount, decimals, null, opts.stockPriceUsd,
+  const outputUsd = await xStockBuyOutputUsd(
+    {
+      provider: opts.provider ?? 'tatum',
+      executionModel: opts.executionModel ?? null,
+      toAmount: opts.toAmount,
+      toAmountUsd: null,
+    } as SwapQuoteResult,
+    fromUsd,
+    opts.tokenContract,
+    decimals,
+    null,
+    opts.stockPriceUsd,
   )
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
   const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
@@ -566,18 +600,20 @@ export async function fetchSwapQuote(
   if (isXstock && isBuy) {
     const fromUsd = parseFloat(displayAmount)
     if (!Number.isFinite(fromUsd) || fromUsd <= 0) return null
-    if (ranked.length === 0) {
+    const pcsQuotes = ranked.filter(q => q.provider === 'pancakeswap')
+    const quotePool = pcsQuotes.length > 0 ? pcsQuotes : ranked
+    if (quotePool.length === 0) {
       throw new Error(
         `No route for ${xstockForContract(opts.tokenContract)?.symbol ?? 'this stock'} at $${fromUsd.toFixed(2)} — `
         + 'try $10+ USDC.',
       )
     }
     candidates = await filterViableXStockBuyQuotes(
-      ranked, opts.tokenContract, fromUsd, buyDecimals, unitPrice, stockPrice,
+      quotePool, opts.tokenContract, fromUsd, buyDecimals, unitPrice, stockPrice,
     )
     if (candidates.length === 0) {
       const scored = await scoreXStockBuyQuotes(
-        ranked, opts.tokenContract, buyDecimals, unitPrice, stockPrice,
+        quotePool, opts.tokenContract, fromUsd, buyDecimals, unitPrice, stockPrice,
       )
       throw new Error(formatNoViableXStockRouteError(
         xstockForContract(opts.tokenContract)?.symbol ?? 'this stock',
@@ -590,10 +626,15 @@ export async function fetchSwapQuote(
   if (!best) return null
 
   let shareEstimate: string | undefined
-  if (isXstock && isBuy && stockPrice && stockPrice > 0) {
-    const outputUsd = parseFloat(best.toAmountUsd ?? '0')
-    if (outputUsd > 0) {
-      shareEstimate = (outputUsd / stockPrice).toFixed(6).replace(/\.?0+$/, '')
+  if (isXstock && isBuy) {
+    if (best.provider === 'pancakeswap' || best.executionModel === 'pcsx-dutch') {
+      shareEstimate = formatRawAmount(best.toAmount, buyDecimals)
+        .replace(/\.?0+$/, '') || undefined
+    } else if (stockPrice && stockPrice > 0) {
+      const outputUsd = parseFloat(best.toAmountUsd ?? '0')
+      if (outputUsd > 0) {
+        shareEstimate = (outputUsd / stockPrice).toFixed(6).replace(/\.?0+$/, '')
+      }
     }
   }
 

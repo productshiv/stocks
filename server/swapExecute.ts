@@ -61,6 +61,8 @@ async function runPancakeSwapXJob(opts: {
       amount: opts.quoteRefresh.amount,
       toAmount: quote.toAmount,
       stockPriceUsd,
+      provider: quote.provider,
+      executionModel: quote.executionModel,
     })
   }
 
@@ -150,6 +152,8 @@ export async function runSwapSignInBackground(opts: {
       amount: opts.quoteRefresh.amount,
       toAmount: quote.toAmount,
       stockPriceUsd,
+      provider: quote.provider,
+      executionModel: quote.executionModel,
     })
   }
 

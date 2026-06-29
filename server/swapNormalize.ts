@@ -216,6 +216,12 @@ export function enrichQuoteDisplay(
     }
   }
 
+  if (opts.side === 'buy' && opts.sector === 'xStocks' && quote.executionModel === 'pcsx-dutch') {
+    if (!Number.isNaN(fromUsd) && fromUsd > 0) {
+      toAmountUsd = fromUsd
+    }
+  }
+
   if (opts.side === 'sell' && opts.sector === 'xStocks' && toAmountUsd == null) {
     toAmountUsd = parseFloat(formatRawAmount(quote.toAmount, buyDecimals))
     if (Number.isNaN(toAmountUsd)) toAmountUsd = null

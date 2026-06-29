@@ -17,7 +17,7 @@ async function fetchPancakeSwapQuote(req: DexQuoteRequest): Promise<DexSwapQuote
     fromAmount: req.amount,
     toAmount: pcsx.toAmount,
     toAmountHuman: '',
-    toAmountUsd: null,
+    toAmountUsd: req.side === 'buy' ? req.amount : null,
     tool: pcsx.tool,
     expiresAt: null,
     executionModel: 'pcsx-dutch',

@@ -6,10 +6,10 @@ import {
   assertViableXStockBuyQuote,
   fetchAllSwapQuotes,
   fetchSwapQuote,
+  getXStockSharePrice,
   refreshSwapQuoteByProvider,
   type SwapQuoteResult,
 } from './swap.js'
-import { getXStockSharePrice } from './xstockPortfolio.js'
 import {
   executePcsXSwap,
   extractPcsXOrder,

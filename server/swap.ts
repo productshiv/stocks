@@ -106,7 +106,7 @@ function tokenHumanToAmountString(tokenHuman: number): string {
   return tokenHuman.toFixed(6).replace(/\.?0+$/, '') || '0'
 }
 
-async function getXStockSharePrice(
+export async function getXStockSharePrice(
   tatumGet: (path: string) => Promise<unknown>,
   chain: string,
   contract: string,

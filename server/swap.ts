@@ -5,7 +5,7 @@ import {
   lifiChainId,
   usdcDecimals,
 } from './chains.js'
-import { fetchOpenOceanSwapQuote } from './dexQuotes.js'
+import { fetchAllDexQuotes, refreshDexQuoteByProvider, type DexProviderId } from './dex/index.js'
 import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransaction, formatRawAmount } from './swapNormalize.js'
 import { STOCKS } from './stocks.js'
 import { withTimeout } from './timeout.js'
@@ -29,9 +29,13 @@ const SWAP_QUOTE_DEADLINE_MS = 20_000
 const XSTOCK_LIFI_MAX_PRICE_IMPACT = 0.15
 /** Minimum fraction of USDC input we must receive back (by DEX token-unit price). */
 const MIN_XSTOCK_BUY_OUTPUT_RATIO = 0.85
+/** Reject quotes implying far more USD out than USDC in (bad aggregator math / honeypot routes). */
+const MAX_XSTOCK_BUY_OUTPUT_RATIO = 1.02
+
+export type SwapProviderId = DexProviderId | 'tatum' | 'lifi'
 
 export interface SwapQuoteResult {
-  provider: 'tatum' | 'lifi' | 'openocean'
+  provider: SwapProviderId
   fromAmount: string
   toAmount: string
   toAmountHuman: string
@@ -144,6 +148,7 @@ async function filterViableXStockBuyQuotes(
   unitPrice?: number | null,
 ): Promise<SwapQuoteResult[]> {
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
+  const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
   const scored = await Promise.all(quotes.map(async (quote) => {
     const outputUsd = await estimateXStockBuyOutputUsd(
       tokenContract, quote.toAmount, buyDecimals, unitPrice,
@@ -151,7 +156,9 @@ async function filterViableXStockBuyQuotes(
     return { quote, outputUsd }
   }))
   return scored
-    .filter(({ outputUsd }) => outputUsd != null && outputUsd >= minOutput)
+    .filter(({ outputUsd }) =>
+      outputUsd != null && outputUsd >= minOutput && outputUsd <= maxOutput,
+    )
     .sort((a, b) => (b.outputUsd ?? 0) - (a.outputUsd ?? 0))
     .map(({ quote, outputUsd }) => ({ ...quote, toAmountUsd: String(outputUsd) }))
 }
@@ -168,7 +175,8 @@ export async function assertViableXStockBuyQuote(opts: {
   const decimals = opts.tokenDecimals ?? 18
   const outputUsd = await estimateXStockBuyOutputUsd(opts.tokenContract, opts.toAmount, decimals)
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
-  if (outputUsd == null || outputUsd < minOutput) {
+  const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
+  if (outputUsd == null || outputUsd < minOutput || outputUsd > maxOutput) {
     const pct = outputUsd != null && fromUsd > 0 ? Math.round((outputUsd / fromUsd) * 100) : null
     throw new Error(
       pct != null
@@ -218,23 +226,8 @@ function extractTransaction(protocolData: Record<string, unknown> | undefined): 
   }
 }
 
-function providerRank(provider: SwapQuoteResult['provider'], isXstock: boolean): number {
-  if (isXstock) {
-    // Prefer Tatum DeFi (Uniswap, etc.) when available; Li.Fi is fallback for thin pools.
-    if (provider === 'tatum') return 0
-    if (provider === 'openocean') return 1
-    if (provider === 'lifi') return 2
-    return 3
-  }
-  if (provider === 'openocean') return 0
-  if (provider === 'tatum') return 1
-  return 2
-}
-
-function sortQuotes(quotes: SwapQuoteResult[], isXstock: boolean): SwapQuoteResult[] {
+function rankAllSwapQuotes(quotes: SwapQuoteResult[]): SwapQuoteResult[] {
   return [...quotes].sort((a, b) => {
-    const rankDiff = providerRank(a.provider, isXstock) - providerRank(b.provider, isXstock)
-    if (rankDiff !== 0) return rankDiff
     try {
       const diff = BigInt(b.toAmount) - BigInt(a.toAmount)
       if (diff > 0n) return 1
@@ -246,34 +239,14 @@ function sortQuotes(quotes: SwapQuoteResult[], isXstock: boolean): SwapQuoteResu
   })
 }
 
-function pickBestQuote(quotes: Array<SwapQuoteResult | null>, isXstock: boolean): SwapQuoteResult | null {
-  const valid = quotes.filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null)
-  if (valid.length === 0) return null
-  return sortQuotes(valid, isXstock)[0]
-}
-
 async function fetchParallelSwapQuotes(
   tatumGet: (path: string) => Promise<unknown>,
   execOpts: Parameters<typeof fetchTatumSwapQuotes>[1],
   isXstock: boolean,
 ): Promise<SwapQuoteResult[]> {
-  const fromUsd = parseFloat(execOpts.amount)
-  const fastLifiOnly = isXstock
-    && execOpts.side === 'buy'
-    && Number.isFinite(fromUsd)
-    && fromUsd < RECOMMENDED_XSTOCK_BUY_USD
-
-  if (fastLifiOnly) {
-    const lifi = await withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
-      ...execOpts,
-      maxPriceImpact: XSTOCK_LIFI_MAX_PRICE_IMPACT,
-    }))
-    return lifi ? [lifi] : []
-  }
-
-  const [tatumSettled, openOceanSettled, lifiSettled] = await Promise.allSettled([
+  const [tatumSettled, dexSettled, lifiSettled] = await Promise.allSettled([
     withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
-    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quote', () => fetchOpenOceanSwapQuote(execOpts)),
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quotes', () => fetchAllDexQuotes(execOpts)),
     withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
       ...execOpts,
       maxPriceImpact: isXstock ? XSTOCK_LIFI_MAX_PRICE_IMPACT : undefined,
@@ -281,12 +254,11 @@ async function fetchParallelSwapQuotes(
   ])
 
   const tatumQuotes = tatumSettled.status === 'fulfilled' ? tatumSettled.value : []
-  const openOcean = openOceanSettled.status === 'fulfilled' ? openOceanSettled.value : null
+  const dexQuotes = dexSettled.status === 'fulfilled' ? dexSettled.value : []
   const lifi = lifiSettled.status === 'fulfilled' ? lifiSettled.value : null
 
-  return sortQuotes(
-    [...tatumQuotes, openOcean, lifi].filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null),
-    isXstock,
+  return rankAllSwapQuotes(
+    [...tatumQuotes, ...dexQuotes, lifi].filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null),
   )
 }
 
@@ -592,8 +564,12 @@ export async function refreshSwapQuoteByProvider(
   if (!execOpts) return null
 
   switch (provider) {
+    case 'kyber':
+    case 'sushiswap':
     case 'openocean':
-      return fetchOpenOceanSwapQuote(execOpts)
+    case 'paraswap':
+    case 'zerox':
+      return refreshDexQuoteByProvider(provider, execOpts)
     case 'lifi': {
       const sector = STOCKS.find(
         s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
@@ -628,11 +604,4 @@ export async function resolveSwapExecuteQuote(
     throw new Error('Swap route expired — click Confirm swap again to fetch a fresh quote.')
   }
   return quote
-}
-
-export async function fetchSwapQuoteWithDeadline(
-  tatumGet: (path: string) => Promise<unknown>,
-  opts: Parameters<typeof fetchSwapQuote>[1],
-): Promise<SwapQuoteResult | null> {
-  return withTimeout(SWAP_QUOTE_DEADLINE_MS, 'Swap quote', () => fetchSwapQuote(tatumGet, opts))
 }

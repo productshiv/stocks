@@ -75,7 +75,7 @@ export function toPortalEthSignParams(tx: NormalizedSwapTx) {
 }
 
 export function publicSwapQuotePayload(quote: {
-  provider: 'tatum' | 'lifi' | 'openocean'
+  provider: 'tatum' | 'lifi' | 'kyber' | 'sushiswap' | 'openocean' | 'paraswap' | 'zerox'
   fromAmount: string
   toAmount: string
   toAmountHuman: string
@@ -193,7 +193,7 @@ export function formatRawAmount(raw: string, decimals: number): string {
 
 export function enrichQuoteDisplay(
   quote: {
-    provider: 'tatum' | 'lifi' | 'openocean'
+    provider: 'tatum' | 'lifi' | 'kyber' | 'sushiswap' | 'openocean' | 'paraswap' | 'zerox'
     fromAmount: string
     toAmount: string
     toAmountUsd: string | null

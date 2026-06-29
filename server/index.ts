@@ -46,7 +46,7 @@ import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN, SOLANA_MAINNET } from './chains.js'
 import { fetchStockProfile } from './yahooProfile.js'
-import { fetchSwapQuoteWithDeadline, resolveSwapExecuteQuote } from './swap.js'
+import { fetchSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
 import { runSolanaSwapSignInBackground } from './solanaSign.js'
@@ -869,7 +869,7 @@ app.post('/api/swap/execute', async (req, res) => {
     side: z.enum(['buy', 'sell']).optional(),
     tokenContract: z.string().optional(),
     amount: z.string().optional(),
-    quoteProvider: z.enum(['tatum', 'lifi', 'openocean', 'jupiter']).optional(),
+    quoteProvider: z.enum(['tatum', 'lifi', 'kyber', 'sushiswap', 'openocean', 'paraswap', 'zerox', 'jupiter']).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -937,7 +937,7 @@ app.post('/api/swap/execute', async (req, res) => {
   let approvalAddress = parsed.data.approvalAddress
   let sellToken = parsed.data.sellToken
   let sellAmountRaw = parsed.data.sellAmountRaw
-  let quoteProvider: 'tatum' | 'lifi' | 'openocean' | undefined = parsed.data.quoteProvider as 'tatum' | 'lifi' | 'openocean' | undefined
+  let quoteProvider: SwapProviderId | undefined = parsed.data.quoteProvider as SwapProviderId | undefined
 
   if (
     parsed.data.side
@@ -956,7 +956,7 @@ app.post('/api/swap/execute', async (req, res) => {
       approvalAddress = fresh.approvalAddress
       sellToken = fresh.sellToken
       sellAmountRaw = fresh.sellAmountRaw
-      quoteProvider = fresh.provider as 'tatum' | 'lifi' | 'openocean'
+      quoteProvider = fresh.provider
     } catch (err) {
       failSwapJob(job.id, err instanceof Error ? err.message : 'Could not prepare swap transaction')
       return

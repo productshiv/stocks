@@ -363,6 +363,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
               {poorRouteWarning && !quoteLoading && (
                 <p className="text-warning text-xs mt-2 leading-snug">{poorRouteWarning}</p>
               )}
+              {quote?.tool && quoteMatchesAmount && !quoteLoading && (
+                <p className="text-ink-muted text-[11px] mt-2">Best route via {quote.tool}</p>
+              )}
             </div>
 
             <div>

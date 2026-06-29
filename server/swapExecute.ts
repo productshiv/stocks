@@ -9,8 +9,80 @@ import {
   refreshSwapQuoteByProvider,
   type SwapQuoteResult,
 } from './swap.js'
+import { getXStockSharePrice } from './xstockPortfolio.js'
+import {
+  executePcsXSwap,
+  extractPcsXOrder,
+  isPcsXSwapQuote,
+} from './pancakeswapX.js'
+import { completeSwapJob, failSwapJob } from './swapJobs.js'
 
 export { formatMpcSignError as formatPortalError } from './mpcSign.js'
+
+async function runPancakeSwapXJob(opts: {
+  jobId: string
+  sdk: TatumWalletsSdk
+  record: ClientRecord
+  walletChain: WalletChain
+  chain: string
+  walletAddress: string
+  share: string
+  apiKey: string
+  quoteProvider?: SwapQuoteResult['provider'] | null
+  quoteRefresh?: {
+    side: 'buy' | 'sell'
+    chain: string
+    tokenContract: string
+    amount: string
+    walletAddress: string
+  }
+  tatumGet?: (path: string) => Promise<unknown>
+}): Promise<void> {
+  if (!opts.quoteRefresh || !opts.tatumGet) {
+    throw new Error('PancakeSwap quote expired — try again.')
+  }
+
+  const provider = opts.quoteProvider ?? 'pancakeswap'
+  const quote = provider === 'pancakeswap'
+    ? await refreshSwapQuoteByProvider(opts.tatumGet, 'pancakeswap', opts.quoteRefresh)
+    : await fetchSwapQuote(opts.tatumGet, opts.quoteRefresh)
+
+  if (!quote || !isPcsXSwapQuote(quote)) {
+    throw new Error('PancakeSwap quote expired — try again.')
+  }
+  if (opts.quoteRefresh.side === 'buy') {
+    const stockPriceUsd = opts.tatumGet
+      ? await getXStockSharePrice(
+        opts.tatumGet, opts.quoteRefresh.chain, opts.quoteRefresh.tokenContract,
+      )
+      : null
+    await assertViableXStockBuyQuote({
+      tokenContract: opts.quoteRefresh.tokenContract,
+      amount: opts.quoteRefresh.amount,
+      toAmount: quote.toAmount,
+      stockPriceUsd,
+    })
+  }
+
+  const order = extractPcsXOrder(quote.quote)
+  if (!order || !quote.sellToken || !quote.sellAmountRaw) {
+    throw new Error('PancakeSwap order data missing — try again.')
+  }
+
+  const hash = await executePcsXSwap({
+    sdk: opts.sdk,
+    record: opts.record,
+    walletChain: opts.walletChain,
+    chain: opts.chain,
+    walletAddress: opts.walletAddress,
+    share: opts.share,
+    apiKey: opts.apiKey,
+    order,
+    sellToken: quote.sellToken,
+    sellAmountRaw: quote.sellAmountRaw,
+  })
+  completeSwapJob(opts.jobId, hash)
+}
 
 function toRouteUpdate(quote: SwapQuoteResult): SwapRouteUpdate {
   if (!quote.transactionRequest) throw new Error('No market route right now — try again shortly.')
@@ -68,10 +140,16 @@ export async function runSwapSignInBackground(opts: {
 
   async function validateRouteQuote(quote: SwapQuoteResult): Promise<void> {
     if (!opts.quoteRefresh || opts.quoteRefresh.side !== 'buy') return
+    const stockPriceUsd = opts.tatumGet
+      ? await getXStockSharePrice(
+        opts.tatumGet, opts.quoteRefresh.chain, opts.quoteRefresh.tokenContract,
+      )
+      : null
     await assertViableXStockBuyQuote({
       tokenContract: opts.quoteRefresh.tokenContract,
       amount: opts.quoteRefresh.amount,
       toAmount: quote.toAmount,
+      stockPriceUsd,
     })
   }
 
@@ -114,6 +192,16 @@ export async function runSwapSignInBackground(opts: {
     sellToken = route.sellToken
     sellAmountRaw = route.sellAmountRaw
     return route
+  }
+
+  if (opts.quoteProvider === 'pancakeswap') {
+    try {
+      await runPancakeSwapXJob(opts)
+    } catch (err) {
+      const { formatMpcSignError } = await import('./mpcSign.js')
+      failSwapJob(opts.jobId, formatMpcSignError(err, 'swap', opts.chain))
+    }
+    return
   }
 
   await runMpcSignJob({

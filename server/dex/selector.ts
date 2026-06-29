@@ -1,5 +1,6 @@
 import { EVM_DEPOSIT_CHAINS } from '../chains.js'
 import { withTimeout } from '../timeout.js'
+import { pancakeSwapProvider } from './providers/pancakeswap.js'
 import { kyberProvider } from './providers/kyber.js'
 import { openOceanProvider } from './providers/openocean.js'
 import { paraswapProvider } from './providers/paraswap.js'
@@ -9,13 +10,14 @@ import type { DexProviderId, DexQuoteRequest, DexQuoteProvider, DexSwapQuote } f
 
 export const DEX_QUOTE_TIMEOUT_MS = 10_000
 
-/** Top 5 DEX quote sources — queried in parallel, best output wins. */
+/** PancakeSwap X first, then AMM fallbacks. */
 export const TOP_DEX_PROVIDERS: DexQuoteProvider[] = [
+  pancakeSwapProvider,
   kyberProvider,
-  openOceanProvider,
   sushiswapProvider,
   paraswapProvider,
   zeroxProvider,
+  openOceanProvider,
 ]
 
 const EVM_CHAIN_IDS = new Set(EVM_DEPOSIT_CHAINS.map(c => c.id))
@@ -40,15 +42,18 @@ export async function fetchAllDexQuotes(req: DexQuoteRequest): Promise<DexSwapQu
   return settled
     .filter((r): r is PromiseFulfilledResult<DexSwapQuote | null> => r.status === 'fulfilled')
     .map(r => r.value)
-    .filter((q): q is DexSwapQuote => q != null && q.transactionRequest != null)
+    .filter((q): q is DexSwapQuote =>
+      q != null && (q.transactionRequest != null || q.executionModel === 'pcsx-dutch'),
+    )
 }
 
 /** Rank by on-chain output amount; tie-break direct DEX labels over meta-aggregators. */
 export function rankDexQuotes(quotes: DexSwapQuote[]): DexSwapQuote[] {
   const directBonus: Partial<Record<DexProviderId, number>> = {
+    pancakeswap: 3,
     sushiswap: 2,
-    openocean: 1,
-    kyber: 0,
+    kyber: 1,
+    openocean: 0,
     paraswap: 0,
     zerox: 0,
   }

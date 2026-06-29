@@ -91,7 +91,7 @@ export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap', cha
   return gasHint ? `${gasHint} (${base})` : base
 }
 
-async function portalSignAndSend(opts: {
+export async function portalSignAndSend(opts: {
   sdk: TatumWalletsSdk
   record: ClientRecord
   walletChain: WalletChain

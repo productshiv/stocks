@@ -112,7 +112,7 @@ export interface StockDetail {
 }
 
 export interface SwapQuoteResponse {
-  provider?: 'tatum' | 'lifi' | 'kyber' | 'sushiswap' | 'openocean' | 'paraswap' | 'zerox' | 'jupiter'
+  provider?: 'tatum' | 'lifi' | 'pancakeswap' | 'kyber' | 'sushiswap' | 'openocean' | 'paraswap' | 'zerox' | 'jupiter'
   fromAmount: string
   toAmount: string
   toAmountHuman?: string

@@ -57,6 +57,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   function quoteIsReady(q: SwapQuoteResponse | null): boolean {
     if (!q) return false
     if (isSolana) return Boolean(q.solanaTransaction)
+    if (q.executionModel === 'pcsx-dutch') return true
     if (!q.transactionRequest) return false
     if (q.expiresAt != null && q.expiresAt * 1000 < Date.now() + 10_000) return false
     return true

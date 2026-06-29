@@ -825,7 +825,7 @@ app.post('/api/swap/quote', async (req, res) => {
   }
   try {
     const quote = await fetchSwapQuoteWithDeadline(tatum, parsed.data)
-    if (!quote?.transactionRequest) {
+    if (!quote?.transactionRequest && quote?.executionModel !== 'pcsx-dutch') {
       const stock = STOCKS.find(
         s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase(),
       )
@@ -869,7 +869,7 @@ app.post('/api/swap/execute', async (req, res) => {
     side: z.enum(['buy', 'sell']).optional(),
     tokenContract: z.string().optional(),
     amount: z.string().optional(),
-    quoteProvider: z.enum(['tatum', 'lifi', 'kyber', 'sushiswap', 'openocean', 'paraswap', 'zerox', 'jupiter']).optional(),
+    quoteProvider: z.enum(['tatum', 'lifi', 'pancakeswap', 'kyber', 'sushiswap', 'openocean', 'paraswap', 'zerox', 'jupiter']).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -927,13 +927,15 @@ app.post('/api/swap/execute', async (req, res) => {
     failSwapJob(job.id, 'Invalid EVM wallet address')
     return
   }
-  if (!parsed.data.transactionRequest) {
+  if (!parsed.data.transactionRequest && parsed.data.quoteProvider !== 'pancakeswap') {
     failSwapJob(job.id, 'Missing transaction data')
     return
   }
 
   const walletChain = walletChainForId(parsed.data.chain)
-  let tx = normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.chain))
+  let tx = parsed.data.transactionRequest
+    ? normalizeSwapTransaction(parsed.data.transactionRequest, evmChainId(parsed.data.chain))
+    : null
   let approvalAddress = parsed.data.approvalAddress
   let sellToken = parsed.data.sellToken
   let sellAmountRaw = parsed.data.sellAmountRaw
@@ -952,7 +954,7 @@ app.post('/api/swap/execute', async (req, res) => {
         amount: parsed.data.amount,
         walletAddress: parsed.data.walletAddress,
       })
-      tx = fresh.transactionRequest!
+      tx = fresh.transactionRequest ?? tx
       approvalAddress = fresh.approvalAddress
       sellToken = fresh.sellToken
       sellAmountRaw = fresh.sellAmountRaw
@@ -963,7 +965,7 @@ app.post('/api/swap/execute', async (req, res) => {
     }
   }
 
-  if (!tx) {
+  if (!tx && quoteProvider !== 'pancakeswap') {
     failSwapJob(job.id, 'Invalid transaction data')
     return
   }
@@ -986,7 +988,7 @@ app.post('/api/swap/execute', async (req, res) => {
     record,
     walletChain,
     chain: parsed.data.chain,
-    tx,
+    tx: tx ?? { to: '0x0000000000000000000000000000000000000000', data: '0x', value: '0' },
     walletAddress: parsed.data.walletAddress,
     share: parsed.data.share,
     apiKey: TATUM_API_KEY,

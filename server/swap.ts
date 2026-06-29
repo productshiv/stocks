@@ -132,9 +132,13 @@ async function estimateXStockBuyOutputUsd(
   toAmountRaw: string,
   decimals: number,
   unitPrice?: number | null,
+  stockPriceUsd?: number | null,
 ): Promise<number | null> {
   const tokenHuman = parseFloat(formatRawAmount(toAmountRaw, decimals))
   if (!Number.isFinite(tokenHuman) || tokenHuman <= 0) return null
+  if (stockPriceUsd != null && stockPriceUsd > 0) {
+    return tokenHuman * stockPriceUsd
+  }
   const price = unitPrice ?? await getXStockTokenUnitPriceUsd(tokenContract)
   if (price == null || price <= 0) return null
   return tokenHuman * price
@@ -153,11 +157,12 @@ async function scoreXStockBuyQuotes(
   tokenContract: string,
   buyDecimals: number,
   unitPrice?: number | null,
+  stockPriceUsd?: number | null,
 ): Promise<Array<{ quote: SwapQuoteResult; outputUsd: number | null }>> {
   return Promise.all(quotes.map(async quote => ({
     quote,
     outputUsd: await estimateXStockBuyOutputUsd(
-      tokenContract, quote.toAmount, buyDecimals, unitPrice,
+      tokenContract, quote.toAmount, buyDecimals, unitPrice, stockPriceUsd,
     ),
   })))
 }
@@ -197,10 +202,13 @@ async function filterViableXStockBuyQuotes(
   fromUsd: number,
   buyDecimals: number,
   unitPrice?: number | null,
+  stockPriceUsd?: number | null,
 ): Promise<SwapQuoteResult[]> {
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
   const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
-  const scored = await scoreXStockBuyQuotes(quotes, tokenContract, buyDecimals, unitPrice)
+  const scored = await scoreXStockBuyQuotes(
+    quotes, tokenContract, buyDecimals, unitPrice, stockPriceUsd,
+  )
   return scored
     .filter(({ outputUsd }) =>
       outputUsd != null && outputUsd >= minOutput && outputUsd <= maxOutput,
@@ -215,11 +223,14 @@ export async function assertViableXStockBuyQuote(opts: {
   amount: string
   toAmount: string
   tokenDecimals?: number
+  stockPriceUsd?: number | null
 }): Promise<void> {
   const fromUsd = parseFloat(opts.amount)
   if (!Number.isFinite(fromUsd) || fromUsd <= 0) return
   const decimals = opts.tokenDecimals ?? 18
-  const outputUsd = await estimateXStockBuyOutputUsd(opts.tokenContract, opts.toAmount, decimals)
+  const outputUsd = await estimateXStockBuyOutputUsd(
+    opts.tokenContract, opts.toAmount, decimals, null, opts.stockPriceUsd,
+  )
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
   const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
   if (outputUsd == null) {
@@ -562,11 +573,11 @@ export async function fetchSwapQuote(
       )
     }
     candidates = await filterViableXStockBuyQuotes(
-      ranked, opts.tokenContract, fromUsd, buyDecimals, unitPrice,
+      ranked, opts.tokenContract, fromUsd, buyDecimals, unitPrice, stockPrice,
     )
     if (candidates.length === 0) {
       const scored = await scoreXStockBuyQuotes(
-        ranked, opts.tokenContract, buyDecimals, unitPrice,
+        ranked, opts.tokenContract, buyDecimals, unitPrice, stockPrice,
       )
       throw new Error(formatNoViableXStockRouteError(
         xstockForContract(opts.tokenContract)?.symbol ?? 'this stock',
@@ -609,6 +620,7 @@ export async function refreshSwapQuoteByProvider(
   if (!execOpts) return null
 
   switch (provider) {
+    case 'pancakeswap':
     case 'kyber':
     case 'sushiswap':
     case 'openocean':
@@ -645,7 +657,10 @@ export async function resolveSwapExecuteQuote(
   },
 ): Promise<SwapQuoteResult> {
   const quote = await fetchSwapQuote(tatumGet, opts)
-  if (!quote?.transactionRequest) {
+  if (!quote) {
+    throw new Error('Swap route expired — click Confirm swap again to fetch a fresh quote.')
+  }
+  if (!quote.transactionRequest && quote.executionModel !== 'pcsx-dutch') {
     throw new Error('Swap route expired — click Confirm swap again to fetch a fresh quote.')
   }
   return quote

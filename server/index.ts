@@ -837,7 +837,7 @@ app.post('/api/swap/quote', async (req, res) => {
     res.json(publicSwapQuotePayload(quote))
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Quote failed'
-    const isClientError = /Amount too small|No fair route|only delivers|try a larger amount|No market/i.test(message)
+    const isClientError = /Amount too small|No fair route|No trustworthy route|only delivers|try a larger amount|No market|inconsistent/i.test(message)
     const isTimeout = /timed out/i.test(message)
     const status = isClientError ? 404 : isTimeout ? 504 : 502
     res.status(status).json({ error: message })

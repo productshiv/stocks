@@ -140,6 +140,49 @@ async function estimateXStockBuyOutputUsd(
   return tokenHuman * price
 }
 
+async function scoreXStockBuyQuotes(
+  quotes: SwapQuoteResult[],
+  tokenContract: string,
+  buyDecimals: number,
+  unitPrice?: number | null,
+): Promise<Array<{ quote: SwapQuoteResult; outputUsd: number | null }>> {
+  return Promise.all(quotes.map(async quote => ({
+    quote,
+    outputUsd: await estimateXStockBuyOutputUsd(
+      tokenContract, quote.toAmount, buyDecimals, unitPrice,
+    ),
+  })))
+}
+
+function formatNoViableXStockRouteError(
+  symbol: string,
+  fromUsd: number,
+  scored: Array<{ quote: SwapQuoteResult; outputUsd: number | null }>,
+): string {
+  const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
+  const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
+
+  const realistic = scored.filter(
+    s => s.outputUsd != null && s.outputUsd <= maxOutput,
+  )
+  const bestLow = realistic
+    .filter(s => s.outputUsd! < minOutput)
+    .sort((a, b) => (b.outputUsd ?? 0) - (a.outputUsd ?? 0))[0]
+
+  if (bestLow?.outputUsd != null) {
+    const pct = Math.round((bestLow.outputUsd / fromUsd) * 100)
+    return `No fair route for ${symbol} — best quote delivers ~$${bestLow.outputUsd.toFixed(2)} `
+      + `(${pct}% of your $${fromUsd.toFixed(2)}). Try $10+ USDC.`
+  }
+
+  const suspicious = scored.some(s => s.outputUsd != null && s.outputUsd > maxOutput)
+  if (suspicious) {
+    return `No trustworthy route for ${symbol} right now — DEX quotes look inconsistent. Try $10+ USDC.`
+  }
+
+  return `No fair route for ${symbol} at $${fromUsd.toFixed(2)} — try $10+ USDC or again later.`
+}
+
 async function filterViableXStockBuyQuotes(
   quotes: SwapQuoteResult[],
   tokenContract: string,
@@ -149,12 +192,7 @@ async function filterViableXStockBuyQuotes(
 ): Promise<SwapQuoteResult[]> {
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
   const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
-  const scored = await Promise.all(quotes.map(async (quote) => {
-    const outputUsd = await estimateXStockBuyOutputUsd(
-      tokenContract, quote.toAmount, buyDecimals, unitPrice,
-    )
-    return { quote, outputUsd }
-  }))
+  const scored = await scoreXStockBuyQuotes(quotes, tokenContract, buyDecimals, unitPrice)
   return scored
     .filter(({ outputUsd }) =>
       outputUsd != null && outputUsd >= minOutput && outputUsd <= maxOutput,
@@ -176,8 +214,14 @@ export async function assertViableXStockBuyQuote(opts: {
   const outputUsd = await estimateXStockBuyOutputUsd(opts.tokenContract, opts.toAmount, decimals)
   const minOutput = fromUsd * MIN_XSTOCK_BUY_OUTPUT_RATIO
   const maxOutput = fromUsd * MAX_XSTOCK_BUY_OUTPUT_RATIO
-  if (outputUsd == null || outputUsd < minOutput || outputUsd > maxOutput) {
-    const pct = outputUsd != null && fromUsd > 0 ? Math.round((outputUsd / fromUsd) * 100) : null
+  if (outputUsd == null) {
+    throw new Error('Route expired — output could not be verified. Get a new quote.')
+  }
+  if (outputUsd > maxOutput) {
+    throw new Error('Route expired — quote looks unreliable. Get a new quote.')
+  }
+  if (outputUsd < minOutput) {
+    const pct = fromUsd > 0 ? Math.round((outputUsd / fromUsd) * 100) : null
     throw new Error(
       pct != null
         ? `Route expired — would only deliver ~$${outputUsd.toFixed(2)} (${pct}% of $${fromUsd.toFixed(2)}). Get a new quote.`
@@ -513,21 +557,14 @@ export async function fetchSwapQuote(
       ranked, opts.tokenContract, fromUsd, buyDecimals, unitPrice,
     )
     if (candidates.length === 0) {
-      const bestEffort = ranked[0]
-      if (bestEffort) {
-        const outputUsd = await estimateXStockBuyOutputUsd(
-          opts.tokenContract, bestEffort.toAmount, buyDecimals, unitPrice,
-        )
-        const pct = outputUsd != null && fromUsd > 0 ? Math.round((outputUsd / fromUsd) * 100) : null
-        throw new Error(
-          pct != null
-            ? `No fair route for ${xstockForContract(opts.tokenContract)?.symbol ?? 'this stock'} — `
-              + `best quote only delivers ~$${outputUsd!.toFixed(2)} (${pct}% of your $${fromUsd.toFixed(2)}). `
-              + 'Try $10+ USDC or try again later.'
-            : 'No fair route for this trade right now — try a larger amount.',
-        )
-      }
-      return null
+      const scored = await scoreXStockBuyQuotes(
+        ranked, opts.tokenContract, buyDecimals, unitPrice,
+      )
+      throw new Error(formatNoViableXStockRouteError(
+        xstockForContract(opts.tokenContract)?.symbol ?? 'this stock',
+        fromUsd,
+        scored,
+      ))
     }
   }
   const best = candidates[0] ?? null

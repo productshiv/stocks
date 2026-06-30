@@ -145,11 +145,14 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
     setError('')
     try {
       const enc = walletBackup.encryptedShares.secp256k1
+      const encEd = walletBackup.encryptedShares.ed25519
       if (!enc) throw new Error('Signing key not available')
       const share = await decrypt(enc, password)
+      const ed25519Share = encEd ? await decrypt(encEd, password) : undefined
       const result = await executeWithdraw({
         clientId: walletBackup.clientId,
         share,
+        ed25519Share,
         chain,
         token: holding?.tokenAddress ? String(holding.tokenAddress) : symbol,
         amount,

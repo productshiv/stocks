@@ -1579,6 +1579,7 @@ app.post('/api/wallet/withdraw', async (req, res) => {
   const schema = z.object({
     clientId: z.string().min(1),
     share: z.string().min(1),
+    ed25519Share: z.string().min(1).optional(),
     chain: z.string().min(1),
     token: z.string().min(1),
     amount: z.string().min(1),
@@ -1603,7 +1604,8 @@ app.post('/api/wallet/withdraw', async (req, res) => {
     res.status(404).json({ error: 'Wallet not found' }); return
   }
 
-  const wallet = parsed.data.walletAddress ?? record.addresses?.['ethereum-mainnet']
+  const wallet = parsed.data.walletAddress
+    ?? record.addresses?.[parsed.data.chain === 'bsc-mainnet' ? 'bsc-mainnet' : 'ethereum-mainnet']
   const job = createSwapJob()
   res.status(202).json({ jobId: job.id, status: 'pending' })
 
@@ -1614,6 +1616,7 @@ app.post('/api/wallet/withdraw', async (req, res) => {
     walletChain: walletChainForId(parsed.data.chain),
     chain: parsed.data.chain,
     share: parsed.data.share,
+    ed25519Share: parsed.data.ed25519Share,
     apiKey: TATUM_API_KEY,
     walletAddress: wallet,
     body: {

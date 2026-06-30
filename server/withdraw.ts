@@ -22,6 +22,7 @@ import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { toPortalEthSignParams } from './swapNormalize.js'
+import { executeBscBundlerWithdraw, pimlicoBundlerConfigured } from './bscBundlerWithdraw.js'
 
 export interface WithdrawRequest {
   chain: string
@@ -258,13 +259,14 @@ async function tryBscWithdrawWithToken(opts: {
   throw lastErr ?? new Error('BNB Chain withdrawal failed')
 }
 
-/** BSC: self-pay gas (sponsorGas: false) — SDK 0.4.0 supports BSC; Portal AA bundler may not. */
+/** BSC: Pimlico userOp (AA wallets) or legacy Portal EOA session. */
 async function executeBscWithdraw(opts: {
   sdk: TatumWalletsSdk
   record: ClientRecord
   walletChain: WalletChain
   chain: string
   share: string
+  ed25519Share?: string
   apiKey: string
   walletAddress: string
   token: string
@@ -281,12 +283,37 @@ async function executeBscWithdraw(opts: {
     )
   }
 
-  console.log(`[withdraw] BSC bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}… self-pay gas (legacy EOA session)`)
+  const aaToken = await resolveClientSigningToken(sdk, record)
+  const details = await sdk.initClient({ token: aaToken }).getClientDetails()
+  const isAa = Boolean(details.isAccountAbstracted)
 
-  // AA sessions always route through Portal's userOp bundler (no BSC endpoint).
-  // Legacy session (isAccountAbstracted: false) signs a normal EOA tx paid from your BNB.
+  if (isAa) {
+    if (!opts.ed25519Share) {
+      throw new Error('Unlock your wallet with password and retry (both signing shares are required on BNB Chain).')
+    }
+    if (!pimlicoBundlerConfigured()) {
+      throw new Error(
+        'Your funds are on a BNB Chain smart wallet. Portal\'s BSC signing relay is not enabled — '
+        + 'set PIMLICO_API_KEY on the server, or use Export private key → Rescue USDC.',
+      )
+    }
+    console.log(`[withdraw] BSC AA smart-wallet → Pimlico bundler + Tatum RPC bnb=${Number(bnb) / 1e18}`)
+    return executeBscBundlerWithdraw({
+      sdk,
+      clientId: record.id,
+      secp256k1SigningShare: share,
+      ed25519SigningShare: opts.ed25519Share,
+      smartWalletAddress: walletAddress,
+      token,
+      toAddress: body.toAddress,
+      amount: body.amount,
+      apiKey,
+    })
+  }
+
+  console.log(`[withdraw] BSC legacy EOA bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}…`)
+
   const legacyToken = await mintLegacySigningToken(sdk, record.id)
-
   try {
     return await tryBscWithdrawWithToken({
       sdk,
@@ -313,6 +340,7 @@ export async function executeWithdraw(opts: {
   walletChain: WalletChain
   chain: string
   share: string
+  ed25519Share?: string
   apiKey: string
   body: WithdrawRequest
   walletAddress?: string
@@ -334,6 +362,7 @@ export async function executeWithdraw(opts: {
       walletChain,
       chain,
       share,
+      ed25519Share: opts.ed25519Share,
       apiKey,
       walletAddress,
       token,
@@ -379,6 +408,7 @@ export async function runWithdrawInBackground(opts: {
   walletChain: WalletChain
   chain: string
   share: string
+  ed25519Share?: string
   apiKey: string
   body: WithdrawRequest
   walletAddress?: string
@@ -411,8 +441,8 @@ export function formatWithdrawError(err: unknown): string {
   const portal = portalErrorText(err)
 
   if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
-    return 'BNB Chain signing failed — your BNB balance should cover gas. Unlock your wallet and retry; '
-      + 'if it keeps failing, use Export private key to move funds to MetaMask.'
+    return 'BNB Chain smart-wallet signing is not available via Portal (no BSC bundler). '
+      + 'The server should use Pimlico + Tatum RPC — ensure PIMLICO_API_KEY is set, or Export private key → Rescue USDC.'
   }
   if (portal.includes('insufficient funds') || portal.includes('insufficient balance')) {
     return 'Not enough BNB to cover gas for this withdrawal — your token balance is fine, but add a bit more BNB.'

@@ -341,6 +341,7 @@ export async function executeBridge(opts: {
 export async function executeWithdraw(opts: {
   clientId: string
   share: string
+  ed25519Share?: string
   chain: string
   token: string
   amount: string

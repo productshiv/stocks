@@ -22,7 +22,7 @@ export async function mintClientSigningToken(
   return session.clientSessionToken
 }
 
-/** @deprecated Legacy EOA session — only for pre-AA wallets that cannot use sponsorGas. */
+/** Non-AA session — required for BSC self-pay (EOA tx). AA wallets still use this on BNB Chain. */
 export async function mintLegacySigningToken(
   sdk: TatumWalletsSdk,
   clientId: string,

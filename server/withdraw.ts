@@ -175,13 +175,25 @@ async function tryBscWithdrawWithToken(opts: {
   signingToken: string
   mode: 'legacy' | 'aa'
 }): Promise<string> {
-  const { sdk, walletChain, chain, share, apiKey, token, body, signingToken, mode } = opts
-  const client = sdk.initClient({ token: signingToken })
+  const { walletChain, chain, share, apiKey, token, body, signingToken, mode } = opts
+  const client = opts.sdk.initClient({ token: signingToken })
   const tokenArg = buildTokenArg(token)
+  const legacy = mode === 'legacy'
 
   console.log(`[withdraw] BSC attempt mode=${mode} token=${tokenArg.slice(0, 10)}… sponsorGas=false`)
 
-  try {
+  const manual = () => signManualBscTx({
+    client,
+    walletChain,
+    chain,
+    share,
+    apiKey,
+    token,
+    body,
+    label: `Withdraw (${mode} manual)`,
+  })
+
+  const sendAssets = async () => {
     const hash = await client.sendAssets({
       body: {
         share,
@@ -199,11 +211,9 @@ async function tryBscWithdrawWithToken(opts: {
     })
     await waitForReceipt(chain, apiKey, hash, 90_000)
     return hash
-  } catch (sendErr) {
-    console.warn(`[withdraw] BSC sendAssets (${mode}) failed:`, portalErrorText(sendErr).slice(0, 200))
   }
 
-  try {
+  const buildAndSign = async () => {
     const built = await client.buildTransaction({
       path: { chain: walletChain },
       body: {
@@ -212,8 +222,7 @@ async function tryBscWithdrawWithToken(opts: {
         amount: body.amount,
       },
     }) as Eip155TransactionResult
-
-    return await signBuiltBscTx({
+    return signBuiltBscTx({
       client,
       walletChain,
       chain,
@@ -222,20 +231,31 @@ async function tryBscWithdrawWithToken(opts: {
       built,
       label: `Withdraw (${mode} build)`,
     })
-  } catch (buildErr) {
-    console.warn(`[withdraw] BSC buildTransaction (${mode}) failed:`, portalErrorText(buildErr).slice(0, 200))
   }
 
-  return signManualBscTx({
-    client,
-    walletChain,
-    chain,
-    share,
-    apiKey,
-    token,
-    body,
-    label: `Withdraw (${mode} manual)`,
-  })
+  const steps = legacy
+    ? [
+        { name: 'manual', run: manual },
+        { name: 'sendAssets', run: sendAssets },
+        { name: 'buildTransaction', run: buildAndSign },
+      ]
+    : [
+        { name: 'sendAssets', run: sendAssets },
+        { name: 'buildTransaction', run: buildAndSign },
+        { name: 'manual', run: manual },
+      ]
+
+  let lastErr: unknown
+  for (const step of steps) {
+    try {
+      return await step.run()
+    } catch (err) {
+      lastErr = err
+      console.warn(`[withdraw] BSC ${step.name} (${mode}) failed:`, portalErrorText(err).slice(0, 200))
+    }
+  }
+
+  throw lastErr ?? new Error('BNB Chain withdrawal failed')
 }
 
 /** BSC: self-pay gas (sponsorGas: false) — SDK 0.4.0 supports BSC; Portal AA bundler may not. */
@@ -261,42 +281,30 @@ async function executeBscWithdraw(opts: {
     )
   }
 
-  console.log(`[withdraw] BSC bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}… self-pay gas`)
+  console.log(`[withdraw] BSC bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}… self-pay gas (legacy EOA session)`)
 
-  const aaToken = await resolveClientSigningToken(sdk, record)
-  const probe = sdk.initClient({ token: aaToken })
-  const details = await probe.getClientDetails()
-  const attempts: Array<{ mode: 'legacy' | 'aa'; token: string }> = details.isAccountAbstracted
-    ? [{ mode: 'aa', token: aaToken }]
-    : [
-        { mode: 'legacy', token: await mintLegacySigningToken(sdk, record.id) },
-        { mode: 'aa', token: aaToken },
-      ]
+  // AA sessions always route through Portal's userOp bundler (no BSC endpoint).
+  // Legacy session (isAccountAbstracted: false) signs a normal EOA tx paid from your BNB.
+  const legacyToken = await mintLegacySigningToken(sdk, record.id)
 
-  let lastErr: unknown
-  for (const attempt of attempts) {
-    try {
-      const hash = await tryBscWithdrawWithToken({
-        sdk,
-        record,
-        walletChain,
-        chain,
-        share,
-        apiKey,
-        walletAddress,
-        token,
-        body,
-        signingToken: attempt.token,
-        mode: attempt.mode,
-      })
-      return hash
-    } catch (err) {
-      lastErr = err
-      console.warn(`[withdraw] BSC ${attempt.mode} path failed:`, portalErrorText(err).slice(0, 240))
-    }
+  try {
+    return await tryBscWithdrawWithToken({
+      sdk,
+      record,
+      walletChain,
+      chain,
+      share,
+      apiKey,
+      walletAddress,
+      token,
+      body,
+      signingToken: legacyToken,
+      mode: 'legacy',
+    })
+  } catch (legacyErr) {
+    console.warn('[withdraw] BSC legacy EOA path failed:', portalErrorText(legacyErr).slice(0, 240))
+    throw legacyErr
   }
-
-  throw lastErr ?? new Error('BNB Chain withdrawal failed')
 }
 
 export async function executeWithdraw(opts: {
@@ -403,8 +411,8 @@ export function formatWithdrawError(err: unknown): string {
   const portal = portalErrorText(err)
 
   if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
-    return 'BNB Chain gasless relay is not configured — use a small amount of BNB in your wallet to pay gas '
-      + '(withdrawals on BNB Chain are self-paid, not sponsored). If this persists, retry or contact support.'
+    return 'BNB Chain signing failed — your BNB balance should cover gas. Unlock your wallet and retry; '
+      + 'if it keeps failing, use Export private key to move funds to MetaMask.'
   }
   if (portal.includes('insufficient funds') || portal.includes('insufficient balance')) {
     return 'Not enough BNB to cover gas for this withdrawal — your token balance is fine, but add a bit more BNB.'

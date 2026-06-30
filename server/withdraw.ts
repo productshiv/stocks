@@ -69,13 +69,6 @@ function portalErrorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-function isBscAaRelayError(err: unknown): boolean {
-  const msg = portalErrorText(err)
-  return msg.includes('Alchemy URL not found')
-    || msg.includes('TX_BUILD_FAILED')
-    || msg.includes('Failed to create user operation')
-}
-
 function buildTokenArg(token: string): string {
   return token === 'NATIVE' ? 'NATIVE' : token
 }
@@ -186,7 +179,29 @@ async function tryBscWithdrawWithToken(opts: {
   const client = sdk.initClient({ token: signingToken })
   const tokenArg = buildTokenArg(token)
 
-  console.log(`[withdraw] BSC attempt mode=${mode} token=${tokenArg.slice(0, 10)}…`)
+  console.log(`[withdraw] BSC attempt mode=${mode} token=${tokenArg.slice(0, 10)}… sponsorGas=false`)
+
+  try {
+    const hash = await client.sendAssets({
+      body: {
+        share,
+        chain: walletChain,
+        to: body.toAddress,
+        token: tokenArg,
+        amount: body.amount,
+        rpcUrl: tatumRpcUrl(chain, apiKey),
+        sponsorGas: false,
+      },
+    }).then(r => {
+      const h = r.transactionHash
+      if (!h) throw new Error('Withdraw did not return a transaction hash')
+      return h
+    })
+    await waitForReceipt(chain, apiKey, hash, 90_000)
+    return hash
+  } catch (sendErr) {
+    console.warn(`[withdraw] BSC sendAssets (${mode}) failed:`, portalErrorText(sendErr).slice(0, 200))
+  }
 
   try {
     const built = await client.buildTransaction({
@@ -208,31 +223,7 @@ async function tryBscWithdrawWithToken(opts: {
       label: `Withdraw (${mode} build)`,
     })
   } catch (buildErr) {
-    if (!isBscAaRelayError(buildErr)) throw buildErr
-    console.warn(`[withdraw] BSC buildTransaction failed (${mode}):`, portalErrorText(buildErr).slice(0, 200))
-  }
-
-  try {
-    const hash = await client.sendAssets({
-      body: {
-        share,
-        chain: walletChain,
-        to: body.toAddress,
-        token: tokenArg,
-        amount: body.amount,
-        rpcUrl: tatumRpcUrl(chain, apiKey),
-        sponsorGas: false,
-      },
-    }).then(r => {
-      const h = r.transactionHash
-      if (!h) throw new Error('Withdraw did not return a transaction hash')
-      return h
-    })
-    await waitForReceipt(chain, apiKey, hash, 90_000)
-    return hash
-  } catch (sendErr) {
-    if (!isBscAaRelayError(sendErr)) throw sendErr
-    console.warn(`[withdraw] BSC sendAssets failed (${mode}):`, portalErrorText(sendErr).slice(0, 200))
+    console.warn(`[withdraw] BSC buildTransaction (${mode}) failed:`, portalErrorText(buildErr).slice(0, 200))
   }
 
   return signManualBscTx({
@@ -247,7 +238,7 @@ async function tryBscWithdrawWithToken(opts: {
   })
 }
 
-/** BSC: legacy MPC session + buildTransaction to avoid broken AA relay on chain 56. */
+/** BSC: self-pay gas (sponsorGas: false) — SDK 0.4.0 supports BSC; Portal AA bundler may not. */
 async function executeBscWithdraw(opts: {
   sdk: TatumWalletsSdk
   record: ClientRecord
@@ -270,12 +261,17 @@ async function executeBscWithdraw(opts: {
     )
   }
 
-  console.log(`[withdraw] BSC bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}…`)
+  console.log(`[withdraw] BSC bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}… self-pay gas`)
 
-  const attempts: Array<{ mode: 'legacy' | 'aa'; token: string }> = [
-    { mode: 'legacy', token: await mintLegacySigningToken(sdk, record.id) },
-    { mode: 'aa', token: await resolveClientSigningToken(sdk, record) },
-  ]
+  const aaToken = await resolveClientSigningToken(sdk, record)
+  const probe = sdk.initClient({ token: aaToken })
+  const details = await probe.getClientDetails()
+  const attempts: Array<{ mode: 'legacy' | 'aa'; token: string }> = details.isAccountAbstracted
+    ? [{ mode: 'aa', token: aaToken }]
+    : [
+        { mode: 'legacy', token: await mintLegacySigningToken(sdk, record.id) },
+        { mode: 'aa', token: aaToken },
+      ]
 
   let lastErr: unknown
   for (const attempt of attempts) {
@@ -322,23 +318,25 @@ export async function executeWithdraw(opts: {
 
   await ensureGasSponsorship(sdk, chain)
 
+  // BSC uses self-pay gas (your BNB balance) — not the Portal AA gasless bundler.
+  if (chain === 'bsc-mainnet') {
+    return executeBscWithdraw({
+      sdk,
+      record,
+      walletChain,
+      chain,
+      share,
+      apiKey,
+      walletAddress,
+      token,
+      body,
+    })
+  }
+
   const signingToken = await resolveClientSigningToken(sdk, record)
   const client = sdk.initClient({ token: signingToken })
   const details = await client.getClientDetails()
   if (!details.isAccountAbstracted) {
-    if (chain === 'bsc-mainnet') {
-      return executeBscWithdraw({
-        sdk,
-        record,
-        walletChain,
-        chain,
-        share,
-        apiKey,
-        walletAddress,
-        token,
-        body,
-      })
-    }
     throw new Error(
       'This wallet was created before gasless mode (isAccountAbstracted is false). '
       + 'Upgrade your wallet to use account abstraction.',
@@ -405,8 +403,8 @@ export function formatWithdrawError(err: unknown): string {
   const portal = portalErrorText(err)
 
   if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
-    return 'BNB Chain signing relay is not available for this wallet (Tatum\'s AA bundler has no BSC endpoint). '
-      + 'Use Export private key → Rescue USDC to MetaMask, or bridge from Base after moving funds there another way.'
+    return 'BNB Chain gasless relay is not configured — use a small amount of BNB in your wallet to pay gas '
+      + '(withdrawals on BNB Chain are self-paid, not sponsored). If this persists, retry or contact support.'
   }
   if (portal.includes('insufficient funds') || portal.includes('insufficient balance')) {
     return 'Not enough BNB to cover gas for this withdrawal — your token balance is fine, but add a bit more BNB.'

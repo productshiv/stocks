@@ -324,9 +324,9 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
           )}
 
           {(isBscStable || chain === 'bsc-mainnet') && onBridge && !error && (
-            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2.5 space-y-2">
+            <div className="rounded-xl border border-hairline bg-surface-raised/50 px-3 py-2.5 space-y-2">
               <p className="text-ink-muted text-[11px] leading-relaxed">
-                BNB Chain in-app signing may fail — bridge to Ethereum to withdraw or trade (gas sponsored).
+                BNB Chain withdrawals use a small amount of BNB from your balance for gas. To withdraw on Ethereum with sponsored gas instead, bridge first.
               </p>
               {isBscStable && (
                 <button

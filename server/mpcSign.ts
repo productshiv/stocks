@@ -303,7 +303,7 @@ export async function runMpcSignJob(opts: {
     })
 
     await ensureGasSponsorship(opts.sdk, opts.chain)
-    logStep(opts.chain === 'bsc-mainnet' ? 'Tatum allowance skipped (BSC uses Portal AA)' : 'gas sponsorship ok')
+    logStep('gas sponsorship ok')
 
     await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx('refresh') : null)
     logStep('route refresh (pre-approval)', { to: tx.to, approvalAddress: approvalAddress?.slice(0, 10) ?? null })

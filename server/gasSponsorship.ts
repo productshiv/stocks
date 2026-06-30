@@ -1,5 +1,4 @@
 import { type TatumWalletsSdk, WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
-import { BSC_MAINNET } from './chains.js'
 import { walletChainForId } from './walletChains.js'
 
 const GAS_ALLOWANCE_ETH = process.env.TATUM_GAS_ALLOWANCE_ETH ?? '1'
@@ -12,11 +11,10 @@ export interface GasSponsorshipStatus {
 
 /**
  * Tatum custodian REST: GET/PATCH /v4/wallets/gas-sponsorship/chains.
- * BSC: Portal AA uses api.portalhq.io RPC + gas policy on eip155:56 (not Tatum custodian allowance API).
- * @see https://docs.portalhq.io/resources/account-abstraction
+ * SDK 0.4.0 adds BSC — try the API; log and continue if the chain is not listed yet.
  */
-export function isTatumCustodianGasSponsorshipSupported(chain: string): boolean {
-  return chain !== BSC_MAINNET
+export function isTatumCustodianGasSponsorshipSupported(_chain: string): boolean {
+  return true
 }
 
 /** @deprecated Use isTatumCustodianGasSponsorshipSupported */
@@ -80,10 +78,6 @@ export async function ensureGasSponsorship(
   const walletChain = walletChainFor(chain)
 
   if (!isTatumCustodianGasSponsorshipSupported(chain)) {
-    console.log(
-      `[gas] Skipping Tatum custodian allowance API on ${chain} — `
-      + 'BSC uses Portal AA sponsorGas (configure policy in Portal Admin)',
-    )
     return { chainId: walletChain, allowanceLimit: 0, gasUsage: 0 }
   }
 

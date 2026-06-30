@@ -326,8 +326,8 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
           {(isBscStable || chain === 'bsc-mainnet') && onBridge && !error && (
             <div className="rounded-xl border border-hairline bg-surface-raised/50 px-3 py-2.5 space-y-2">
               <p className="text-ink-muted text-[11px] leading-relaxed">
-                BNB Chain withdrawals use your BNB balance for gas (sponsorGas: false) via Portal.
-                To withdraw on Ethereum with fully sponsored gas instead, bridge first.
+                BNB Chain uses the same Portal gasless signing as Ethereum. If withdraw fails here but works on Ethereum,
+                ask Tatum to enable BSC (eip155:56) on your custodian app.
               </p>
               {isBscStable && (
                 <button

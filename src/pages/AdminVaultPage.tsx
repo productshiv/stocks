@@ -4,6 +4,10 @@ import { useAuth } from '../contexts/AuthContext'
 import { useAdmin } from '../hooks/useAdmin'
 import ExportKeyModal from '../components/ExportKeyModal'
 import { fetchDriveBackup, fetchDriveBackupById, listDriveBackups, type DriveBackupFile } from '../lib/drive'
+import { fetchPortfolioAllChains, fetchDepositActions, formatBalance, formatUsd } from '../lib/api'
+import { chainLabel, LEGACY_DEPOSIT_SOURCE_CHAINS } from '../lib/chains'
+import { getEvmAddress } from '../lib/wallets'
+import type { PortfolioItem, DepositAction } from '../types'
 import {
   fetchAdminUsers,
   fetchDbWallets,
@@ -69,8 +73,170 @@ function WalletTable({ rows }: { rows: Array<{
   )
 }
 
+function LegacyOnChainBalances({ defaultAddress }: { defaultAddress: string }) {
+  const [address, setAddress] = useState(defaultAddress)
+  const [holdings, setHoldings] = useState<PortfolioItem[]>([])
+  const [totalUsd, setTotalUsd] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (defaultAddress && !address) setAddress(defaultAddress)
+  }, [defaultAddress, address])
+
+  async function load() {
+    const trimmed = address.trim()
+    if (!trimmed.startsWith('0x')) {
+      setError('Enter a valid EVM address (0x…)')
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      const data = await fetchPortfolioAllChains(trimmed)
+      setHoldings(data.portfolio)
+      setTotalUsd(data.totalUsd)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load legacy balances')
+      setHoldings([])
+      setTotalUsd(0)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-lg font-semibold">Legacy on-chain balances (all chains)</h2>
+        <p className="text-ink-muted text-xs mt-1">
+          Admin-only view for pre-Ethereum wallets — BNB Chain, Base, and other deposit chains. Not shown on the normal Portfolio page.
+        </p>
+      </div>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="text"
+          value={address}
+          onChange={e => setAddress(e.target.value)}
+          placeholder="0x… EVM address"
+          className="flex-1 bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-xs font-mono"
+        />
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => { void load() }}
+          className="btn-ghost border border-hairline text-sm px-4 py-2 rounded-xl disabled:opacity-40 shrink-0"
+        >
+          {loading ? 'Loading…' : 'Scan all chains'}
+        </button>
+      </div>
+      {error && <p className="text-loss text-xs">{error}</p>}
+      {holdings.length > 0 && (
+        <div className="rounded-xl border border-hairline overflow-hidden">
+          <div className="px-4 py-2 bg-surface-raised flex justify-between text-xs">
+            <span className="text-ink-muted">{holdings.length} token{holdings.length === 1 ? '' : 's'} across deposit chains</span>
+            <span className="text-ink-primary font-semibold tabular-nums">{formatUsd(totalUsd)}</span>
+          </div>
+          <table className="w-full text-left text-xs">
+            <thead className="bg-surface-raised/60 text-ink-muted">
+              <tr>
+                <th className="px-3 py-2 font-medium">Asset</th>
+                <th className="px-3 py-2 font-medium">Chain</th>
+                <th className="px-3 py-2 font-medium text-right">Balance</th>
+                <th className="px-3 py-2 font-medium text-right">USD</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-hairline">
+              {holdings.map((row, i) => (
+                <tr key={`${row.chain}-${row.symbol}-${i}`}>
+                  <td className="px-3 py-2 text-ink-secondary">{String(row.symbol ?? '—')}</td>
+                  <td className="px-3 py-2 text-ink-muted">{chainLabel(String(row.chain ?? ''))}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-ink-muted">
+                    {formatBalance(String(row.balance ?? 0))}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-ink-muted">
+                    {row.valueUsd != null ? formatUsd(row.valueUsd) : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function LegacyPendingDeposits({ defaultAddress }: { defaultAddress: string }) {
+  const [actions, setActions] = useState<DepositAction[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function load() {
+    const trimmed = defaultAddress.trim()
+    if (!trimmed.startsWith('0x')) return
+    setLoading(true)
+    setError('')
+    try {
+      const data = await fetchDepositActions(trimmed, 'all')
+      setActions(data.actions.filter(a => LEGACY_DEPOSIT_SOURCE_CHAINS.has(a.sourceChain)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load legacy deposit actions')
+      setActions([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (defaultAddress) void load()
+  }, [defaultAddress])
+
+  if (!defaultAddress.startsWith('0x')) return null
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold">Legacy bridge prompts</h2>
+          <p className="text-ink-muted text-xs mt-1">
+            Stale BNB Chain / Base / Solana deposits — hidden from normal Portfolio. Bridge to Ethereum from here via Export keys.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => { void load() }}
+          className="btn-ghost border border-hairline text-xs px-3 py-1.5 rounded-xl disabled:opacity-40 shrink-0"
+        >
+          {loading ? '…' : 'Refresh'}
+        </button>
+      </div>
+      {error && <p className="text-loss text-xs">{error}</p>}
+      {actions.length === 0 && !loading && (
+        <p className="text-ink-muted text-xs">No pending legacy bridge actions.</p>
+      )}
+      {actions.length > 0 && (
+        <ul className="rounded-xl border border-hairline divide-y divide-hairline text-xs">
+          {actions.map(a => (
+            <li key={a.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="flex-1">
+                <p className="text-ink-secondary font-medium">
+                  {a.amount} {a.symbol} on {chainLabel(a.sourceChain)}
+                </p>
+                <p className="text-ink-muted mt-0.5">{a.message ?? `Bridge to ${chainLabel('ethereum-mainnet')}`}</p>
+              </div>
+              <span className="text-ink-muted capitalize shrink-0">{a.status}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 export default function AdminVaultPage() {
-  const { user, googleAccessToken, storeGoogleAccessToken, walletBackup } = useAuth()
+  const { user, googleAccessToken, storeGoogleAccessToken, walletBackup, wallets } = useAuth()
   const { isAdmin, loading: adminLoading } = useAdmin()
   const [accessToken, setAccessToken] = useState<string | null>(googleAccessToken)
   const [exportOpen, setExportOpen] = useState(false)
@@ -461,6 +627,10 @@ export default function AdminVaultPage() {
         <h2 className="text-lg font-semibold">Vault ({vault.length})</h2>
         <WalletTable rows={vaultRows} />
       </section>
+
+      <LegacyOnChainBalances defaultAddress={getEvmAddress(wallets) ?? ''} />
+
+      <LegacyPendingDeposits defaultAddress={getEvmAddress(wallets) ?? ''} />
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Postgres wallet_clients ({dbWallets.length})</h2>

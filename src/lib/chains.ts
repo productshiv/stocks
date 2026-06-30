@@ -9,11 +9,17 @@ export interface ChainConfig {
   sharedEvmAddress: boolean
 }
 
-export const TARGET_TRADE_CHAIN = 'ethereum-mainnet'
+export const TARGET_TRADE_CHAIN = 'bsc-mainnet'
+
+/** Pre-pivot chains — admin recovery only. */
+export const LEGACY_DEPOSIT_SOURCE_CHAINS = new Set([
+  'base-mainnet',
+  'solana-mainnet',
+])
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
-  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
+  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'base-mainnet', label: 'Base', shortLabel: 'Base', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'arb-one-mainnet', label: 'Arbitrum', shortLabel: 'Arb', nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'polygon-mainnet', label: 'Polygon', shortLabel: 'POL', nativeSymbol: 'POL', evm: true, sharedEvmAddress: true },
@@ -30,6 +36,11 @@ export const SOLANA_CHAIN: ChainConfig = {
 }
 
 export const ALL_DEPOSIT_CHAINS = [...EVM_DEPOSIT_CHAINS, SOLANA_CHAIN]
+
+/** Chains offered in Add Money — Ethereum-first; legacy chains omitted. */
+export const ACTIVE_DEPOSIT_CHAINS = EVM_DEPOSIT_CHAINS.filter(
+  c => !LEGACY_DEPOSIT_SOURCE_CHAINS.has(c.id),
+)
 
 export const DEPOSIT_ASSETS = [
   { symbol: 'USDC', name: 'USD Coin' },

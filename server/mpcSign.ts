@@ -1,5 +1,5 @@
 import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
-import { resolveClientSigningToken, mintLegacySigningToken } from './walletRehydrate.js'
+import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, type SwapRouteUpdate, toPortalEthSignParams, formatRawAmount } from './swapNormalize.js'
 import { USDC_BY_CHAIN, usdcDecimals, explorerName } from './chains.js'
@@ -106,24 +106,19 @@ export async function portalSignAndSend(opts: {
   /** When false, return as soon as Portal submits — do not block on receipt (bridges). */
   waitForReceipt?: boolean
 }): Promise<string> {
-  const isBsc = opts.chain === 'bsc-mainnet'
-  const signingToken = isBsc
-    ? await mintLegacySigningToken(opts.sdk, opts.record.id)
-    : await resolveClientSigningToken(opts.sdk, opts.record)
+  const signingToken = await resolveClientSigningToken(opts.sdk, opts.record)
   const client = opts.sdk.initClient({ token: signingToken })
-  if (!isBsc) {
-    const details = await client.getClientDetails()
-    if (!details.isAccountAbstracted) {
-      throw new Error(
-        'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
-        + 'Create a new account to transact without holding native gas.',
-      )
-    }
+  const details = await client.getClientDetails()
+  if (!details.isAccountAbstracted) {
+    throw new Error(
+      'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
+      + 'Create a new account to transact without holding native gas.',
+    )
   }
 
   const txParams = toPortalEthSignParams(opts.tx)
   const rpcUrl = portalSignRpcUrl(opts.chain, opts.apiKey)
-  const sponsorGas = !isBsc
+  const sponsorGas = true
 
   console.log(
     `[sign] ${opts.label} chain=${opts.chain} caip=${opts.walletChain} `

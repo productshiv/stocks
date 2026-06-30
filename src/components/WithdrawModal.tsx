@@ -2,9 +2,9 @@ import { useState, useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { decrypt } from '../lib/crypto'
-import { executeWithdraw, warmWalletSession, formatBalance, fetchPortfolioAllChains } from '../lib/api'
+import { executeWithdraw, warmWalletSession, formatBalance, fetchPortfolio } from '../lib/api'
 import { getEvmAddress } from '../lib/wallets'
-import { chainLabel, explorerTxUrl } from '../lib/chains'
+import { chainLabel, explorerTxUrl, TARGET_TRADE_CHAIN } from '../lib/chains'
 import { CHAIN_LOGOS, getAssetLabel } from '../lib/logos'
 import AssetIcon from './AssetIcon'
 import type { PortfolioItem, DepositAction } from '../types'
@@ -16,14 +16,7 @@ interface WithdrawModalProps {
   onBridge?: (action: DepositAction) => void
 }
 
-const WITHDRAW_CHAINS = new Set([
-  'bsc-mainnet',
-  'base-mainnet',
-  'ethereum-mainnet',
-  'arb-one-mainnet',
-  'polygon-mainnet',
-  'monad-mainnet',
-])
+const WITHDRAW_CHAINS = new Set([TARGET_TRADE_CHAIN])
 
 function hasWithdrawableBalance(item: PortfolioItem): boolean {
   return parseFloat(String(item.balance ?? 0)) > 0
@@ -91,7 +84,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
     let cancelled = false
     setHoldingsLoading(true)
     setHoldingsError('')
-    void fetchPortfolioAllChains(evmAddress)
+    void fetchPortfolio(evmAddress, TARGET_TRADE_CHAIN)
       .then(data => {
         if (cancelled) return
         const items = data.portfolio

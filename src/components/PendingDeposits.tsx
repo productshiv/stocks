@@ -9,7 +9,14 @@ interface PendingDepositsProps {
 export default function PendingDeposits({ actions, onBridge }: PendingDepositsProps) {
   if (actions.length === 0) return null
 
-  const destLabels = [...new Set(actions.map(a => chainLabel(a.destChain ?? TARGET_TRADE_CHAIN)))]
+  const destLabels = [...new Set(
+    actions.map(a => {
+      const dest = a.destChain === 'solana-mainnet' || a.destChain === 'base-mainnet'
+        ? TARGET_TRADE_CHAIN
+        : (a.destChain ?? TARGET_TRADE_CHAIN)
+      return chainLabel(dest)
+    }),
+  )]
   const heading = destLabels.length === 1 ? `Bridge to ${destLabels[0]}` : 'Bridge deposits'
 
   return (

@@ -18,7 +18,7 @@ export async function mintClientSigningToken(
   return session.clientSessionToken
 }
 
-/** Non-AA session — required for BSC where Portal AA relay (Alchemy) is unavailable. */
+/** Fallback non-AA session for wallets that predate account abstraction. */
 export async function mintLegacySigningToken(
   sdk: TatumWalletsSdk,
   clientId: string,

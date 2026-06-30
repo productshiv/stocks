@@ -1,4 +1,4 @@
-import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN, resolveBridgeDestChain } from './chains.js'
+import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN, resolveBridgeDestChain, TARGET_TRADE_CHAIN } from './chains.js'
 import { tokenDecimalsForBridge } from './bridge.js'
 import { erc20BalanceRaw, erc20Decimals, nativeBalanceWei, rawToHuman } from './evmRpc.js'
 import {
@@ -125,7 +125,7 @@ export async function checkLocalBridgeProgress(opts: {
 }): Promise<{ complete: boolean; destUsdcBalance: number }> {
   const expected = parseFloat(opts.amount)
   const destChain = resolveBridgeDestChain({
-    sourceChain: opts.sourceChain ?? 'base-mainnet',
+    sourceChain: opts.sourceChain ?? TARGET_TRADE_CHAIN,
     destChain: opts.destChain,
   })
   const destUsdcBalance = await onChainBalanceHuman({

@@ -15,22 +15,34 @@ export const BSC_MAINNET = 'bsc-mainnet'
 export const BASE_MAINNET = 'base-mainnet'
 export const ETHEREUM_MAINNET = 'ethereum-mainnet'
 export const SOLANA_MAINNET = 'solana-mainnet'
-export const TARGET_TRADE_CHAIN = ETHEREUM_MAINNET
-/** EVM chain for moving funds off BNB Chain (withdraw / gas-sponsored send). */
-export const BRIDGE_WITHDRAW_DEST = ETHEREUM_MAINNET
+export const TARGET_TRADE_CHAIN = BSC_MAINNET
+/** Default bridge / withdraw destination (BNB Chain USDC). */
+export const BRIDGE_WITHDRAW_DEST = BSC_MAINNET
+
+/** Pre-pivot deposit sources — admin recovery only, hidden from normal Portfolio. */
+export const LEGACY_DEPOSIT_SOURCE_CHAINS = new Set<string>([
+  BASE_MAINNET,
+  SOLANA_MAINNET,
+])
+
+const LEGACY_BRIDGE_DEST_CHAINS = new Set<string>([
+  SOLANA_MAINNET,
+  BASE_MAINNET,
+])
 
 export function resolveBridgeDestChain(opts: {
   sourceChain: string
   destChain?: string | null
 }): string {
-  if (opts.destChain) return opts.destChain
-  if (opts.sourceChain === BSC_MAINNET) return BRIDGE_WITHDRAW_DEST
+  const dest = opts.destChain?.trim()
+  if (dest === TARGET_TRADE_CHAIN || dest === BRIDGE_WITHDRAW_DEST) return TARGET_TRADE_CHAIN
+  if (dest && !LEGACY_BRIDGE_DEST_CHAINS.has(dest)) return dest
   return TARGET_TRADE_CHAIN
 }
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
-  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', lifiChainId: 1, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'bsc-mainnet', label: 'BNB Chain', shortLabel: 'BSC', lifiChainId: 56, nativeSymbol: 'BNB', evm: true, sharedEvmAddress: true },
+  { id: 'ethereum-mainnet', label: 'Ethereum', shortLabel: 'ETH', lifiChainId: 1, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'base-mainnet', label: 'Base', shortLabel: 'Base', lifiChainId: 8453, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'arb-one-mainnet', label: 'Arbitrum', shortLabel: 'Arb', lifiChainId: 42161, nativeSymbol: 'ETH', evm: true, sharedEvmAddress: true },
   { id: 'polygon-mainnet', label: 'Polygon', shortLabel: 'POL', lifiChainId: 137, nativeSymbol: 'POL', evm: true, sharedEvmAddress: true },
@@ -55,7 +67,7 @@ export const EVM_DEPOSIT_CHAIN_IDS = EVM_DEPOSIT_CHAINS.map(c => c.id)
 export const PORTFOLIO_EVM_CHAINS = EVM_DEPOSIT_CHAIN_IDS
 
 /** Chains included in multi-chain portfolio (trade chain first, then other EVM + Solana). */
-export const PORTFOLIO_CHAINS = [ETHEREUM_MAINNET, ...EVM_DEPOSIT_CHAIN_IDS.filter(c => c !== ETHEREUM_MAINNET), SOLANA_MAINNET]
+export const PORTFOLIO_CHAINS = [BSC_MAINNET, ...EVM_DEPOSIT_CHAIN_IDS.filter(c => c !== BSC_MAINNET), SOLANA_MAINNET]
 
 export function chainById(id: string): ChainConfig | undefined {
   return ALL_DEPOSIT_CHAINS.find(c => c.id === id)

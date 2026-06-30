@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { fetchPortfolioAllChains, fetchStocks, formatUsd, formatBalance } from '../lib/api'
+import { fetchPortfolio, fetchStocks, formatUsd, formatBalance } from '../lib/api'
 import { useAuth } from '../contexts/AuthContext'
 import { useUI } from '../contexts/UIContext'
 import { getEvmAddress } from '../lib/wallets'
@@ -17,12 +17,11 @@ import type { PortfolioItem, Stock, DepositAction } from '../types'
 interface WalletPageProps {
   onDeposit: () => void
   pendingDeposits: DepositAction[]
-  bridgeableCount: number
   onBridge: (action: DepositAction) => void
 }
 
 export default function WalletPage({
-  onDeposit, pendingDeposits, bridgeableCount, onBridge,
+  onDeposit, pendingDeposits, onBridge,
 }: WalletPageProps) {
   const { user, wallets } = useAuth()
   const { openStock } = useUI()
@@ -37,7 +36,7 @@ export default function WalletPage({
   const [allStocks, setAllStocks] = useState<Stock[]>([])
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [hideDust, setHideDust] = useState(false)
-  const { items: bridgeProgressItems, isActive: bridgeInProgress, destUsdcBalance } = useBridgeProgress(evmAddress)
+  const { items: bridgeProgressItems, destUsdcBalance } = useBridgeProgress(evmAddress)
 
   const DUST_USD = 0.01
 
@@ -46,7 +45,7 @@ export default function WalletPage({
     setLoading(true)
     setError('')
     try {
-      const data = await fetchPortfolioAllChains(evmAddress)
+      const data = await fetchPortfolio(evmAddress, TARGET_TRADE_CHAIN)
       setPortfolio(data.portfolio)
       setTotalUsd(data.totalUsd)
       setLastRefresh(new Date())
@@ -104,7 +103,7 @@ export default function WalletPage({
             {user ? `${user.name.split(' ')[0]}'s portfolio` : 'Your portfolio'}
           </p>
           <p className="text-ink-muted text-xs mt-0.5">
-            All chains · normalized to USD
+            BNB Chain · normalized to USD
             {!loading && sorted.length > 0 && (
               <> · {sorted.length} token{sorted.length === 1 ? '' : 's'}</>
             )}
@@ -154,20 +153,6 @@ export default function WalletPage({
       <BridgeInProgressBanner items={bridgeProgressItems} destUsdcBalance={destUsdcBalance} />
 
       <PendingDeposits actions={pendingDeposits} onBridge={onBridge} />
-
-      <CrossChainHoldingsBanner
-        holdings={sorted}
-        pendingCount={bridgeableCount}
-        bridgeInProgress={bridgeInProgress}
-        onBridge={onBridge}
-      />
-
-      <BscWithdrawBridgeBanner
-        holdings={sorted}
-        pendingCount={bridgeableCount}
-        bridgeInProgress={bridgeInProgress}
-        onBridge={onBridge}
-      />
 
       {!isEmpty && !allDustHidden && (
         <div className="card overflow-hidden">
@@ -268,128 +253,6 @@ export default function WalletPage({
           }}
         />
       )}
-    </div>
-  )
-}
-
-function BscWithdrawBridgeBanner({
-  holdings, pendingCount, bridgeInProgress, onBridge,
-}: {
-  holdings: PortfolioItem[]
-  pendingCount: number
-  bridgeInProgress: boolean
-  onBridge: (action: DepositAction) => void
-}) {
-  if (pendingCount > 0 || bridgeInProgress) return null
-
-  const stable = holdings.find(h => {
-    const sym = String(h.symbol ?? '').toUpperCase()
-    const chain = String(h.chain ?? '')
-    return chain === 'bsc-mainnet'
-      && (sym === 'USDC' || sym === 'USDT')
-      && parseFloat(String(h.balance ?? 0)) > 0
-  })
-  if (!stable) return null
-
-  const sym = String(stable.symbol ?? 'USDC')
-  const amount = String(stable.balance ?? '0')
-
-  return (
-    <div className="card overflow-hidden border-amber-500/25">
-      <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="flex-1 min-w-0">
-          <p className="text-ink-primary text-sm font-medium">
-            {amount} {sym} on BNB Chain
-          </p>
-          <p className="text-ink-muted text-xs mt-0.5">
-            BNB Chain signing is limited — bridge to Ethereum to trade or withdraw (gas sponsored).
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onBridge({
-            id: 0,
-            evmAddress: '',
-            sourceChain: 'bsc-mainnet',
-            destChain: TARGET_TRADE_CHAIN,
-            symbol: sym,
-            amount,
-            amountRaw: null,
-            txId: null,
-            actionType: 'bridge',
-            status: 'ready',
-            bridgeUrl: null,
-            message: null,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          })}
-          className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all shrink-0"
-        >
-          Bridge to Ethereum
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function CrossChainHoldingsBanner({
-  holdings, pendingCount, bridgeInProgress, onBridge,
-}: {
-  holdings: PortfolioItem[]
-  pendingCount: number
-  bridgeInProgress: boolean
-  onBridge: (action: DepositAction) => void
-}) {
-  if (pendingCount > 0 || bridgeInProgress) return null
-
-  const stable = holdings.find(h => {
-    const sym = String(h.symbol ?? '').toUpperCase()
-    const chain = String(h.chain ?? '')
-    return chain !== TARGET_TRADE_CHAIN
-      && chain !== 'bsc-mainnet'
-      && (sym === 'USDC' || sym === 'USDT')
-      && parseFloat(String(h.balance ?? 0)) > 0
-  })
-  if (!stable) return null
-
-  const sym = String(stable.symbol ?? 'USDC')
-  const chain = String(stable.chain ?? 'base-mainnet')
-  const amount = String(stable.balance ?? '0')
-
-  return (
-    <div className="card overflow-hidden border-primary/20">
-      <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="flex-1 min-w-0">
-          <p className="text-ink-primary text-sm font-medium">
-            {amount} {sym} on {chainLabel(chain)}
-          </p>
-          <p className="text-ink-muted text-xs mt-0.5">
-            Bridge to Ethereum to trade stocks — takes a few minutes after signing.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onBridge({
-            id: 0,
-            evmAddress: '',
-            sourceChain: chain,
-            destChain: TARGET_TRADE_CHAIN,
-            symbol: sym,
-            amount,
-            amountRaw: null,
-            txId: null,
-            actionType: 'bridge',
-            status: 'ready',
-            bridgeUrl: null,
-            message: null,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          })}
-          className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all shrink-0"
-        >
-          Bridge now
-        </button>
-      </div>
     </div>
   )
 }

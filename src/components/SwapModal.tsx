@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { decrypt } from '../lib/crypto'
-import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession, fetchPortfolioAllChains } from '../lib/api'
+import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession, fetchPortfolio } from '../lib/api'
 import type { SwapQuoteResponse } from '../types'
 import { getEvmAddress, getSolanaAddress } from '../lib/wallets'
 import { getAssetLabel } from '../lib/logos'
@@ -85,7 +85,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
 
   useEffect(() => {
     if (side !== 'sell' || stock.sector !== 'xStocks' || !evmAddress) return
-    void fetchPortfolioAllChains(evmAddress).then(data => {
+    void fetchPortfolio(evmAddress, stock.chain).then(data => {
       const holding = data.portfolio.find(
         p => p.symbol === stock.symbol
           && p.chain === stock.chain

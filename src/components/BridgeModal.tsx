@@ -38,7 +38,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   const destChain = action.destChain ?? quote?.destChain ?? TARGET_TRADE_CHAIN
   const destLabel = chainLabel(destChain)
   const isBscSource = action.sourceChain === 'bsc-mainnet'
-  const modalTitle = destChain === TARGET_TRADE_CHAIN ? 'Bridge to Ethereum' : `Bridge to ${destLabel}`
+  const modalTitle = destChain === TARGET_TRADE_CHAIN ? 'Bridge to BNB Chain' : `Bridge to ${destLabel}`
   const blockDismiss = executing && !submitted
 
   useEffect(() => {

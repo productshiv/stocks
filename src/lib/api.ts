@@ -124,10 +124,13 @@ export async function markNotificationsRead(
   }
 }
 
-export async function fetchDepositActions(address: string): Promise<DepositActionsResponse> {
-  return apiFetch<DepositActionsResponse>(
-    `/api/deposits/actions?address=${encodeURIComponent(address)}`,
-  )
+export async function fetchDepositActions(
+  address: string,
+  scope: 'trade' | 'all' = 'trade',
+): Promise<DepositActionsResponse> {
+  const params = new URLSearchParams({ address })
+  if (scope === 'all') params.set('scope', 'all')
+  return apiFetch<DepositActionsResponse>(`/api/deposits/actions?${params}`)
 }
 
 export async function checkBridgeProgress(

@@ -1,32 +1,17 @@
 import {
-  type Eip155TransactionResult,
   type TatumWalletsSdk,
   type WalletChain,
   WalletsApiError,
 } from '@tatumio/wallet-sdk'
-import { mintLegacySigningToken, resolveClientSigningToken } from './walletRehydrate.js'
+import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
 import { ensureGasSponsorship, formatGasSponsorshipHint } from './gasSponsorship.js'
 import { withTimeout } from './timeout.js'
-import {
-  erc20Decimals,
-  erc20TransferCalldata,
-  humanAmountToRaw,
-  nativeBalanceWei,
-  portalSignRpcUrl,
-  tatumRpcUrl,
-  waitForReceipt,
-} from './evmRpc.js'
+import { tatumRpcUrl } from './evmRpc.js'
 import { walletChainForId } from './walletChains.js'
 import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { toPortalEthSignParams } from './swapNormalize.js'
-
-/** BSC gasless AA is not supported by Tatum Portal — user pays BNB. */
-const BSC_SPONSOR_GAS = false
-/** ~0.00001 BNB — enough for a typical ERC-20 transfer on BSC. */
-const MIN_BNB_WEI = 10_000_000_000_000n
 
 export interface WithdrawRequest {
   chain: string
@@ -51,14 +36,13 @@ function tokenContract(chain: string, token: string): string | null {
 
 function evmWalletAddress(record: ClientRecord, override?: string): string {
   return override
-    ?? record.addresses?.['ethereum-mainnet']
     ?? record.addresses?.['bsc-mainnet']
+    ?? record.addresses?.['ethereum-mainnet']
     ?? ''
 }
 
-function parseTxHash(data: unknown): string {
-  const hash = typeof data === 'string' ? data : String(data ?? '')
-  return hash.replace(/^"(.*)"$/, '$1')
+function buildTokenArg(token: string): string {
+  return token === 'NATIVE' ? 'NATIVE' : token
 }
 
 function portalErrorText(err: unknown): string {
@@ -69,240 +53,6 @@ function portalErrorText(err: unknown): string {
     return body ? `${err.message}: ${body}` : err.message
   }
   return err instanceof Error ? err.message : String(err)
-}
-
-function isBscAaRelayError(err: unknown): boolean {
-  const msg = portalErrorText(err)
-  return msg.includes('Alchemy URL not found')
-    || msg.includes('TX_BUILD_FAILED')
-    || msg.includes('Failed to create user operation')
-}
-
-function buildTokenArg(token: string): string {
-  return token === 'NATIVE' ? 'NATIVE' : token
-}
-
-async function signBuiltBscTx(opts: {
-  client: ReturnType<TatumWalletsSdk['initClient']>
-  walletChain: WalletChain
-  chain: string
-  share: string
-  apiKey: string
-  built: Eip155TransactionResult
-  label: string
-}): Promise<string> {
-  const tx = opts.built.transaction
-  if (!tx?.to) throw new Error('Portal did not build a withdrawal transaction')
-
-  const normalized = {
-    to: tx.to,
-    data: tx.data?.startsWith('0x') ? tx.data : `0x${tx.data ?? ''}`,
-    value: tx.value ?? '0',
-    chainId: 56,
-  }
-  const txParams = toPortalEthSignParams(normalized)
-  const rpcUrl = portalSignRpcUrl(opts.chain, opts.apiKey)
-
-  const result = await withTimeout(90_000, opts.label, () => opts.client.sign({
-    body: {
-      method: 'eth_sendTransaction',
-      params: txParams,
-      share: opts.share,
-      chainId: opts.walletChain,
-      to: txParams.to,
-      rpcUrl,
-      sponsorGas: false,
-    },
-  }))
-
-  const transactionHash = parseTxHash(result.data)
-  if (!transactionHash || transactionHash === '0x' || transactionHash.length < 10) {
-    throw new Error('Withdraw did not return a transaction hash')
-  }
-  await waitForReceipt(opts.chain, opts.apiKey, transactionHash, 90_000)
-  return transactionHash
-}
-
-async function signManualBscTx(opts: {
-  client: ReturnType<TatumWalletsSdk['initClient']>
-  walletChain: WalletChain
-  chain: string
-  share: string
-  apiKey: string
-  token: string
-  body: WithdrawRequest
-  label: string
-}): Promise<string> {
-  let tx
-  if (opts.token === 'NATIVE') {
-    const valueWei = humanAmountToRaw(opts.body.amount, 18)
-    tx = { to: opts.body.toAddress, data: '0x', value: valueWei.toString(), chainId: 56 }
-  } else {
-    const decimals = await erc20Decimals(opts.chain, opts.apiKey, opts.token)
-    const amountRaw = humanAmountToRaw(opts.body.amount, decimals)
-    tx = {
-      to: opts.token,
-      data: erc20TransferCalldata(opts.body.toAddress, amountRaw),
-      value: '0',
-      chainId: 56,
-    }
-  }
-
-  const txParams = toPortalEthSignParams(tx)
-  const rpcUrl = portalSignRpcUrl(opts.chain, opts.apiKey)
-
-  const result = await withTimeout(90_000, opts.label, () => opts.client.sign({
-    body: {
-      method: 'eth_sendTransaction',
-      params: txParams,
-      share: opts.share,
-      chainId: opts.walletChain,
-      to: txParams.to,
-      rpcUrl,
-      sponsorGas: false,
-    },
-  }))
-
-  const transactionHash = parseTxHash(result.data)
-  if (!transactionHash || transactionHash === '0x' || transactionHash.length < 10) {
-    throw new Error('Withdraw did not return a transaction hash')
-  }
-  await waitForReceipt(opts.chain, opts.apiKey, transactionHash, 90_000)
-  return transactionHash
-}
-
-async function tryBscWithdrawWithToken(opts: {
-  sdk: TatumWalletsSdk
-  record: ClientRecord
-  walletChain: WalletChain
-  chain: string
-  share: string
-  apiKey: string
-  walletAddress: string
-  token: string
-  body: WithdrawRequest
-  signingToken: string
-  mode: 'legacy' | 'aa'
-}): Promise<string> {
-  const { sdk, walletChain, chain, share, apiKey, token, body, signingToken, mode } = opts
-  const client = sdk.initClient({ token: signingToken })
-  const tokenArg = buildTokenArg(token)
-
-  console.log(`[withdraw] BSC attempt mode=${mode} token=${tokenArg.slice(0, 10)}…`)
-
-  try {
-    const built = await client.buildTransaction({
-      path: { chain: walletChain },
-      body: {
-        to: body.toAddress,
-        token: tokenArg,
-        amount: body.amount,
-      },
-    }) as Eip155TransactionResult
-
-    return await signBuiltBscTx({
-      client,
-      walletChain,
-      chain,
-      share,
-      apiKey,
-      built,
-      label: `Withdraw (${mode} build)`,
-    })
-  } catch (buildErr) {
-    if (!isBscAaRelayError(buildErr)) throw buildErr
-    console.warn(`[withdraw] BSC buildTransaction failed (${mode}):`, portalErrorText(buildErr).slice(0, 200))
-  }
-
-  try {
-    const hash = await client.sendAssets({
-      body: {
-        share,
-        chain: walletChain,
-        to: body.toAddress,
-        token: tokenArg,
-        amount: body.amount,
-        rpcUrl: tatumRpcUrl(chain, apiKey),
-        sponsorGas: false,
-      },
-    }).then(r => {
-      const h = r.transactionHash
-      if (!h) throw new Error('Withdraw did not return a transaction hash')
-      return h
-    })
-    await waitForReceipt(chain, apiKey, hash, 90_000)
-    return hash
-  } catch (sendErr) {
-    if (!isBscAaRelayError(sendErr)) throw sendErr
-    console.warn(`[withdraw] BSC sendAssets failed (${mode}):`, portalErrorText(sendErr).slice(0, 200))
-  }
-
-  return signManualBscTx({
-    client,
-    walletChain,
-    chain,
-    share,
-    apiKey,
-    token,
-    body,
-    label: `Withdraw (${mode} manual)`,
-  })
-}
-
-/** BSC: legacy MPC session + buildTransaction to avoid broken AA relay on chain 56. */
-async function executeBscWithdraw(opts: {
-  sdk: TatumWalletsSdk
-  record: ClientRecord
-  walletChain: WalletChain
-  chain: string
-  share: string
-  apiKey: string
-  walletAddress: string
-  token: string
-  body: WithdrawRequest
-}): Promise<string> {
-  const { sdk, record, walletChain, chain, share, apiKey, walletAddress, token, body } = opts
-
-  const bnb = await nativeBalanceWei(chain, apiKey, walletAddress)
-  if (bnb < MIN_BNB_WEI) {
-    const have = Number(bnb) / 1e18
-    throw new Error(
-      `Not enough BNB for gas — you have ${have.toFixed(6)} BNB but need about 0.00001 BNB. `
-      + 'Send a little more BNB to your wallet on BNB Chain, then retry.',
-    )
-  }
-
-  console.log(`[withdraw] BSC bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}…`)
-
-  const attempts: Array<{ mode: 'legacy' | 'aa'; token: string }> = [
-    { mode: 'legacy', token: await mintLegacySigningToken(sdk, record.id) },
-    { mode: 'aa', token: await resolveClientSigningToken(sdk, record) },
-  ]
-
-  let lastErr: unknown
-  for (const attempt of attempts) {
-    try {
-      const hash = await tryBscWithdrawWithToken({
-        sdk,
-        record,
-        walletChain,
-        chain,
-        share,
-        apiKey,
-        walletAddress,
-        token,
-        body,
-        signingToken: attempt.token,
-        mode: attempt.mode,
-      })
-      return hash
-    } catch (err) {
-      lastErr = err
-      console.warn(`[withdraw] BSC ${attempt.mode} path failed:`, portalErrorText(err).slice(0, 240))
-    }
-  }
-
-  throw lastErr ?? new Error('BNB Chain withdrawal failed')
 }
 
 export async function executeWithdraw(opts: {
@@ -321,20 +71,6 @@ export async function executeWithdraw(opts: {
 
   const walletAddress = evmWalletAddress(record, opts.walletAddress)
   if (!walletAddress) throw new Error('Wallet address not found — unlock your wallet and try again')
-
-  if (chain === 'bsc-mainnet' && !BSC_SPONSOR_GAS) {
-    return executeBscWithdraw({
-      sdk,
-      record,
-      walletChain,
-      chain,
-      share,
-      apiKey,
-      walletAddress,
-      token,
-      body,
-    })
-  }
 
   await ensureGasSponsorship(sdk, chain)
 
@@ -400,12 +136,8 @@ export function formatWithdrawError(err: unknown): string {
   const gasHint = formatGasSponsorshipHint(err)
   const portal = portalErrorText(err)
 
-  if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
-    return 'BNB Chain signing relay is not available for this wallet (Tatum\'s AA bundler has no BSC endpoint). '
-      + 'Use Export private key → Rescue USDC to MetaMask, or bridge from Base after moving funds there another way.'
-  }
   if (portal.includes('insufficient funds') || portal.includes('insufficient balance')) {
-    return 'Not enough BNB to cover gas for this withdrawal — your token balance is fine, but add a bit more BNB.'
+    return 'Not enough balance for this withdrawal — check your token amount and try again.'
   }
 
   if (err instanceof WalletsApiError) {

@@ -19,6 +19,7 @@ import { useNotifications } from './hooks/useNotifications'
 import { useUI } from './contexts/UIContext'
 import { pageForNav, NAV_TO_PAGE, type NavKey } from './lib/nav'
 import { getEvmAddress, getSolanaAddress } from './lib/wallets'
+import { LEGACY_DEPOSIT_SOURCE_CHAINS } from './lib/chains'
 import { useDepositActions } from './hooks/useDepositActions'
 import { dispatchDepositRefresh, dispatchBridgeProgressRefresh } from './lib/depositEvents'
 import type { DepositAction } from './types'
@@ -67,7 +68,9 @@ function AppInner() {
   const { actions: pendingDeposits, refresh: refreshDeposits } = useDepositActions(evmAddress)
 
   const bridgeableDeposits = pendingDeposits.filter(
-    a => a.sourceChain !== 'solana-mainnet' && a.status !== 'completed' && a.status !== 'bridging',
+    a => !LEGACY_DEPOSIT_SOURCE_CHAINS.has(a.sourceChain)
+      && a.status !== 'completed'
+      && a.status !== 'bridging',
   )
 
   useEffect(() => {
@@ -153,7 +156,6 @@ function AppInner() {
                   <WalletPage
                     onDeposit={() => setDepositOpen(true)}
                     pendingDeposits={bridgeableDeposits.filter(a => isBridgeDismissed(a.id) || a.status === 'failed')}
-                    bridgeableCount={bridgeableDeposits.length}
                     onBridge={setBridgeAction}
                   />
                 )}

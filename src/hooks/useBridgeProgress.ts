@@ -66,7 +66,7 @@ export function useBridgeProgress(evmAddress: string | undefined) {
         symbol: local.symbol,
         amount: local.amount,
         sourceTxHash: local.sourceTxHash,
-        message: `Moving ~${local.amount} ${local.symbol} to ${chainLabel(local.destChain ?? 'base-mainnet')}…`,
+        message: `Moving ~${local.amount} ${local.symbol} to ${chainLabel(local.destChain ?? TARGET_TRADE_CHAIN)}…`,
         startedAt: local.startedAt,
       },
     ]

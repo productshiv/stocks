@@ -115,6 +115,24 @@ export function humanAmountToRaw(amount: string, decimals: number): bigint {
   return BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(padded || '0')
 }
 
+export async function estimateEvmGasFee(
+  chain: string,
+  apiKey: string,
+  tx: { from: string; to: string; data?: string; value?: string },
+): Promise<{ gasLimit: bigint; gasPrice: bigint; feeWei: bigint; feeNative: number }> {
+  const gasHex = await rpcRequest<string>(chain, apiKey, 'eth_estimateGas', [{
+    from: tx.from,
+    to: tx.to,
+    data: tx.data ?? '0x',
+    value: tx.value ?? '0x0',
+  }])
+  const gasLimit = parseUintHex(gasHex)
+  const gasPriceHex = await rpcRequest<string>(chain, apiKey, 'eth_gasPrice', [])
+  const gasPrice = parseUintHex(gasPriceHex)
+  const feeWei = gasLimit * gasPrice
+  return { gasLimit, gasPrice, feeWei, feeNative: rawToHuman(feeWei, 18) }
+}
+
 export async function simulateTransaction(
   chain: string,
   apiKey: string,

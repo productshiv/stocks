@@ -1,10 +1,10 @@
-import { WalletChain } from '@tatumio/wallet-sdk'
+import { WalletChain, getWalletChainConfig } from '@tatumio/wallet-sdk'
 
-/** BSC is EVM but not yet in @tatumio/wallet-sdk WalletChain enum — CAIP-2 id still works with Portal. */
-export const BSC_WALLET_CHAIN = 'eip155:56' as WalletChain
+/** @deprecated Use WalletChain.BSC_MAINNET — kept for existing imports. */
+export const BSC_WALLET_CHAIN = WalletChain.BSC_MAINNET
 
 const WALLET_CHAIN_BY_ID: Record<string, WalletChain> = {
-  'bsc-mainnet': BSC_WALLET_CHAIN,
+  'bsc-mainnet': WalletChain.BSC_MAINNET,
   'base-mainnet': WalletChain.BASE_MAINNET,
   'ethereum-mainnet': WalletChain.ETHEREUM_MAINNET,
   'arb-one-mainnet': WalletChain.ARBITRUM_MAINNET,
@@ -22,23 +22,13 @@ const FALLBACK_CHAIN_ID: Record<string, number> = {
 }
 
 export function walletChainForId(chain: string): WalletChain {
-  return WALLET_CHAIN_BY_ID[chain] ?? BSC_WALLET_CHAIN
+  return WALLET_CHAIN_BY_ID[chain] ?? WalletChain.BSC_MAINNET
 }
 
 export function evmChainId(chain: string): number {
   return FALLBACK_CHAIN_ID[chain] ?? 56
 }
 
-/** Tatum REST / gateway network slug (SDK WALLET_CHAINS omits BSC). */
-export const TATUM_NETWORK_BY_CHAIN: Record<string, string> = {
-  'bsc-mainnet': 'bsc-mainnet',
-  'base-mainnet': 'base-mainnet',
-  'ethereum-mainnet': 'ethereum-mainnet',
-  'arb-one-mainnet': 'arbitrum-one-mainnet',
-  'polygon-mainnet': 'polygon-mainnet',
-  'monad-mainnet': 'monad-mainnet',
-}
-
 export function tatumNetworkSlug(chain: string): string {
-  return TATUM_NETWORK_BY_CHAIN[chain] ?? 'bsc-mainnet'
+  return getWalletChainConfig(walletChainForId(chain)).tatumNetwork
 }

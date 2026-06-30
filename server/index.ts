@@ -58,6 +58,7 @@ import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
+import { estimateEvmGasFee } from './evmRpc.js'
 import { completeWalletExport, runExportPrepareInBackground, mintExportSessionToken } from './walletExport.js'
 import { createExportPrepareJob, getExportPrepareJob } from './exportJobs.js'
 import { createWalletBackupShares, markSigningSharesStoredClient, registerPortalBackupShares, registerPortalBackupForClient, retrofitBackupFromSigningShares, retrofitAndRegisterBackupShares } from './walletBackup.js'
@@ -443,6 +444,35 @@ app.get('/api/health', (_req, res) => {
   })
 })
 
+// GET /api/wallet/gas-estimate?chain=bsc-mainnet&from=0x...&to=0x...
+app.get('/api/wallet/gas-estimate', async (req, res) => {
+  const { from, to, chain = TARGET_TRADE_CHAIN, data, value } = req.query as Record<string, string>
+  if (!from || !to || !/^0x[a-fA-F0-9]{40}$/.test(from) || !/^0x[a-fA-F0-9]{40}$/.test(to)) {
+    res.status(400).json({ error: 'from and to (0x addresses) are required' }); return
+  }
+  if (!TATUM_API_KEY) {
+    res.status(503).json({ error: 'Gas estimation unavailable' }); return
+  }
+  try {
+    const estimate = await estimateEvmGasFee(chain, TATUM_API_KEY, {
+      from,
+      to,
+      data: data ?? undefined,
+      value: value ?? undefined,
+    })
+    res.json({
+      chain,
+      gasLimit: estimate.gasLimit.toString(),
+      gasPrice: estimate.gasPrice.toString(),
+      feeWei: estimate.feeWei.toString(),
+      feeNative: estimate.feeNative,
+      sponsored: true,
+    })
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Gas estimation failed' })
+  }
+})
+
 // POST /api/webhooks/tatum — Tatum notification webhook (deposits, transfers)
 app.post('/api/webhooks/tatum', async (req, res) => {
   try {
@@ -589,14 +619,15 @@ app.post('/api/notifications/read', async (req, res) => {
   res.json({ ok: true, unreadCount: await notificationStore.unreadCount(watch) })
 })
 
-// GET /api/deposits/actions?address=0x...
+// GET /api/deposits/actions?address=0x...&scope=trade|all
 app.get('/api/deposits/actions', async (req, res) => {
-  const { address } = req.query as Record<string, string>
+  const { address, scope } = req.query as Record<string, string>
   if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
     res.status(400).json({ error: 'address query param is required' }); return
   }
+  const listScope = scope === 'all' ? 'all' : 'trade'
   try {
-    let actions = await listDepositActions(address)
+    let actions = await listDepositActions(address, listScope)
     if (TATUM_API_KEY) {
       actions = await reconcileDepositActions({
         evmAddress: address,

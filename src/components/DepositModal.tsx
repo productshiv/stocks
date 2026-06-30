@@ -1,12 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import {
-  ALL_DEPOSIT_CHAINS,
-  SOLANA_CHAIN,
+  ACTIVE_DEPOSIT_CHAINS,
   DEPOSIT_ASSETS,
   TARGET_TRADE_CHAIN,
 } from '../lib/chains'
-import { getEvmAddress, getSolanaAddress } from '../lib/wallets'
+import { getEvmAddress } from '../lib/wallets'
 import { CHAIN_LOGOS, CRYPTO_LOGOS } from '../lib/logos'
 
 interface DepositModalProps {
@@ -21,9 +20,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
   const [copied, setCopied] = useState(false)
 
   const evmAddress = getEvmAddress(wallets)
-  const solanaAddress = getSolanaAddress(wallets)
-  const isSolana = selectedChain === SOLANA_CHAIN.id
-  const depositAddress = isSolana ? solanaAddress : evmAddress
+  const depositAddress = evmAddress
 
   useEffect(() => {
     onEnableTracking?.()
@@ -48,7 +45,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
         <div className="flex items-center justify-between px-6 py-4 border-b border-hairline sticky top-0 bg-surface-card/95 backdrop-blur-xl z-10">
           <div>
             <h2 className="text-ink-primary font-bold text-lg font-display">Add Money</h2>
-            <p className="text-ink-muted text-xs mt-0.5">Deposit on any supported chain</p>
+            <p className="text-ink-muted text-xs mt-0.5">Deposit USDC on BNB Chain to trade</p>
           </div>
           <button
             onClick={onClose}
@@ -63,7 +60,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
           <div>
             <p className="text-ink-secondary text-xs font-medium mb-2">Supported networks</p>
             <div className="flex flex-wrap gap-1.5">
-              {ALL_DEPOSIT_CHAINS.map(chain => (
+              {ACTIVE_DEPOSIT_CHAINS.map(chain => (
                 <button
                   key={chain.id}
                   type="button"
@@ -81,29 +78,22 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
                 </button>
               ))}
             </div>
-            {!isSolana && (
-              <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
-                Deposit USDC on Ethereum to trade stocks. Other EVM chains can be bridged to Ethereum.
-              </p>
-            )}
-            {isSolana && !solanaAddress && (
-              <p className="text-amber-500/90 text-[11px] mt-2">
-                Solana address not available yet — recreate your wallet or sign in again to provision Solana.
-              </p>
-            )}
+            <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
+              Deposit USDC on BNB Chain to trade stocks. Other networks can be bridged in-app (gas sponsored).
+            </p>
           </div>
 
           {/* Supported assets */}
           <div>
             <p className="text-ink-secondary text-xs font-medium mb-3">Accepted assets</p>
             <div className="grid grid-cols-2 gap-2">
-              {DEPOSIT_ASSETS.filter(a => isSolana ? a.symbol === 'USDC' || a.symbol === 'SOL' : a.symbol !== 'SOL').map(asset => (
+              {DEPOSIT_ASSETS.filter(a => a.symbol !== 'SOL').map(asset => (
                 <div
                   key={asset.symbol}
                   className="flex items-center gap-2.5 bg-surface-raised border border-surface-border rounded-xl px-3 py-2.5"
                 >
                   <img
-                    src={asset.symbol === 'SOL' ? CHAIN_LOGOS['solana-mainnet'] : (CRYPTO_LOGOS[asset.symbol] ?? '')}
+                    src={CRYPTO_LOGOS[asset.symbol] ?? ''}
                     alt={asset.symbol}
                     className="w-7 h-7 rounded-full object-cover"
                   />
@@ -119,7 +109,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
           {/* Address */}
           <div className="bg-surface-raised border border-surface-border rounded-xl p-4 space-y-3">
             <p className="text-ink-secondary text-xs">
-              Your {ALL_DEPOSIT_CHAINS.find(c => c.id === selectedChain)?.label} deposit address
+              Your {ACTIVE_DEPOSIT_CHAINS.find(c => c.id === selectedChain)?.label ?? 'Ethereum'} deposit address
             </p>
             <div className="bg-surface-muted rounded-lg px-3 py-2.5 border border-surface-border min-h-[3rem] flex items-center">
               {depositAddress ? (
@@ -153,7 +143,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
             <span>{trackingEnabled ? '✓' : '◌'}</span>
             <span>
               {trackingEnabled
-                ? 'Deposit tracking on all networks — we\'ll notify you when funds arrive'
+                ? 'Deposit tracking on — we\'ll notify you when USDC arrives on BNB Chain'
                 : 'Setting up multi-chain deposit tracking…'}
             </span>
           </div>

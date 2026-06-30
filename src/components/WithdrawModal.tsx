@@ -145,14 +145,11 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
     setError('')
     try {
       const enc = walletBackup.encryptedShares.secp256k1
-      const encEd = walletBackup.encryptedShares.ed25519
       if (!enc) throw new Error('Signing key not available')
       const share = await decrypt(enc, password)
-      const ed25519Share = encEd ? await decrypt(encEd, password) : undefined
       const result = await executeWithdraw({
         clientId: walletBackup.clientId,
         share,
-        ed25519Share,
         chain,
         token: holding?.tokenAddress ? String(holding.tokenAddress) : symbol,
         amount,
@@ -326,18 +323,20 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
             </div>
           )}
 
-          {(isBscStable || chain === 'bsc-mainnet') && onBridge && !error && (
-            <div className="rounded-xl border border-hairline bg-surface-raised/50 px-3 py-2.5 space-y-2">
+          {(isBscStable || chain === 'bsc-mainnet') && !error && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2.5 space-y-2">
               <p className="text-ink-muted text-[11px] leading-relaxed">
-                BNB Chain withdrawals use a small amount of BNB from your balance for gas. To withdraw on Ethereum with sponsored gas instead, bridge first.
+                Gasless wallets cannot withdraw from BNB Chain in-app today — Tatum&apos;s BSC signer is not enabled,
+                and Pimlico cannot guess their smart-wallet type. Ask Tatum to enable eip155:56, or bridge to Ethereum
+                (if bridge signing works) and withdraw there.
               </p>
-              {isBscStable && (
+              {isBscStable && onBridge && (
                 <button
                   type="button"
                   onClick={openBridgeToBase}
                   className="w-full text-center text-xs font-semibold px-4 py-2 rounded-xl border border-primary/30 text-accent hover:bg-primary-muted transition-all"
                 >
-                  Bridge to Ethereum
+                  Try bridge to Ethereum
                 </button>
               )}
             </div>
@@ -345,7 +344,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
 
           <p className="text-ink-muted text-[11px] leading-relaxed">
             {chain === 'bsc-mainnet'
-              ? `BNB Chain withdrawals need a tiny amount of BNB for gas (you have ${formatBalance(bnbBalanceOnChain(holdings, chain), 6)} BNB). Double-check the destination — withdrawals cannot be reversed.`
+              ? 'BNB Chain withdraw is unlikely to succeed for gasless wallets until Tatum enables BSC signing. Double-check the destination — withdrawals cannot be reversed.'
               : `Gas is sponsored on ${chainLabel(chain)}. Double-check the destination — withdrawals cannot be reversed.`}
           </p>
 

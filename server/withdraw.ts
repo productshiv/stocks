@@ -22,7 +22,7 @@ import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { toPortalEthSignParams } from './swapNormalize.js'
-import { executeBscBundlerWithdraw, pimlicoBundlerConfigured } from './bscBundlerWithdraw.js'
+import { BSC_AA_WITHDRAW_BLOCKED, isPortalBundlerError } from './bscAaBlocked.js'
 
 export interface WithdrawRequest {
   chain: string
@@ -259,14 +259,13 @@ async function tryBscWithdrawWithToken(opts: {
   throw lastErr ?? new Error('BNB Chain withdrawal failed')
 }
 
-/** BSC: Pimlico userOp (AA wallets) or legacy Portal EOA session. */
+/** BSC: legacy EOA Portal signing, or blocked for AA smart wallets. */
 async function executeBscWithdraw(opts: {
   sdk: TatumWalletsSdk
   record: ClientRecord
   walletChain: WalletChain
   chain: string
   share: string
-  ed25519Share?: string
   apiKey: string
   walletAddress: string
   token: string
@@ -285,30 +284,9 @@ async function executeBscWithdraw(opts: {
 
   const aaToken = await resolveClientSigningToken(sdk, record)
   const details = await sdk.initClient({ token: aaToken }).getClientDetails()
-  const isAa = Boolean(details.isAccountAbstracted)
-
-  if (isAa) {
-    if (!opts.ed25519Share) {
-      throw new Error('Unlock your wallet with password and retry (both signing shares are required on BNB Chain).')
-    }
-    if (!pimlicoBundlerConfigured()) {
-      throw new Error(
-        'Your funds are on a BNB Chain smart wallet. Portal\'s BSC signing relay is not enabled — '
-        + 'set PIMLICO_API_KEY on the server, or use Export private key → Rescue USDC.',
-      )
-    }
-    console.log(`[withdraw] BSC AA smart-wallet → Pimlico bundler + Tatum RPC bnb=${Number(bnb) / 1e18}`)
-    return executeBscBundlerWithdraw({
-      sdk,
-      clientId: record.id,
-      secp256k1SigningShare: share,
-      ed25519SigningShare: opts.ed25519Share,
-      smartWalletAddress: walletAddress,
-      token,
-      toAddress: body.toAddress,
-      amount: body.amount,
-      apiKey,
-    })
+  if (details.isAccountAbstracted) {
+    console.warn(`[withdraw] BSC AA smart-wallet blocked wallet=${walletAddress.slice(0, 10)}… bnb=${Number(bnb) / 1e18}`)
+    throw new Error(BSC_AA_WITHDRAW_BLOCKED)
   }
 
   console.log(`[withdraw] BSC legacy EOA bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}…`)
@@ -340,7 +318,6 @@ export async function executeWithdraw(opts: {
   walletChain: WalletChain
   chain: string
   share: string
-  ed25519Share?: string
   apiKey: string
   body: WithdrawRequest
   walletAddress?: string
@@ -362,7 +339,6 @@ export async function executeWithdraw(opts: {
       walletChain,
       chain,
       share,
-      ed25519Share: opts.ed25519Share,
       apiKey,
       walletAddress,
       token,
@@ -408,7 +384,6 @@ export async function runWithdrawInBackground(opts: {
   walletChain: WalletChain
   chain: string
   share: string
-  ed25519Share?: string
   apiKey: string
   body: WithdrawRequest
   walletAddress?: string
@@ -440,9 +415,8 @@ export function formatWithdrawError(err: unknown): string {
   const gasHint = formatGasSponsorshipHint(err)
   const portal = portalErrorText(err)
 
-  if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
-    return 'BNB Chain smart-wallet signing is not available via Portal (no BSC bundler). '
-      + 'The server should use Pimlico + Tatum RPC — ensure PIMLICO_API_KEY is set, or Export private key → Rescue USDC.'
+  if (isPortalBundlerError(portal)) {
+    return BSC_AA_WITHDRAW_BLOCKED
   }
   if (portal.includes('insufficient funds') || portal.includes('insufficient balance')) {
     return 'Not enough BNB to cover gas for this withdrawal — your token balance is fine, but add a bit more BNB.'

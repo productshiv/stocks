@@ -14,6 +14,16 @@ export function tatumRpcUrl(chain: string, apiKey: string): string {
   return `https://${network}.gateway.tatum.io/${apiKey}`
 }
 
+/** Portal-managed RPC for AA user-op builder (bundler). */
+export function portalRpcUrl(chain: string): string {
+  const walletChain = walletChainForId(chain)
+  if (walletChain.startsWith('eip155:')) {
+    const [ns, ref] = walletChain.split(':')
+    return `https://api.portalhq.io/rpc/v1/${ns}/${ref}`
+  }
+  return `https://api.portalhq.io/rpc/v1/${walletChain.replace(':', '/')}`
+}
+
 /** Portal enclave sign/sendAssets — Tatum gateway (same as working Ethereum path). */
 export function portalSignRpcUrl(chain: string, apiKey: string): string {
   return tatumRpcUrl(chain, apiKey)

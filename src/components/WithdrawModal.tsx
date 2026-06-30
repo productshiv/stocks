@@ -315,9 +315,11 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
                   Bridge stablecoins to Ethereum, or ask an admin to export the wallet key from the Admin vault.
                 </p>
               )}
-              {error.includes('Base') && !error.includes('Bridge to Base') && !error.includes('Rescue USDC') && (
+              {error.includes('eip155:56') && (
                 <p className="text-ink-muted text-xs leading-relaxed px-1">
-                  Tip: open Portfolio → use Bridge to Base on your BNB Chain balance, then withdraw from Base.
+                  This is a Tatum Portal configuration issue — not your balance or password.
+                  Bridge out of BNB Chain will fail for the same reason until Tatum enables BSC AA on your custodian app.
+                  Ask an admin to export the wallet key from Admin vault as a temporary workaround.
                 </p>
               )}
             </div>

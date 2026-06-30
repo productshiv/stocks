@@ -7,7 +7,7 @@ import { mintLegacySigningToken, resolveClientSigningToken } from './walletRehyd
 import { type ClientRecord } from './walletStore.js'
 import { ensureGasSponsorship, formatGasSponsorshipHint } from './gasSponsorship.js'
 import { withTimeout } from './timeout.js'
-import { tatumRpcUrl } from './evmRpc.js'
+import { portalRpcUrl, tatumRpcUrl } from './evmRpc.js'
 import { walletChainForId } from './walletChains.js'
 import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
@@ -53,6 +53,27 @@ function portalErrorText(err: unknown): string {
 
 function buildTokenArg(token: string): string {
   return token === 'NATIVE' ? 'NATIVE' : token
+}
+
+function isBscPortalAaError(err: unknown): boolean {
+  const portal = portalErrorText(err)
+  return (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED'))
+    && (portal.includes('chainReferenceId 56') || portal.includes('eip155:56'))
+}
+
+interface WithdrawAttempt {
+  rpcUrl: string
+  sponsorGas: boolean
+  label: string
+}
+
+function bscAaWithdrawAttempts(chain: string, apiKey: string): WithdrawAttempt[] {
+  return [
+    { rpcUrl: tatumRpcUrl(chain, apiKey), sponsorGas: true, label: 'sponsored+tatum' },
+    { rpcUrl: tatumRpcUrl(chain, apiKey), sponsorGas: false, label: 'self-pay+tatum' },
+    { rpcUrl: portalRpcUrl(chain), sponsorGas: true, label: 'sponsored+portal-rpc' },
+    { rpcUrl: portalRpcUrl(chain), sponsorGas: false, label: 'self-pay+portal-rpc' },
+  ]
 }
 
 /** Same Portal AA path as Ethereum — SDK 0.4.0 BSC uses the same sendAssets + sponsorGas flow. */
@@ -105,27 +126,39 @@ export async function executeWithdraw(opts: {
     return hash
   }
 
-  const rpcUrl = tatumRpcUrl(chain, apiKey)
-  console.log(
-    `[withdraw] chain=${chain} token=${token === 'NATIVE' ? 'native' : token.slice(0, 10)}… `
-    + `sponsorGas=true aa=true rpc=tatum-gateway`,
-  )
+  const attempts: WithdrawAttempt[] = chain === 'bsc-mainnet'
+    ? bscAaWithdrawAttempts(chain, apiKey)
+    : [{ rpcUrl: tatumRpcUrl(chain, apiKey), sponsorGas: true, label: 'sponsored+tatum' }]
 
-  const result = await withTimeout(90_000, 'Withdraw', () => client.sendAssets({
-    body: {
-      share,
-      chain: walletChain,
-      to: body.toAddress,
-      token: buildTokenArg(token),
-      amount: body.amount,
-      rpcUrl,
-      sponsorGas: true,
-    },
-  }))
+  let lastErr: unknown
+  for (const attempt of attempts) {
+    console.log(
+      `[withdraw] chain=${chain} token=${token === 'NATIVE' ? 'native' : token.slice(0, 10)}… `
+      + `aa=true ${attempt.label}`,
+    )
+    try {
+      const result = await withTimeout(90_000, 'Withdraw', () => client.sendAssets({
+        body: {
+          share,
+          chain: walletChain,
+          to: body.toAddress,
+          token: buildTokenArg(token),
+          amount: body.amount,
+          rpcUrl: attempt.rpcUrl,
+          sponsorGas: attempt.sponsorGas,
+        },
+      }))
+      const hash = result.transactionHash
+      if (!hash) throw new Error('Withdraw did not return a transaction hash')
+      return hash
+    } catch (err) {
+      lastErr = err
+      console.warn(`[withdraw] ${attempt.label} failed:`, portalErrorText(err).slice(0, 240))
+      if (!isBscPortalAaError(err) && chain !== 'bsc-mainnet') throw err
+    }
+  }
 
-  const hash = result.transactionHash
-  if (!hash) throw new Error('Withdraw did not return a transaction hash')
-  return hash
+  throw lastErr ?? new Error('Withdraw failed')
 }
 
 export async function runWithdrawInBackground(opts: {
@@ -168,9 +201,10 @@ export function formatWithdrawError(err: unknown): string {
 
   if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
     if (portal.includes('chainReferenceId 56') || portal.includes('eip155:56')) {
-      return 'BNB Chain signing failed on Portal (eip155:56) while Ethereum works — '
-        + 'your Tatum/Portal environment likely has the ETH bundler enabled but not BSC yet. '
-        + 'Ask Tatum support to enable BSC account-abstraction signing for your custodian app (same as Ethereum).'
+      return 'BNB Chain signing is not enabled on your Tatum Portal org (eip155:56). '
+        + 'Ethereum works because its AA bundler is configured; BSC is not yet. '
+        + 'Contact Tatum support and ask them to enable BSC account abstraction + gas policy in Portal Admin '
+        + '(same setup as ethereum-mainnet). Bridge and other BSC signing will also fail until this is fixed.'
     }
     return 'Portal could not build this user operation — retry in a moment or contact support.'
   }

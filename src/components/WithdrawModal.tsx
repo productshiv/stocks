@@ -323,14 +323,13 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
             </div>
           )}
 
-          {(isBscStable || chain === 'bsc-mainnet') && !error && (
-            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2.5 space-y-2">
+          {(isBscStable || chain === 'bsc-mainnet') && onBridge && !error && (
+            <div className="rounded-xl border border-hairline bg-surface-raised/50 px-3 py-2.5 space-y-2">
               <p className="text-ink-muted text-[11px] leading-relaxed">
-                Gasless wallets cannot withdraw from BNB Chain in-app today — Tatum&apos;s BSC signer is not enabled,
-                and Pimlico cannot guess their smart-wallet type. Ask Tatum to enable eip155:56, or bridge to Ethereum
-                (if bridge signing works) and withdraw there.
+                BNB Chain withdrawals use your BNB balance for gas (sponsorGas: false) via Portal.
+                To withdraw on Ethereum with fully sponsored gas instead, bridge first.
               </p>
-              {isBscStable && onBridge && (
+              {isBscStable && (
                 <button
                   type="button"
                   onClick={openBridgeToBase}
@@ -344,7 +343,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
 
           <p className="text-ink-muted text-[11px] leading-relaxed">
             {chain === 'bsc-mainnet'
-              ? 'BNB Chain withdraw is unlikely to succeed for gasless wallets until Tatum enables BSC signing. Double-check the destination — withdrawals cannot be reversed.'
+              ? `BNB Chain withdrawals need a small amount of BNB for gas (you have ${formatBalance(bnbBalanceOnChain(holdings, chain), 6)} BNB). Double-check the destination — withdrawals cannot be reversed.`
               : `Gas is sponsored on ${chainLabel(chain)}. Double-check the destination — withdrawals cannot be reversed.`}
           </p>
 

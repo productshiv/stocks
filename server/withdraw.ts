@@ -13,6 +13,7 @@ import {
   erc20TransferCalldata,
   humanAmountToRaw,
   nativeBalanceWei,
+  portalRpcUrl,
   portalSignRpcUrl,
   tatumRpcUrl,
   waitForReceipt,
@@ -22,7 +23,6 @@ import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { toPortalEthSignParams } from './swapNormalize.js'
-import { BSC_AA_WITHDRAW_BLOCKED, isPortalBundlerError } from './bscAaBlocked.js'
 
 export interface WithdrawRequest {
   chain: string
@@ -194,7 +194,7 @@ async function tryBscWithdrawWithToken(opts: {
     label: `Withdraw (${mode} manual)`,
   })
 
-  const sendAssets = async () => {
+  const sendAssets = async (sponsorGas: boolean) => {
     const hash = await client.sendAssets({
       body: {
         share,
@@ -202,8 +202,8 @@ async function tryBscWithdrawWithToken(opts: {
         to: body.toAddress,
         token: tokenArg,
         amount: body.amount,
-        rpcUrl: tatumRpcUrl(chain, apiKey),
-        sponsorGas: false,
+        rpcUrl: portalSignRpcUrl(chain, apiKey),
+        sponsorGas,
       },
     }).then(r => {
       const h = r.transactionHash
@@ -237,11 +237,12 @@ async function tryBscWithdrawWithToken(opts: {
   const steps = legacy
     ? [
         { name: 'manual', run: manual },
-        { name: 'sendAssets', run: sendAssets },
+        { name: 'sendAssets(self-pay)', run: () => sendAssets(false) },
         { name: 'buildTransaction', run: buildAndSign },
       ]
     : [
-        { name: 'sendAssets', run: sendAssets },
+        { name: 'sendAssets(self-pay)', run: () => sendAssets(false) },
+        { name: 'sendAssets(sponsored)', run: () => sendAssets(true) },
         { name: 'buildTransaction', run: buildAndSign },
         { name: 'manual', run: manual },
       ]
@@ -259,7 +260,7 @@ async function tryBscWithdrawWithToken(opts: {
   throw lastErr ?? new Error('BNB Chain withdrawal failed')
 }
 
-/** BSC: legacy EOA Portal signing, or blocked for AA smart wallets. */
+/** BSC via Portal SDK 0.4.0 — AA wallets use Portal RPC + sponsorGas (self-pay or sponsored). */
 async function executeBscWithdraw(opts: {
   sdk: TatumWalletsSdk
   record: ClientRecord
@@ -283,33 +284,31 @@ async function executeBscWithdraw(opts: {
   }
 
   const aaToken = await resolveClientSigningToken(sdk, record)
-  const details = await sdk.initClient({ token: aaToken }).getClientDetails()
-  if (details.isAccountAbstracted) {
-    console.warn(`[withdraw] BSC AA smart-wallet blocked wallet=${walletAddress.slice(0, 10)}… bnb=${Number(bnb) / 1e18}`)
-    throw new Error(BSC_AA_WITHDRAW_BLOCKED)
-  }
+  const probe = sdk.initClient({ token: aaToken })
+  const details = await probe.getClientDetails()
+  const isAa = Boolean(details.isAccountAbstracted)
 
-  console.log(`[withdraw] BSC legacy EOA bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}…`)
+  const signingToken = isAa ? aaToken : await mintLegacySigningToken(sdk, record.id)
+  const mode = isAa ? 'aa' as const : 'legacy' as const
 
-  const legacyToken = await mintLegacySigningToken(sdk, record.id)
-  try {
-    return await tryBscWithdrawWithToken({
-      sdk,
-      record,
-      walletChain,
-      chain,
-      share,
-      apiKey,
-      walletAddress,
-      token,
-      body,
-      signingToken: legacyToken,
-      mode: 'legacy',
-    })
-  } catch (legacyErr) {
-    console.warn('[withdraw] BSC legacy EOA path failed:', portalErrorText(legacyErr).slice(0, 240))
-    throw legacyErr
-  }
+  console.log(
+    `[withdraw] BSC ${mode} bnb=${Number(bnb) / 1e18} wallet=${walletAddress.slice(0, 10)}… `
+    + `portalRpc=${portalRpcUrl(chain)}`,
+  )
+
+  return tryBscWithdrawWithToken({
+    sdk,
+    record,
+    walletChain,
+    chain,
+    share,
+    apiKey,
+    walletAddress,
+    token,
+    body,
+    signingToken,
+    mode,
+  })
 }
 
 export async function executeWithdraw(opts: {
@@ -415,8 +414,9 @@ export function formatWithdrawError(err: unknown): string {
   const gasHint = formatGasSponsorshipHint(err)
   const portal = portalErrorText(err)
 
-  if (isPortalBundlerError(portal)) {
-    return BSC_AA_WITHDRAW_BLOCKED
+  if (portal.includes('Alchemy URL not found') || portal.includes('TX_BUILD_FAILED')) {
+    return 'BNB Chain signing failed — Portal could not build the user operation on eip155:56. '
+      + 'Ensure BSC gas policy is enabled in Portal Admin for your Tatum environment, then retry.'
   }
   if (portal.includes('insufficient funds') || portal.includes('insufficient balance')) {
     return 'Not enough BNB to cover gas for this withdrawal — your token balance is fine, but add a bit more BNB.'

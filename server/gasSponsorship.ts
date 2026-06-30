@@ -12,7 +12,7 @@ export interface GasSponsorshipStatus {
 
 /**
  * Tatum custodian REST: GET/PATCH /v4/wallets/gas-sponsorship/chains.
- * Does not include bsc-mainnet yet (returns 400) even though Portal AA supports eip155:56.
+ * BSC: Portal AA uses api.portalhq.io RPC + gas policy on eip155:56 (not Tatum custodian allowance API).
  * @see https://docs.portalhq.io/resources/account-abstraction
  */
 export function isTatumCustodianGasSponsorshipSupported(chain: string): boolean {

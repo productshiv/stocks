@@ -1,3 +1,5 @@
+import { walletChainForId } from './walletChains.js'
+
 const RPC_NETWORK: Record<string, string> = {
   'bsc-mainnet': 'bsc-mainnet',
   'base-mainnet': 'base-mainnet',
@@ -12,8 +14,22 @@ export function tatumRpcUrl(chain: string, apiKey: string): string {
   return `https://${network}.gateway.tatum.io/${apiKey}`
 }
 
-/** Portal signing RPC — use Tatum gateway with API key (same as withdraw/sendAssets). */
+/** Portal-managed RPC for AA sign/sendAssets (bundler + userOp builder). @see Portal AA docs */
+export function portalRpcUrl(chain: string): string {
+  const walletChain = walletChainForId(chain)
+  if (walletChain.startsWith('eip155:')) {
+    const [ns, ref] = walletChain.split(':')
+    return `https://api.portalhq.io/rpc/v1/${ns}/${ref}`
+  }
+  return `https://api.portalhq.io/rpc/v1/${walletChain.replace(':', '/')}`
+}
+
+/**
+ * RPC passed to Portal enclave sign/sendAssets.
+ * BSC AA must use Portal RPC — Tatum gateway alone yields "Alchemy URL not found" on chain 56.
+ */
 export function portalSignRpcUrl(chain: string, apiKey: string): string {
+  if (chain === 'bsc-mainnet') return portalRpcUrl(chain)
   return tatumRpcUrl(chain, apiKey)
 }
 

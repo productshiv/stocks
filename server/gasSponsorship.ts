@@ -1,4 +1,5 @@
 import { type TatumWalletsSdk, WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
+import { BSC_MAINNET } from './chains.js'
 import { walletChainForId } from './walletChains.js'
 
 const GAS_ALLOWANCE_ETH = process.env.TATUM_GAS_ALLOWANCE_ETH ?? '1'
@@ -11,10 +12,10 @@ export interface GasSponsorshipStatus {
 
 /**
  * Tatum custodian REST: GET/PATCH /v4/wallets/gas-sponsorship/chains.
- * SDK 0.4.0 adds BSC — try the API; log and continue if the chain is not listed yet.
+ * BSC is not on this list — AA gas on BNB Chain uses Portal sponsorGas only (not custodian allowance).
  */
-export function isTatumCustodianGasSponsorshipSupported(_chain: string): boolean {
-  return true
+export function isTatumCustodianGasSponsorshipSupported(chain: string): boolean {
+  return chain !== BSC_MAINNET
 }
 
 /** @deprecated Use isTatumCustodianGasSponsorshipSupported */
@@ -60,6 +61,15 @@ async function readGasSponsorshipStatus(
   return parseGasStatus(walletChain, entry)
 }
 
+function isUnsupportedCustodianGasChainError(err: unknown): boolean {
+  if (!(err instanceof WalletsApiError) || err.status !== 400) return false
+  const body = err.body != null
+    ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
+    : ''
+  const msg = `${err.message} ${body}`
+  return msg.includes('Chain is not supported') || msg.includes('not supported for Portal Wallets')
+}
+
 export class GasSponsorshipNotReadyError extends Error {
   constructor(message: string) {
     super(message)
@@ -78,6 +88,10 @@ export async function ensureGasSponsorship(
   const walletChain = walletChainFor(chain)
 
   if (!isTatumCustodianGasSponsorshipSupported(chain)) {
+    console.log(
+      `[gas] Skipping custodian allowance API on ${chain} — `
+      + 'BSC uses Portal sponsorGas (not Tatum gas-sponsorship/chains)',
+    )
     return { chainId: walletChain, allowanceLimit: 0, gasUsage: 0 }
   }
 
@@ -87,6 +101,12 @@ export async function ensureGasSponsorship(
   try {
     status = await readGasSponsorshipStatus(sdk, walletChain)
   } catch (err) {
+    if (isUnsupportedCustodianGasChainError(err)) {
+      console.log(
+        `[gas] Custodian gas API rejected ${walletChain} — using Portal sponsorGas only`,
+      )
+      return { chainId: walletChain, allowanceLimit: 0, gasUsage: 0 }
+    }
     throw new GasSponsorshipNotReadyError(
       `Could not read gas sponsorship for ${walletChain}: ${err instanceof Error ? err.message : err}`,
     )

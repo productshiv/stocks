@@ -50,7 +50,7 @@ import { fetchSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderI
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
 import { runSolanaSwapSignInBackground } from './solanaSign.js'
-import { ensureGasSponsorship } from './gasSponsorship.js'
+import { ensureGasSponsorship, chainUsesSponsorGas } from './gasSponsorship.js'
 import { enrichPortfolioToken } from './xstockPortfolio.js'
 import { fetchPortfolioWithRpcBalances } from './portfolioBalances.js'
 import { resolvePortfolioSymbol } from './portfolioSymbols.js'
@@ -466,7 +466,7 @@ app.get('/api/wallet/gas-estimate', async (req, res) => {
       gasPrice: estimate.gasPrice.toString(),
       feeWei: estimate.feeWei.toString(),
       feeNative: estimate.feeNative,
-      sponsored: true,
+      sponsored: chainUsesSponsorGas(chain),
     })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Gas estimation failed' })
@@ -1564,7 +1564,7 @@ app.post('/api/wallet/session', async (req, res) => {
   }
   try {
     await resolveClientSigningToken(tatumWallets, record)
-    await ensureGasSponsorship(tatumWallets, TARGET_TRADE_CHAIN)
+    await ensureGasSponsorship(tatumWallets, GAS_SPONSORSHIP_CHAIN)
     res.json({ ok: true })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Session failed' })

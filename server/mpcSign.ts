@@ -6,7 +6,7 @@ import { USDC_BY_CHAIN, usdcDecimals, explorerName } from './chains.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { erc20Allowance, erc20ApproveCalldata, erc20BalanceRaw, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
-import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError } from './gasSponsorship.js'
+import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError, chainUsesSponsorGas } from './gasSponsorship.js'
 import { tryBridgeRecovery, bridgeRecoveryMessage } from './bridgeRecovery.js'
 
 const MAX_UINT256 = (2n ** 256n - 1n)
@@ -91,6 +91,16 @@ export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap', cha
   return gasHint ? `${gasHint} (${base})` : base
 }
 
+function portalErrorText(err: unknown): string {
+  if (err instanceof WalletsApiError) {
+    const body = err.body != null
+      ? (typeof err.body === 'string' ? err.body : JSON.stringify(err.body))
+      : ''
+    return body ? `${err.message}: ${body}` : err.message
+  }
+  return err instanceof Error ? err.message : String(err)
+}
+
 export async function portalSignAndSend(opts: {
   sdk: TatumWalletsSdk
   record: ClientRecord
@@ -111,21 +121,20 @@ export async function portalSignAndSend(opts: {
   const details = await client.getClientDetails()
   if (!details.isAccountAbstracted) {
     throw new Error(
-      'This wallet was created before gasless mode was enabled (isAccountAbstracted is false). '
-      + 'Create a new account to transact without holding native gas.',
+      'This wallet was created before gasless mode (isAccountAbstracted is false). '
+      + 'Upgrade your wallet in Settings to use account abstraction.',
     )
   }
 
   const txParams = toPortalEthSignParams(opts.tx)
   const rpcUrl = portalSignRpcUrl(opts.chain, opts.apiKey)
-  const sponsorGas = true
+  const sponsorGas = chainUsesSponsorGas(opts.chain)
 
   console.log(
     `[sign] ${opts.label} chain=${opts.chain} caip=${opts.walletChain} `
-    + `rpc=${maskRpcUrl(rpcUrl)} to=${txParams.to} dataBytes=${txParams.data.length} sponsorGas=${sponsorGas}`,
+    + `rpc=${maskRpcUrl(rpcUrl)} to=${txParams.to} dataBytes=${txParams.data.length} sponsorGas=${sponsorGas} aa=true`,
   )
 
-  // AA wallets: eth_call often disagrees with Portal's userOp builder — let Portal validate swaps.
   if (opts.signKind !== 'swap') {
     try {
       await simulateTransaction(opts.chain, opts.apiKey, opts.walletAddress, opts.tx)
@@ -294,7 +303,7 @@ export async function runMpcSignJob(opts: {
     })
 
     await ensureGasSponsorship(opts.sdk, opts.chain)
-    logStep('gas sponsorship ok')
+    logStep(opts.chain === 'bsc-mainnet' ? 'Tatum allowance skipped (BSC uses Portal AA)' : 'gas sponsorship ok')
 
     await applyRouteUpdate(opts.beforeMainTx ? await opts.beforeMainTx('refresh') : null)
     logStep('route refresh (pre-approval)', { to: tx.to, approvalAddress: approvalAddress?.slice(0, 10) ?? null })

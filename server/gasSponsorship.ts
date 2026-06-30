@@ -1,4 +1,5 @@
 import { type TatumWalletsSdk, WalletChain, WalletsApiError } from '@tatumio/wallet-sdk'
+import { BSC_MAINNET } from './chains.js'
 import { walletChainForId } from './walletChains.js'
 
 const GAS_ALLOWANCE_ETH = process.env.TATUM_GAS_ALLOWANCE_ETH ?? '1'
@@ -7,6 +8,23 @@ export interface GasSponsorshipStatus {
   chainId: WalletChain
   allowanceLimit: number
   gasUsage: number
+}
+
+/**
+ * Tatum custodian REST: GET/PATCH /v4/wallets/gas-sponsorship/chains.
+ * Does not include bsc-mainnet yet (returns 400) even though Portal AA supports eip155:56.
+ * @see https://docs.portalhq.io/resources/account-abstraction
+ */
+export function isTatumCustodianGasSponsorshipSupported(chain: string): boolean {
+  return chain !== BSC_MAINNET
+}
+
+/** @deprecated Use isTatumCustodianGasSponsorshipSupported */
+export const isPortalGasSponsorshipSupported = isTatumCustodianGasSponsorshipSupported
+
+/** Per-tx sponsorGas flag for Portal sign/sendAssets (AA wallets, incl. BSC when policy is set). */
+export function chainUsesSponsorGas(_chain: string): boolean {
+  return true
 }
 
 export function walletChainFor(chain: string): WalletChain {
@@ -51,12 +69,24 @@ export class GasSponsorshipNotReadyError extends Error {
   }
 }
 
-/** Ensure custodian gas sponsorship is configured for the chain (required for sponsorGas: true). */
+/**
+ * Configure Tatum custodian gas allowance (Ethereum, Base, …).
+ * BSC: skipped — use Portal Admin gas policy + sponsorGas on sign/sendAssets instead.
+ */
 export async function ensureGasSponsorship(
   sdk: TatumWalletsSdk,
   chain: string,
 ): Promise<GasSponsorshipStatus> {
   const walletChain = walletChainFor(chain)
+
+  if (!isTatumCustodianGasSponsorshipSupported(chain)) {
+    console.log(
+      `[gas] Skipping Tatum custodian allowance API on ${chain} — `
+      + 'BSC uses Portal AA sponsorGas (configure policy in Portal Admin)',
+    )
+    return { chainId: walletChain, allowanceLimit: 0, gasUsage: 0 }
+  }
+
   const target = parseFloat(GAS_ALLOWANCE_ETH)
 
   let status: GasSponsorshipStatus
@@ -106,8 +136,7 @@ export function formatGasSponsorshipHint(err: unknown): string | null {
     msg += typeof err.body === 'string' ? err.body : JSON.stringify(err.body)
   }
   if (!msg.includes('insufficient funds for gas')) return null
-  return 'Gas sponsorship did not cover this transaction — your wallet has no native gas on this chain. '
-    + 'This usually means Tatum custodian gas sponsorship is not active (allowance is 0) or this wallet '
-    + 'was created without account abstraction. Transactions require both isAccountAbstracted: true and a non-zero '
-    + `gas allowance via updateGasSponsorship (server targets ${GAS_ALLOWANCE_ETH} native units on BNB Chain).`
+  return 'Gas was not sponsored for this transaction. For BNB Chain, enable a gas policy for eip155:56 '
+    + 'in Portal Admin (Account Abstraction). For Ethereum, ensure Tatum custodian gas allowance is set '
+    + `and the wallet has isAccountAbstracted: true (server targets ${GAS_ALLOWANCE_ETH} native units on supported chains).`
 }

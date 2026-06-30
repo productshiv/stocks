@@ -3,6 +3,10 @@ import { upsertWalletClient, listTrackedWalletClientIds, pruneInactiveWalletClie
 import { extractAddresses, isSharesConfirmed } from './walletAddresses.js'
 import { walletStore, type ClientRecord } from './walletStore.js'
 
+/**
+ * Mint a Portal client session for signing. AA must be true for sponsorGas on BSC/Ethereum.
+ * @see https://docs.portalhq.io/resources/account-abstraction
+ */
 export async function mintClientSigningToken(
   sdk: TatumWalletsSdk,
   clientId: string,
@@ -18,7 +22,7 @@ export async function mintClientSigningToken(
   return session.clientSessionToken
 }
 
-/** Fallback non-AA session for wallets that predate account abstraction. */
+/** @deprecated Legacy EOA session — only for pre-AA wallets that cannot use sponsorGas. */
 export async function mintLegacySigningToken(
   sdk: TatumWalletsSdk,
   clientId: string,
@@ -26,15 +30,15 @@ export async function mintLegacySigningToken(
   return mintClientSigningToken(sdk, clientId, false)
 }
 
+/**
+ * Fresh AA session for every sign/sendAssets call.
+ * Do not reuse record.clientApiKey here — it is the provision key; sessions carry AA mode.
+ */
 export async function resolveClientSigningToken(
   sdk: TatumWalletsSdk,
   record: ClientRecord,
 ): Promise<string> {
-  if (record.clientApiKey) return record.clientApiKey
-  const token = await mintClientSigningToken(sdk, record.id)
-  record.clientApiKey = token
-  await walletStore.set({ ...record, clientApiKey: token })
-  return token
+  return mintClientSigningToken(sdk, record.id, true)
 }
 
 /** Pull client metadata from Tatum custodian API and persist to Postgres (no MPC shares). */

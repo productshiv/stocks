@@ -271,6 +271,16 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         if (data.uncertain) return
         if (data.isAccountAbstracted) {
           localStorage.setItem(AA_VERIFIED_CLIENT_KEY, walletBackup.clientId)
+          // Bootstrap the canonical-wallet pointer: an AA-verified wallet is the upgraded
+          // one, so stamp it active. Legacy (non-AA) wallets never reach here, so this
+          // elects the upgraded wallet without flip-flopping between devices.
+          if (user?.sub) {
+            void fetch('/api/wallet/activate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ clientId: walletBackup.clientId, userId: user.sub }),
+            }).catch(() => {})
+          }
           return
         }
         if (data.needsRecreate) {
@@ -284,7 +294,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [walletStatus, walletBackup?.clientId])
+  }, [walletStatus, walletBackup?.clientId, user?.sub])
 
   // Ethereum pivot: prompt returning users who still have a cached session.
   useEffect(() => {

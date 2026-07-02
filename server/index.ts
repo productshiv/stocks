@@ -42,6 +42,12 @@ import {
 } from './tatumRates.js'
 import { fetchYahooChange24h, fetchYahooStockChart } from './yahooStocks.js'
 import { STOCKS, stockTicker } from './stocks.js'
+import {
+  getTradableCatalog,
+  tradableStockBySymbol,
+  underlyingTicker,
+  isTokenizedStockSector,
+} from './tradableCatalog.js'
 import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, SOLANA_MAINNET } from './chains.js'
@@ -54,7 +60,7 @@ import {
 } from './appSettings.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
-import { alternateVenuesForContract } from './venues.js'
+import { alternateVenuesForContract, venueForContract } from './venues.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
 import { runSolanaSwapSignInBackground } from './solanaSign.js'
@@ -238,7 +244,7 @@ async function mapWithConcurrency<T, R>(
 }
 
 async function getYahooChange(symbol: string): Promise<number | null> {
-  const ticker = stockTicker(symbol)
+  const ticker = underlyingTicker(symbol) ?? stockTicker(symbol)
   if (!ticker) return null
 
   const cached = yahooCache.get(symbol)
@@ -250,14 +256,27 @@ async function getYahooChange(symbol: string): Promise<number | null> {
 }
 
 // ── Markets cache (memory + Postgres) ───────────────────────────────────────
-type MarketRow = typeof STOCKS[number] & { price: number | null; change24h: number | null; error: string | null }
+type MarketRow = {
+  symbol: string
+  name: string
+  contract: string
+  chain: string
+  sector: string
+  isNative?: boolean
+  ticker?: string
+  venueContracts?: string[]
+  price: number | null
+  change24h: number | null
+  error: string | null
+}
 let marketsMemoryCache: { rows: MarketRow[]; ts: number } | null = null
 const MARKETS_TTL = 30_000
 
 async function refreshMarketsDataFresh(): Promise<MarketRow[]> {
-  const contracts = STOCKS.filter(s => !s.isNative)
-  const natives = STOCKS.filter(s => s.isNative)
-  const cryptoForChange = STOCKS.filter(s =>
+  const catalogChain = 'ethereum-mainnet'
+  const catalog = getTradableCatalog(catalogChain)
+  const cryptoAndStables = STOCKS.filter(s => s.sector !== 'xStocks')
+  const cryptoForChange = cryptoAndStables.filter(s =>
     CRYPTO_SYMBOLS.has(s.symbol) && s.symbol !== 'USDT' && s.symbol !== 'USDC',
   )
 
@@ -272,31 +291,60 @@ async function refreshMarketsDataFresh(): Promise<MarketRow[]> {
     console.warn('[markets] price-change batch failed:', err instanceof Error ? err.message : err)
   }
 
+  const venueContractSet = [...new Set(catalog.flatMap(c => c.venueContracts))]
   const [contractPrices, nativePrices, yahooChanges] = await Promise.all([
-    fetchContractRatesBatch(tatumPost, contracts.map(s => ({
-      chain: s.chain,
-      contractAddress: s.contract,
-      batchId: s.symbol,
-    }))),
-    fetchSymbolRatesBatch(tatumPost, natives.map(s => ({
+    fetchContractRatesBatch(tatumPost, [
+      ...cryptoAndStables.filter(s => !s.isNative).map(s => ({
+        chain: s.chain,
+        contractAddress: s.contract,
+        batchId: s.symbol,
+      })),
+      ...venueContractSet.map(contract => ({
+        chain: catalogChain,
+        contractAddress: contract,
+        batchId: contract.toLowerCase(),
+      })),
+    ]),
+    fetchSymbolRatesBatch(tatumPost, cryptoAndStables.filter(s => s.isNative).map(s => ({
       symbol: s.symbol,
       batchId: s.symbol,
     }))),
     mapWithConcurrency(
-      STOCKS.filter(s => s.sector === 'xStocks'),
+      catalog,
       12,
-      async s => {
+      async c => {
         try {
-          const change24h = await getYahooChange(s.symbol)
-          return [s.symbol, change24h] as const
+          const change24h = await getYahooChange(c.symbol)
+          return [c.symbol, change24h] as const
         } catch {
-          return [s.symbol, null] as const
+          return [c.symbol, null] as const
         }
       },
     ).then(entries => new Map(entries)),
   ])
 
-  const rows: MarketRow[] = STOCKS.map(s => {
+  const catalogRows: MarketRow[] = catalog.map(c => {
+    let price: number | null = null
+    for (const contract of c.venueContracts) {
+      const p = contractPrices.get(contract.toLowerCase())
+      if (p != null && p > 0) {
+        price = p
+        break
+      }
+    }
+    if (price != null) {
+      priceCache.set(`${c.chain}:${c.contract.toLowerCase()}`, { value: price, ts: Date.now() })
+    }
+    const change24h = yahooChanges.get(c.symbol) ?? null
+    return {
+      ...c,
+      price,
+      change24h,
+      error: price == null ? 'Price unavailable' : null,
+    }
+  })
+
+  const otherRows: MarketRow[] = cryptoAndStables.map(s => {
     try {
       const price = s.isNative
         ? (nativePrices.get(s.symbol) ?? null)
@@ -308,9 +356,7 @@ async function refreshMarketsDataFresh(): Promise<MarketRow[]> {
       }
 
       let change24h: number | null = null
-      if (s.sector === 'xStocks') {
-        change24h = yahooChanges.get(s.symbol) ?? null
-      } else if (CRYPTO_SYMBOLS.has(s.symbol)) {
+      if (CRYPTO_SYMBOLS.has(s.symbol)) {
         if (s.symbol === 'USDT' || s.symbol === 'USDC') {
           change24h = 0
         } else {
@@ -329,6 +375,7 @@ async function refreshMarketsDataFresh(): Promise<MarketRow[]> {
     }
   })
 
+  const rows = [...catalogRows, ...otherRows]
   marketsMemoryCache = { rows, ts: Date.now() }
   return rows
 }
@@ -360,8 +407,8 @@ async function fetchChartDataFresh(
   let sparkline: number[] = []
   let change24h: number | null = null
 
-  if (sector === 'xStocks') {
-    const ticker = stockTicker(symbol)
+  if (isTokenizedStockSector(sector)) {
+    const ticker = underlyingTicker(symbol) ?? stockTicker(symbol)
     if (ticker) {
       const q = await fetchYahooStockChart(ticker, candles)
       closes = q.closes
@@ -810,13 +857,13 @@ app.post('/api/bridge/execute', async (req, res) => {
 // GET /api/stock/:symbol — profile, about, and news
 app.get('/api/stock/:symbol', async (req, res) => {
   const symbol = String(req.params.symbol ?? '').toUpperCase()
-  const stock = STOCKS.find(s => s.symbol.toUpperCase() === symbol)
+  const stock = tradableStockBySymbol(symbol) ?? STOCKS.find(s => s.symbol.toUpperCase() === symbol)
   if (!stock) {
     res.status(404).json({ error: 'Unknown symbol' }); return
   }
   try {
-    const ticker = stockTicker(symbol) ?? symbol.replace(/x$/i, '')
-    const profile = await fetchStockProfile(symbol, ticker, stock.name)
+    const ticker = underlyingTicker(stock.symbol) ?? stockTicker(stock.symbol) ?? stock.symbol.replace(/x$/i, '')
+    const profile = await fetchStockProfile(stock.symbol, ticker, stock.name)
     res.json(profile)
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Stock profile failed' })
@@ -878,10 +925,11 @@ app.post('/api/swap/quote', async (req, res) => {
     }
     const quote = await fetchBestVenueSwapQuoteWithDeadline(tatum, parsed.data, heldContracts)
     if (!quote?.transactionRequest && quote?.executionModel !== 'pcsx-dutch') {
-      const stock = STOCKS.find(
-        s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase(),
-      )
-      const hint = stock?.sector === 'xStocks'
+      const venue = venueForContract(parsed.data.tokenContract)
+      const stock = venue
+        ? tradableStockBySymbol(venue.symbol)
+        : STOCKS.find(s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase())
+      const hint = stock
         ? `No market for ${stock.symbol} at this size right now — try a different amount.`
         : 'No market found for this trade right now'
       res.status(404).json({ error: hint }); return

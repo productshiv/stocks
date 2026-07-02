@@ -3,10 +3,14 @@
 const COINGECKO = 'https://assets.coingecko.com/coins/images'
 const CRYPTO_ICON = 'https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color'
 
-/** xStock symbol → underlying US ticker (NVDAx → NVDA). */
+/** xStock / Ondo / plain ticker → underlying US ticker (NVDAx → NVDA, NVDAon → NVDA, NVDA → NVDA). */
 export function getStockTicker(symbol: string): string | null {
-  if (!/x$/i.test(symbol) || symbol.length < 2) return null
-  return symbol.slice(0, -1)
+  const s = symbol.trim()
+  if (!s) return null
+  if (/x$/i.test(s) && s.length > 1) return s.slice(0, -1).replace(/\./g, '-')
+  if (/on$/i.test(s) && s.length > 2) return s.slice(0, -2)
+  if (/^[A-Z][A-Z0-9.-]{0,9}$/i.test(s)) return s.toUpperCase().replace(/\./g, '-')
+  return null
 }
 
 export function isStockSymbol(symbol: string): boolean {

@@ -104,5 +104,5 @@ export function canonicalSymbolForContract(contract: string): string | null {
   if (!self) return null
   const peers = VENUES_BY_TICKER_KEY.get(tickerKey(self.ticker)) ?? [self]
   const xstock = peers.find(v => v.venue === 'xstock')
-  return (xstock ?? self).symbol
+  return xstock?.symbol ?? self.ticker
 }

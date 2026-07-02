@@ -42,7 +42,7 @@ export default function StocksPage() {
               Trade the world&apos;s <span className="text-gradient">biggest stocks</span>, from anywhere
             </h1>
             <p className="text-lead text-ink-secondary mt-3">
-              NVIDIA, Apple, Tesla and the S&amp;P 500 — fully backed xStocks, traded 24/7 from your wallet.
+              NVIDIA, Apple, Tesla and hundreds more tokenized equities — best price across venues, traded 24/7 from your wallet.
             </p>
           </div>
 

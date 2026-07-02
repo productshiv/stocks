@@ -1,3 +1,4 @@
+import { getStockTicker } from '../lib/logos'
 import type { Stock } from '../types'
 
 export type AssetCategory = 'stock' | 'crypto' | 'etf' | 'index' | 'stablecoin'
@@ -14,15 +15,23 @@ const ETF_SYMBOLS = new Set([
   'FAAAx', 'FLBLx', 'FLQMx', 'FSMLx', 'JPSTx', 'JAAAx', 'IQMx',
 ])
 
+function matchesSymbolSet(symbol: string, set: Set<string>): boolean {
+  if (set.has(symbol)) return true
+  const ticker = getStockTicker(symbol)
+  if (!ticker) return false
+  const dotted = ticker.replace(/-/g, '.')
+  return set.has(`${ticker}x`) || set.has(`${dotted}x`)
+}
+
 export function assetCategory(stock: Pick<Stock, 'symbol' | 'name' | 'sector'>): AssetCategory {
   if (stock.sector === 'Crypto') return 'crypto'
   if (stock.sector === 'Stablecoin') return 'stablecoin'
   if (stock.sector !== 'xStocks') return 'stock'
 
-  if (/\bETF\b/i.test(stock.name) || ETF_SYMBOLS.has(stock.symbol)) return 'etf'
+  if (/\bETF\b/i.test(stock.name) || matchesSymbolSet(stock.symbol, ETF_SYMBOLS)) return 'etf'
   if (
     /\bIndex\b/i.test(stock.name)
-    || INDEX_SYMBOLS.has(stock.symbol)
+    || matchesSymbolSet(stock.symbol, INDEX_SYMBOLS)
     || /^(SP500|Russell 2000|Nasdaq|S&P Small Cap|Vanguard S&P 500)/i.test(stock.name)
   ) return 'index'
 

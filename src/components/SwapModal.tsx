@@ -9,6 +9,7 @@ import AssetIcon from './AssetIcon'
 import { tokenColor } from '../lib/assets'
 import { explorerTxUrl, TARGET_TRADE_CHAIN } from '../lib/chains'
 import { schedulePortfolioRefresh } from '../lib/depositEvents'
+import { isTokenizedStock } from '../lib/tokenizedStock'
 import type { Stock } from '../types'
 
 const BUY_PROGRESS = [
@@ -34,7 +35,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const isSolana = stock.chain === 'solana-mainnet'
   const tradeAddress = isSolana ? getSolanaAddress(wallets) : getEvmAddress(wallets)
   const evmAddress = getEvmAddress(wallets)
-  const isEthereumXstock = stock.sector === 'xStocks' && stock.chain === TARGET_TRADE_CHAIN
+  const isEthereumTokenizedStock = isTokenizedStock(stock) && stock.chain === TARGET_TRADE_CHAIN
   const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
   const [maxShares, setMaxShares] = useState<string | null>(null)
   const [password, setPassword] = useState('')
@@ -84,7 +85,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   }, [purchasing, progressMessages.length])
 
   useEffect(() => {
-    if (side !== 'sell' || stock.sector !== 'xStocks' || !evmAddress) return
+    if (side !== 'sell' || !isTokenizedStock(stock) || !evmAddress) return
     void fetchPortfolio(evmAddress, stock.chain).then(data => {
       const holding = data.portfolio.find(
         p => p.symbol === stock.symbol
@@ -233,7 +234,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     const outputUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : inputUsd
     const usd = formatUsd(outputUsd)
     if (side === 'buy') {
-      if (stock.sector === 'xStocks') {
+      if (isTokenizedStock(stock)) {
         const shares = quote.toAmountHuman ? formatBalance(quote.toAmountHuman, 6) : null
         return shares
           ? `~${usd} · ${shares} shares of ${stock.symbol}`
@@ -242,14 +243,14 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       const qty = quote.toAmountHuman ? formatBalance(quote.toAmountHuman, 6) : null
       return qty ? `${qty} ${stock.symbol} (~${usd})` : `~${usd} of ${stock.symbol}`
     }
-    if (stock.sector === 'xStocks') {
+    if (isTokenizedStock(stock)) {
       return `${usd} USDC for ${formatBalance(amount, 6)} shares`
     }
     return `${usd} USDC`
   })()
 
   const poorRouteWarning = (() => {
-    if (!quote || !quoteMatchesAmount || side !== 'buy' || stock.sector !== 'xStocks') return null
+    if (!quote || !quoteMatchesAmount || side !== 'buy' || !isTokenizedStock(stock)) return null
     const inputUsd = parseFloat(amount)
     const outputUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : null
     if (!outputUsd || !inputUsd || outputUsd >= inputUsd * 0.95) return null
@@ -302,7 +303,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
               <label className="text-ink-muted text-xs font-medium">
                 {side === 'buy'
                   ? 'Pay (USDC)'
-                  : stock.sector === 'xStocks'
+                  : isTokenizedStock(stock)
                     ? `Sell (shares of ${label})`
                     : `Sell (${stock.symbol})`}
               </label>
@@ -315,9 +316,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   onChange={e => setAmount(e.target.value)}
                   disabled={purchasing}
                   className="input-elegant w-full text-lg font-mono disabled:opacity-60"
-                  placeholder={side === 'sell' && stock.sector === 'xStocks' ? '0.000746' : undefined}
+                  placeholder={side === 'sell' && isTokenizedStock(stock) ? '0.000746' : undefined}
                 />
-                {side === 'sell' && maxShares && stock.sector === 'xStocks' && (
+                {side === 'sell' && maxShares && isTokenizedStock(stock) && (
                   <button
                     type="button"
                     onClick={() => setAmount(maxShares)}
@@ -328,12 +329,12 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   </button>
                 )}
               </div>
-              {side === 'buy' && isEthereumXstock && (
+              {side === 'buy' && isEthereumTokenizedStock && (
                 <p className="text-ink-muted text-[11px] mt-1.5 leading-snug">
                   $10+ USDC recommended — smaller amounts often fail liquidity checks or get poor pool pricing.
                 </p>
               )}
-              {side === 'buy' && isEthereumXstock && (
+              {side === 'buy' && isEthereumTokenizedStock && (
                 <div className="flex gap-2 mt-2">
                   {['5', '10', '25'].map(preset => (
                     <button

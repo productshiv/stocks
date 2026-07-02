@@ -5,6 +5,8 @@ export interface Stock {
   chain: string
   sector: string
   isNative?: boolean
+  /** Underlying US ticker when symbol is a tokenized stock. */
+  ticker?: string
   price: number | null
   change24h: number | null
   error: string | null

@@ -10,18 +10,22 @@ import { getEvmAddress } from '../lib/wallets'
 import type { PortfolioItem, DepositAction } from '../types'
 import {
   fetchAdminUsers,
+  fetchAppSettings,
   fetchDbWallets,
   fetchTatumWallets,
   fetchVaultEntries,
   grantAdminUser,
   importDriveBackup,
   revokeAdminUser,
+  setAppActiveChain,
   snapshotDbToVault,
   type AdminUserRow,
+  type AppSettingsResponse,
   type TatumClientRow,
   type VaultEntryRow,
   type WalletDbRow,
 } from '../lib/adminApi'
+import { useAppConfig } from '../contexts/ConfigContext'
 
 function evmFromAddresses(addresses: Record<string, string>): string {
   return addresses['bsc-mainnet']
@@ -231,6 +235,110 @@ function LegacyPendingDeposits({ defaultAddress }: { defaultAddress: string }) {
           ))}
         </ul>
       )}
+    </section>
+  )
+}
+
+const ACTIVE_CHAIN_META: Record<string, { label: string; note?: string }> = {
+  'ethereum-mainnet': { label: 'Ethereum', note: 'Default — gasless AA fully working.' },
+  'solana-mainnet': { label: 'Solana', note: 'SVM. Switching auto-bridges EVM balances on next unlock.' },
+  'bsc-mainnet': { label: 'BNB Chain', note: 'AA bundler not provisioned by Tatum yet — withdrawals may fail.' },
+}
+
+function AppChainConfig() {
+  const { activeChain, refresh } = useAppConfig()
+  const [settings, setSettings] = useState<AppSettingsResponse | null>(null)
+  const [selected, setSelected] = useState<string>(activeChain)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const data = await fetchAppSettings()
+      setSettings(data)
+      setSelected(data.activeChain)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not load settings')
+    }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const supported = settings?.supportedChains ?? ['ethereum-mainnet', 'solana-mainnet', 'bsc-mainnet']
+  const dirty = selected !== (settings?.activeChain ?? activeChain)
+
+  async function save() {
+    setSaving(true)
+    setErr('')
+    setMsg('')
+    try {
+      const updated = await setAppActiveChain(selected)
+      setSettings(updated)
+      setSelected(updated.activeChain)
+      await refresh()
+      setMsg(
+        updated.previousActiveChain && updated.previousActiveChain !== updated.activeChain
+          ? `Active chain is now ${chainLabel(updated.activeChain)}. Users holding funds on ${chainLabel(updated.previousActiveChain)} will be prompted to auto-bridge on next unlock.`
+          : `Active chain is now ${chainLabel(updated.activeChain)}.`,
+      )
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not update active chain')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border border-primary/30 bg-surface-card p-4">
+      <div>
+        <h2 className="text-lg font-semibold">App active chain</h2>
+        <p className="text-ink-muted text-sm mt-1">
+          The chain the whole app trades, deposits, and withdraws on. Changing it applies to
+          every user immediately (no redeploy). New wallets are AA-enabled and back up both the
+          EVM and Solana keys to Drive regardless of this setting.
+        </p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {supported.map(chain => {
+          const meta = ACTIVE_CHAIN_META[chain] ?? { label: chainLabel(chain) }
+          const isSelected = selected === chain
+          const isCurrent = (settings?.activeChain ?? activeChain) === chain
+          return (
+            <button
+              key={chain}
+              type="button"
+              onClick={() => setSelected(chain)}
+              className={`text-left rounded-xl border px-3 py-3 transition-colors ${
+                isSelected ? 'border-primary bg-primary-muted/40' : 'border-hairline hover:border-primary/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-ink-primary">{meta.label}</span>
+                {isCurrent && <span className="text-[10px] rounded bg-primary/20 text-primary px-1.5 py-0.5">live</span>}
+              </div>
+              {meta.note && <p className="text-ink-muted text-[11px] mt-1 leading-snug">{meta.note}</p>}
+            </button>
+          )
+        })}
+      </div>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={!dirty || saving}
+          onClick={() => { void save() }}
+          className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-semibold px-4 py-2 rounded-xl text-sm"
+        >
+          {saving ? 'Saving…' : dirty ? `Set active chain to ${chainLabel(selected)}` : 'Saved'}
+        </button>
+        {settings?.activeChainChangedAt && (
+          <span className="text-ink-muted text-[11px]">
+            Last changed {settings.activeChainChangedAt.slice(0, 19).replace('T', ' ')} UTC
+          </span>
+        )}
+      </div>
+      {msg && <p className="text-primary text-xs">{msg}</p>}
+      {err && <p className="text-loss text-xs">{err}</p>}
     </section>
   )
 }
@@ -470,6 +578,8 @@ export default function AdminVaultPage() {
           Refresh
         </button>
       </div>
+
+      <AppChainConfig />
 
       {!accessToken && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">

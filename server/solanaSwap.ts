@@ -1,4 +1,5 @@
-import { TARGET_TRADE_CHAIN, USDC_BY_CHAIN, usdcDecimals } from './chains.js'
+import { USDC_BY_CHAIN, usdcDecimals } from './chains.js'
+import { getActiveChain } from './appSettings.js'
 import { fetchJupiterQuote, fetchJupiterSwapTransaction, type JupiterQuote } from './jupiter.js'
 import { toRawAmount } from './swapNormalize.js'
 import { STOCKS } from './stocks.js'
@@ -48,7 +49,7 @@ export async function fetchSolanaSwapQuote(opts: {
   walletAddress: string
   tokenDecimals?: number
 }): Promise<SolanaSwapQuoteResult | null> {
-  if (opts.chain !== TARGET_TRADE_CHAIN && opts.chain !== 'solana-mainnet') return null
+  if (opts.chain !== getActiveChain() && opts.chain !== 'solana-mainnet') return null
 
   const usdc = USDC_BY_CHAIN['solana-mainnet']
   if (!usdc) return null
@@ -99,6 +100,6 @@ export function publicSolanaSwapQuotePayload(quote: SolanaSwapQuoteResult) {
 }
 
 export function stockMintForSymbol(symbol: string): string | null {
-  const stock = STOCKS.find(s => s.symbol === symbol && s.chain === TARGET_TRADE_CHAIN)
+  const stock = STOCKS.find(s => s.symbol === symbol && s.chain === getActiveChain())
   return stock?.contract ?? null
 }

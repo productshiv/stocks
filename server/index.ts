@@ -44,7 +44,14 @@ import { fetchYahooChange24h, fetchYahooStockChart } from './yahooStocks.js'
 import { STOCKS, stockTicker } from './stocks.js'
 import { initDb, isDbReady } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
-import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, TARGET_TRADE_CHAIN, SOLANA_MAINNET } from './chains.js'
+import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, SOLANA_MAINNET } from './chains.js'
+import {
+  getActiveChain,
+  getAppSettings,
+  setActiveChain,
+  loadAppSettings,
+  SUPPORTED_ACTIVE_CHAINS,
+} from './appSettings.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
@@ -446,7 +453,7 @@ app.get('/api/health', (_req, res) => {
 
 // GET /api/wallet/gas-estimate?chain=bsc-mainnet&from=0x...&to=0x...
 app.get('/api/wallet/gas-estimate', async (req, res) => {
-  const { from, to, chain = TARGET_TRADE_CHAIN, data, value } = req.query as Record<string, string>
+  const { from, to, chain = getActiveChain(), data, value } = req.query as Record<string, string>
   if (!from || !to || !/^0x[a-fA-F0-9]{40}$/.test(from) || !/^0x[a-fA-F0-9]{40}$/.test(to)) {
     res.status(400).json({ error: 'from and to (0x addresses) are required' }); return
   }
@@ -502,7 +509,7 @@ app.post('/api/webhooks/tatum', async (req, res) => {
       const stored = notificationStore.add(parsed)
       console.log(`[webhook] ${stored.title} [${chain}]: ${stored.message} (${stored.txId ?? 'no tx'})`)
 
-      if (stored.kind === 'deposit' && chain !== TARGET_TRADE_CHAIN && stored.amountRaw) {
+      if (stored.kind === 'deposit' && chain !== getActiveChain() && stored.amountRaw) {
         const evmAddr = to.startsWith('0x')
           ? to
           : await evmForSolana(to)
@@ -1169,7 +1176,7 @@ app.get('/api/price', async (req, res) => {
 
 // GET /api/portfolio?addresses=0x...&chain=base-mainnet
 app.get('/api/portfolio', async (req, res) => {
-  const { addresses, chain = TARGET_TRADE_CHAIN } = req.query as Record<string, string>
+  const { addresses, chain = getActiveChain() } = req.query as Record<string, string>
   if (!addresses) {
     res.status(400).json({ error: 'addresses query param is required' }); return
   }
@@ -1653,6 +1660,36 @@ app.get('/api/wallet/aa-check', async (req, res) => {
   }
 })
 
+// GET /api/config — public app configuration (active chain drives the whole app)
+app.get('/api/config', (_req, res) => {
+  res.json(getAppSettings())
+})
+
+// GET /api/admin/settings — current app settings (admin)
+app.get('/api/admin/settings', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
+  res.json(getAppSettings())
+})
+
+// POST /api/admin/settings/active-chain — change the app-wide active chain (admin)
+app.post('/api/admin/settings/active-chain', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
+  const schema = z.object({ chain: z.enum(SUPPORTED_ACTIVE_CHAINS) })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: `chain must be one of: ${SUPPORTED_ACTIVE_CHAINS.join(', ')}` })
+    return
+  }
+  try {
+    const email = adminEmailFromHeader(req)
+    const settings = await setActiveChain(parsed.data.chain, email)
+    console.log(`[settings] active-chain set to ${settings.activeChain} by ${email}`)
+    res.json(settings)
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to set active chain' })
+  }
+})
+
 // GET /api/admin/me — check if signed-in email is an admin
 app.get('/api/admin/me', async (req, res) => {
   if (!isDbReady()) {
@@ -1907,6 +1944,7 @@ const server = app.listen(PORT, () => {
   void initDb().then(ok => {
     startMarketRefreshLoop(refreshMarketsDataFresh)
     if (ok) {
+      void loadAppSettings()
       void loadWalletLinks()
       if (tatumWallets) {
         void syncWalletClientsOnStartup(tatumWallets).catch(err => {

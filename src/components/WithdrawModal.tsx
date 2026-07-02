@@ -4,7 +4,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { decrypt } from '../lib/crypto'
 import { executeWithdraw, warmWalletSession, formatBalance, fetchPortfolio } from '../lib/api'
 import { getEvmAddress } from '../lib/wallets'
-import { chainLabel, explorerTxUrl, TARGET_TRADE_CHAIN } from '../lib/chains'
+import { chainLabel, explorerTxUrl } from '../lib/chains'
+import { useAppConfig } from '../contexts/ConfigContext'
 import { CHAIN_LOGOS, getAssetLabel } from '../lib/logos'
 import AssetIcon from './AssetIcon'
 import type { PortfolioItem, DepositAction } from '../types'
@@ -15,8 +16,6 @@ interface WithdrawModalProps {
   onSuccess?: () => void
   onBridge?: (action: DepositAction) => void
 }
-
-const WITHDRAW_CHAINS = new Set([TARGET_TRADE_CHAIN])
 
 function hasWithdrawableBalance(item: PortfolioItem): boolean {
   return parseFloat(String(item.balance ?? 0)) > 0
@@ -33,6 +32,7 @@ const MIN_BNB_FOR_GAS = 0.00001
 
 export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge }: WithdrawModalProps) {
   const { wallets, walletBackup } = useAuth()
+  const { activeChain } = useAppConfig()
   const walletAddress = getEvmAddress(wallets) ?? evmAddress
 
   const [holdings, setHoldings] = useState<PortfolioItem[]>([])
@@ -84,11 +84,11 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
     let cancelled = false
     setHoldingsLoading(true)
     setHoldingsError('')
-    void fetchPortfolio(evmAddress, TARGET_TRADE_CHAIN)
+    void fetchPortfolio(evmAddress, activeChain)
       .then(data => {
         if (cancelled) return
         const items = data.portfolio
-          .filter(item => WITHDRAW_CHAINS.has(String(item.chain ?? '')))
+          .filter(item => String(item.chain ?? '') === activeChain)
           .filter(hasWithdrawableBalance)
           .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
         setHoldings(items)
@@ -102,7 +102,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
         if (!cancelled) setHoldingsLoading(false)
       })
     return () => { cancelled = true }
-  }, [evmAddress])
+  }, [evmAddress, activeChain])
 
   useEffect(() => {
     if (!holding || maxBalance <= 0) {

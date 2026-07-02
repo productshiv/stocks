@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { UIProvider } from './contexts/UIContext'
+import { ConfigProvider } from './contexts/ConfigContext'
 import { WatchlistProvider } from './contexts/WatchlistContext'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
@@ -21,6 +22,7 @@ import { pageForNav, NAV_TO_PAGE, type NavKey } from './lib/nav'
 import { getEvmAddress, getSolanaAddress } from './lib/wallets'
 import { LEGACY_DEPOSIT_SOURCE_CHAINS } from './lib/chains'
 import { useDepositActions } from './hooks/useDepositActions'
+import { useAutoBridge, dismissAutoBridge } from './hooks/useAutoBridge'
 import { dispatchDepositRefresh, dispatchBridgeProgressRefresh } from './lib/depositEvents'
 import type { DepositAction } from './types'
 
@@ -67,6 +69,12 @@ function AppInner() {
 
   const { actions: pendingDeposits, refresh: refreshDeposits } = useDepositActions(evmAddress)
 
+  const {
+    candidate: autoBridgeCandidate,
+    changedAt: autoBridgeChangedAt,
+    clear: clearAutoBridge,
+  } = useAutoBridge(evmAddress ?? undefined, walletReady)
+
   const bridgeableDeposits = pendingDeposits.filter(
     a => !LEGACY_DEPOSIT_SOURCE_CHAINS.has(a.sourceChain)
       && a.status !== 'completed'
@@ -74,15 +82,24 @@ function AppInner() {
   )
 
   useEffect(() => {
-    if (!walletReady || bridgeableDeposits.length === 0 || bridgeAction) return
+    if (!walletReady || bridgeAction) return
     const next = bridgeableDeposits.find(a => !isBridgeDismissed(a.id))
-    if (!next) return
-    setBridgeAction(next)
-  }, [bridgeableDeposits, walletReady, bridgeAction])
+    if (next) {
+      setBridgeAction(next)
+      return
+    }
+    // No pending deposit to bridge — offer to move funds off the previous active chain.
+    if (autoBridgeCandidate) setBridgeAction(autoBridgeCandidate)
+  }, [bridgeableDeposits, walletReady, bridgeAction, autoBridgeCandidate])
 
   function closeBridgeModal(dismissed: boolean) {
     if (bridgeAction && dismissed) {
       sessionStorage.setItem(bridgeDismissKey(bridgeAction.id), '1')
+      // Auto-bridge prompts use id 0 — remember dismissal per chain-change event.
+      if (bridgeAction.id === 0) {
+        dismissAutoBridge(autoBridgeChangedAt, bridgeAction.sourceChain)
+        clearAutoBridge()
+      }
     }
     setBridgeAction(null)
   }
@@ -212,6 +229,10 @@ function AppInner() {
           onClose={() => closeBridgeModal(true)}
           onSuccess={() => {
             sessionStorage.removeItem(bridgeDismissKey(bridgeAction.id))
+            if (bridgeAction.id === 0) {
+              dismissAutoBridge(autoBridgeChangedAt, bridgeAction.sourceChain)
+              clearAutoBridge()
+            }
             void refreshDeposits()
             dispatchDepositRefresh()
             dispatchBridgeProgressRefresh()
@@ -229,11 +250,13 @@ export default function App() {
   return (
     <ThemeProvider>
       <UIProvider>
-        <AuthProvider>
-          <WatchlistProvider>
-            <AppInner />
-          </WatchlistProvider>
-        </AuthProvider>
+        <ConfigProvider>
+          <AuthProvider>
+            <WatchlistProvider>
+              <AppInner />
+            </WatchlistProvider>
+          </AuthProvider>
+        </ConfigProvider>
       </UIProvider>
     </ThemeProvider>
   )

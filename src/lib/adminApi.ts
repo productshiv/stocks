@@ -155,3 +155,21 @@ export function snapshotDbToVault() {
     body: '{}',
   })
 }
+
+export interface AppSettingsResponse {
+  activeChain: string
+  previousActiveChain: string | null
+  activeChainChangedAt: string | null
+  supportedChains: string[]
+}
+
+export function fetchAppSettings() {
+  return adminFetch<AppSettingsResponse>('/api/admin/settings')
+}
+
+export function setAppActiveChain(chain: string) {
+  return adminFetch<AppSettingsResponse>('/api/admin/settings/active-chain', {
+    method: 'POST',
+    body: JSON.stringify({ chain }),
+  })
+}

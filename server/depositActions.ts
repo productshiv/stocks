@@ -1,6 +1,11 @@
 import { pool, isDbReady } from './db.js'
 import { fetchBridgeQuote, isBridgeableDeposit } from './bridge.js'
-import { LEGACY_DEPOSIT_SOURCE_CHAINS, resolveBridgeDestChain, TARGET_TRADE_CHAIN } from './chains.js'
+import { LEGACY_DEPOSIT_SOURCE_CHAINS, resolveBridgeDestChain, chainById } from './chains.js'
+import { getActiveChain } from './appSettings.js'
+
+function activeChainLabel(): string {
+  return chainById(getActiveChain())?.label ?? 'the active chain'
+}
 
 export type DepositActionStatus = 'pending' | 'quoted' | 'ready' | 'bridging' | 'completed' | 'failed'
 
@@ -47,28 +52,9 @@ function normalizeAction(row: Record<string, unknown>): DepositAction {
   const destChain = resolveBridgeDestChain({
     sourceChain: action.sourceChain,
     destChain: action.destChain,
+    activeChain: getActiveChain(),
   })
-  let message = action.message
-  if (message?.includes('Solana') || message?.includes('Ethereum')) {
-    message = 'Bridge in progress — USDC arriving on BNB Chain (usually 2–10 min)'
-  }
-  return { ...action, destChain, message }
-}
-
-let legacyDestMigrationDone = false
-
-async function migrateLegacyDestChains(): Promise<void> {
-  if (legacyDestMigrationDone || !pool || !isDbReady()) return
-  legacyDestMigrationDone = true
-  await pool.query(
-    `UPDATE deposit_actions
-     SET dest_chain = $1,
-         message = REPLACE(COALESCE(message, ''), 'Solana', 'Ethereum'),
-         updated_at = NOW()
-     WHERE dest_chain IN ('solana-mainnet', 'base-mainnet')
-       AND status != 'completed'`,
-    [TARGET_TRADE_CHAIN],
-  )
+  return { ...action, destChain }
 }
 
 export async function listDepositActions(
@@ -76,7 +62,6 @@ export async function listDepositActions(
   scope: 'trade' | 'all' = 'trade',
 ): Promise<DepositAction[]> {
   if (!pool || !isDbReady()) return []
-  await migrateLegacyDestChains()
   const { rows } = await pool.query(
     `SELECT * FROM deposit_actions
      WHERE LOWER(evm_address) = LOWER($1) AND status != 'completed'
@@ -115,10 +100,11 @@ export async function createBridgeAction(opts: {
     contractAddress: opts.contractAddress,
   })
 
+  const activeChain = getActiveChain()
   const status: DepositActionStatus = quote ? 'ready' : 'pending'
-  const message = opts.sourceChain === TARGET_TRADE_CHAIN
-    ? 'Deposit detected — USDC on BNB Chain is ready to trade'
-    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge in-app to BNB Chain USDC`
+  const message = opts.sourceChain === activeChain
+    ? `Deposit detected — USDC on ${activeChainLabel()} is ready to trade`
+    : `Received on ${opts.sourceChain.replace('-mainnet', '')} — bridge in-app to ${activeChainLabel()} USDC`
 
   const { rows } = await pool.query(
     `INSERT INTO deposit_actions (
@@ -129,7 +115,7 @@ export async function createBridgeAction(opts: {
     [
       opts.evmAddress.toLowerCase(),
       opts.sourceChain,
-      TARGET_TRADE_CHAIN,
+      activeChain,
       opts.symbol,
       opts.amount,
       opts.amountRaw,
@@ -174,10 +160,10 @@ export async function markDepositActionBridging(id: number, sourceTxHash: string
     `UPDATE deposit_actions
      SET status = 'bridging',
          bridge_source_tx = $2,
-         message = 'Bridge in progress — USDC arriving on BNB Chain (usually 2–10 min)',
+         message = $3,
          updated_at = NOW()
      WHERE id = $1`,
-    [id, sourceTxHash],
+    [id, sourceTxHash, `Bridge in progress — USDC arriving on ${activeChainLabel()} (usually 2–10 min)`],
   )
 }
 

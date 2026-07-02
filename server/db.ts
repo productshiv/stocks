@@ -137,7 +137,10 @@ export async function initDb(): Promise<boolean> {
     `).catch(() => { /* column may already exist */ })
     const { initMarketCacheTables } = await import('./marketCacheDb.js')
     await initMarketCacheTables()
+    const { initAppSettingsTable, loadAppSettings } = await import('./appSettings.js')
+    await initAppSettingsTable()
     ready = true
+    await loadAppSettings()
     const { ensureBootstrapAdmin } = await import('./admins.js')
     await ensureBootstrapAdmin()
     console.log('[db] Postgres connected — watchlist, deposits, notifications & wallet clients ready')

@@ -3,8 +3,8 @@ import { useAuth } from '../contexts/AuthContext'
 import {
   ACTIVE_DEPOSIT_CHAINS,
   DEPOSIT_ASSETS,
-  TARGET_TRADE_CHAIN,
 } from '../lib/chains'
+import { useAppConfig } from '../contexts/ConfigContext'
 import { getEvmAddress } from '../lib/wallets'
 import { CHAIN_LOGOS, CRYPTO_LOGOS } from '../lib/logos'
 
@@ -16,7 +16,8 @@ interface DepositModalProps {
 
 export default function DepositModal({ onClose, trackingEnabled, onEnableTracking }: DepositModalProps) {
   const { wallets } = useAuth()
-  const [selectedChain, setSelectedChain] = useState(TARGET_TRADE_CHAIN)
+  const { activeChain } = useAppConfig()
+  const [selectedChain, setSelectedChain] = useState<string>(activeChain)
   const [copied, setCopied] = useState(false)
 
   const evmAddress = getEvmAddress(wallets)

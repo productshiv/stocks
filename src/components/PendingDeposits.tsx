@@ -1,4 +1,5 @@
-import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
+import { chainLabel } from '../lib/chains'
+import { useAppConfig } from '../contexts/ConfigContext'
 import type { DepositAction } from '../types'
 
 interface PendingDepositsProps {
@@ -7,13 +8,14 @@ interface PendingDepositsProps {
 }
 
 export default function PendingDeposits({ actions, onBridge }: PendingDepositsProps) {
+  const { activeChain } = useAppConfig()
   if (actions.length === 0) return null
 
   const destLabels = [...new Set(
     actions.map(a => {
-      const dest = a.destChain === 'solana-mainnet' || a.destChain === 'base-mainnet'
-        ? TARGET_TRADE_CHAIN
-        : (a.destChain ?? TARGET_TRADE_CHAIN)
+      const dest = a.destChain === 'base-mainnet'
+        ? activeChain
+        : (a.destChain ?? activeChain)
       return chainLabel(dest)
     }),
   )]

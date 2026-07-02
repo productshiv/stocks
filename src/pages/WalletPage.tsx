@@ -3,7 +3,8 @@ import { fetchPortfolio, fetchStocks, formatUsd, formatBalance } from '../lib/ap
 import { useAuth } from '../contexts/AuthContext'
 import { useUI } from '../contexts/UIContext'
 import { getEvmAddress } from '../lib/wallets'
-import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
+import { chainLabel } from '../lib/chains'
+import { useAppConfig } from '../contexts/ConfigContext'
 import { CHAIN_LOGOS } from '../lib/logos'
 import AssetIcon from '../components/AssetIcon'
 import PendingDeposits from '../components/PendingDeposits'
@@ -25,6 +26,7 @@ export default function WalletPage({
 }: WalletPageProps) {
   const { user, wallets } = useAuth()
   const { openStock } = useUI()
+  const { activeChain } = useAppConfig()
   const evmAddress = getEvmAddress(wallets)
 
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([])
@@ -45,7 +47,7 @@ export default function WalletPage({
     setLoading(true)
     setError('')
     try {
-      const data = await fetchPortfolio(evmAddress, TARGET_TRADE_CHAIN)
+      const data = await fetchPortfolio(evmAddress, activeChain)
       setPortfolio(data.portfolio)
       setTotalUsd(data.totalUsd)
       setLastRefresh(new Date())
@@ -54,7 +56,7 @@ export default function WalletPage({
     } finally {
       setLoading(false)
     }
-  }, [evmAddress])
+  }, [evmAddress, activeChain])
 
   useEffect(() => {
     if (evmAddress) void loadPortfolio()

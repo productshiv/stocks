@@ -87,8 +87,12 @@ const WALLETS_KEY = 'tatum_wallets_unlocked'
 const BACKUP_KEY = 'tatum_wallet_backup'
 const AA_VERIFIED_CLIENT_KEY = 'tatum_aa_verified_client'
 const GOOGLE_ACCESS_TOKEN_KEY = 'tatum_google_access_token'
-/** Bump when existing users must see the upgrade modal (e.g. Ethereum mainnet pivot). */
-const WALLET_GATE_VERSION = 2
+/**
+ * Bump when existing users must see the upgrade modal. v3 = multi-chain AA upgrade
+ * (fresh AA wallet, both EVM secp256k1 + Solana ed25519 shares backed up to Drive).
+ * Non-destructive: previous Drive backups are kept as timestamped files.
+ */
+const WALLET_GATE_VERSION = 3
 const WALLET_GATE_KEY = 'tatum_wallet_gate_v'
 
 function hasPassedWalletGate(): boolean {
@@ -242,7 +246,9 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     if (walletStatus !== 'needs-recreate' || walletError) return
     if (!hasPassedWalletGate()) {
       setWalletError(
-        'Trading now settles on Ethereum with gasless wallets. Upgrade for a clean deposit address, or keep your current wallet if funds are already there.',
+        'We\'ve upgraded to gasless multi-chain wallets (Ethereum, Solana & BNB Chain). '
+        + 'Upgrade now for a fresh account-abstraction wallet backed up to your Google Drive, '
+        + 'or keep your current wallet if funds are already there.',
       )
     }
   }, [walletStatus, walletError])
@@ -491,7 +497,9 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         if (!hasPassedWalletGate()) {
           setWalletStatus('needs-recreate')
           setWalletError(
-            'Trading now settles on Ethereum with gasless wallets. Upgrade for a clean deposit address, or keep your current wallet if funds are already there.',
+            'We\'ve upgraded to gasless multi-chain wallets (Ethereum, Solana & BNB Chain). '
+            + 'Upgrade now for a fresh account-abstraction wallet backed up to your Google Drive, '
+            + 'or keep your current wallet if funds are already there.',
           )
         }
       }

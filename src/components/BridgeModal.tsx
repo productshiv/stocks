@@ -10,7 +10,8 @@ import {
   checkBridgeProgress,
 } from '../lib/api'
 import { getEvmAddress } from '../lib/wallets'
-import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
+import { chainLabel } from '../lib/chains'
+import { useAppConfig } from '../contexts/ConfigContext'
 import { CHAIN_LOGOS } from '../lib/logos'
 import type { DepositAction, BridgeQuoteResponse } from '../types'
 import { DEPOSIT_REFRESH_EVENT, dispatchBridgeProgressRefresh } from '../lib/depositEvents'
@@ -24,6 +25,7 @@ interface BridgeModalProps {
 
 export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalProps) {
   const { wallets, walletBackup } = useAuth()
+  const { activeChain } = useAppConfig()
   const evmAddress = getEvmAddress(wallets)
 
   const [password, setPassword] = useState('')
@@ -35,10 +37,10 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
   const [status, setStatus] = useState('')
 
   const isSolana = action.sourceChain === 'solana-mainnet'
-  const destChain = action.destChain ?? quote?.destChain ?? TARGET_TRADE_CHAIN
+  const destChain = action.destChain ?? quote?.destChain ?? activeChain
   const destLabel = chainLabel(destChain)
   const isBscSource = action.sourceChain === 'bsc-mainnet'
-  const modalTitle = destChain === TARGET_TRADE_CHAIN ? 'Bridge to BNB Chain' : `Bridge to ${destLabel}`
+  const modalTitle = `Bridge to ${destLabel}`
   const blockDismiss = executing && !submitted
 
   useEffect(() => {

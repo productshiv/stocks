@@ -1,5 +1,6 @@
 import { notificationStore, type NotificationKind, type StoredNotification } from './notificationStore.js'
-import { EVM_DEPOSIT_CHAIN_IDS, TARGET_TRADE_CHAIN, USDC_BY_CHAIN } from './chains.js'
+import { EVM_DEPOSIT_CHAIN_IDS, USDC_BY_CHAIN } from './chains.js'
+import { getActiveChain } from './appSettings.js'
 import { normalizeAmountRaw } from './swapNormalize.js'
 
 const DEPOSIT_TYPES = ['INCOMING_NATIVE_TX', 'INCOMING_FUNGIBLE_TX', 'ADDRESS_EVENT'] as const
@@ -125,13 +126,13 @@ export function extractChainFromPayload(payload: WebhookPayload): string {
     return TOKEN_CONTRACT_CHAIN[contract]
   }
 
-  return TARGET_TRADE_CHAIN
+  return getActiveChain()
 }
 
 export function parseWebhookNotification(
   payload: WebhookPayload,
   watchedAddress: string,
-  chain = TARGET_TRADE_CHAIN,
+  chain = getActiveChain(),
 ): Omit<StoredNotification, 'id' | 'read' | 'createdAt'> | null {
   const data = payload.data
   if (!data?.to) return null
@@ -154,7 +155,7 @@ export function parseWebhookNotification(
   const chainLabel = chain.replace('-mainnet', '').replace('arb-one', 'Arbitrum')
 
   if (isIncomingDeposit(data, subType)) {
-    message = chain === TARGET_TRADE_CHAIN
+    message = chain === getActiveChain()
       ? `You received ${amount} ${symbol}`
       : `You received ${amount} ${symbol} on ${chainLabel}`
   } else if (subType.includes('OUTGOING')) {

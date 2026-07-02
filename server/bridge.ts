@@ -1,5 +1,4 @@
 import {
-  TARGET_TRADE_CHAIN,
   USDC_BY_CHAIN,
   USDT_BY_CHAIN,
   NATIVE_TOKEN,
@@ -8,6 +7,7 @@ import {
   chainById,
   resolveBridgeDestChain,
 } from './chains.js'
+import { getActiveChain } from './appSettings.js'
 import {
   extractLifiSourceTransaction,
   formatRawAmount,
@@ -105,7 +105,7 @@ function jumperUrl(params: Record<string, string>): string {
 }
 
 export function isBridgeableDeposit(chainId: string, symbol: string): boolean {
-  if (chainId === TARGET_TRADE_CHAIN) return false
+  if (chainId === getActiveChain()) return false
   if (!BRIDGEABLE_SYMBOLS.has(symbol.toUpperCase())) return false
   return symbolToTokenAddress(chainId, symbol) !== null || chainId === 'solana-mainnet'
 }
@@ -154,6 +154,7 @@ export async function fetchBridgeExecutableQuote(opts: {
   const destChain = resolveBridgeDestChain({
     sourceChain,
     destChain: opts.destChain,
+    activeChain: getActiveChain(),
   })
 
   if (sourceChain === 'solana-mainnet') return null

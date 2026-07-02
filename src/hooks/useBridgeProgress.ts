@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { fetchDepositActions, checkBridgeProgress } from '../lib/api'
 import { loadBridgeProgress, clearBridgeProgress, type BridgeProgress } from '../lib/bridgeProgress'
 import { DEPOSIT_REFRESH_EVENT, BRIDGE_PROGRESS_EVENT, dispatchDepositRefresh } from '../lib/depositEvents'
-import { chainLabel, TARGET_TRADE_CHAIN } from '../lib/chains'
+import { chainLabel } from '../lib/chains'
+import { useAppConfig } from '../contexts/ConfigContext'
 import type { DepositAction } from '../types'
 
 export interface BridgeProgressItem {
@@ -17,6 +18,7 @@ export interface BridgeProgressItem {
 }
 
 export function useBridgeProgress(evmAddress: string | undefined) {
+  const { activeChain } = useAppConfig()
   const [actions, setActions] = useState<DepositAction[]>([])
   const [local, setLocal] = useState<BridgeProgress | null>(() => loadBridgeProgress())
   const [destUsdcBalance, setDestUsdcBalance] = useState<number | null>(null)
@@ -49,7 +51,7 @@ export function useBridgeProgress(evmAddress: string | undefined) {
       symbol: a.symbol,
       amount: a.amount,
       sourceTxHash: a.bridgeSourceTx ?? null,
-      message: a.message ?? `Moving ~${a.amount} ${a.symbol} to ${chainLabel(a.destChain ?? TARGET_TRADE_CHAIN)}…`,
+      message: a.message ?? `Moving ~${a.amount} ${a.symbol} to ${chainLabel(a.destChain ?? activeChain)}…`,
       startedAt: a.updatedAt,
     }))
     if (!local) return fromServer
@@ -66,11 +68,11 @@ export function useBridgeProgress(evmAddress: string | undefined) {
         symbol: local.symbol,
         amount: local.amount,
         sourceTxHash: local.sourceTxHash,
-        message: `Moving ~${local.amount} ${local.symbol} to ${chainLabel(local.destChain ?? TARGET_TRADE_CHAIN)}…`,
+        message: `Moving ~${local.amount} ${local.symbol} to ${chainLabel(local.destChain ?? activeChain)}…`,
         startedAt: local.startedAt,
       },
     ]
-  }, [bridgingActions, local])
+  }, [bridgingActions, local, activeChain])
 
   const isActive = items.length > 0
 

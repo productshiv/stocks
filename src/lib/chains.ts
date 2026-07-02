@@ -9,12 +9,20 @@ export interface ChainConfig {
   sharedEvmAddress: boolean
 }
 
-export const TARGET_TRADE_CHAIN = 'bsc-mainnet'
+/** Chains an admin can set as the app-wide active chain. */
+export const SUPPORTED_ACTIVE_CHAINS = ['ethereum-mainnet', 'solana-mainnet', 'bsc-mainnet'] as const
+export type ActiveChain = typeof SUPPORTED_ACTIVE_CHAINS[number]
+
+/**
+ * Compile-time DEFAULT active/trade chain. The live value is admin-controlled and
+ * fetched from /api/config — read it via useAppConfig().activeChain in components.
+ * This const remains the pre-config fallback.
+ */
+export const TARGET_TRADE_CHAIN: ActiveChain = 'ethereum-mainnet'
 
 /** Pre-pivot chains — admin recovery only. */
 export const LEGACY_DEPOSIT_SOURCE_CHAINS = new Set([
   'base-mainnet',
-  'solana-mainnet',
 ])
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [

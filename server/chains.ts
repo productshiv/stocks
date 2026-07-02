@@ -15,29 +15,39 @@ export const BSC_MAINNET = 'bsc-mainnet'
 export const BASE_MAINNET = 'base-mainnet'
 export const ETHEREUM_MAINNET = 'ethereum-mainnet'
 export const SOLANA_MAINNET = 'solana-mainnet'
-export const TARGET_TRADE_CHAIN = BSC_MAINNET
-/** Default bridge / withdraw destination (BNB Chain USDC). */
-export const BRIDGE_WITHDRAW_DEST = BSC_MAINNET
+/**
+ * Compile-time DEFAULT trade chain. The live app-wide value is admin-controlled —
+ * server code should prefer getActiveChain() from appSettings.ts for runtime decisions.
+ * This const is the fallback used for static maps / defaults.
+ */
+export const TARGET_TRADE_CHAIN = ETHEREUM_MAINNET
+/** Default bridge / withdraw destination fallback (= default trade chain). */
+export const BRIDGE_WITHDRAW_DEST = ETHEREUM_MAINNET
 
 /** Pre-pivot deposit sources — admin recovery only, hidden from normal Portfolio. */
 export const LEGACY_DEPOSIT_SOURCE_CHAINS = new Set<string>([
   BASE_MAINNET,
-  SOLANA_MAINNET,
 ])
 
 const LEGACY_BRIDGE_DEST_CHAINS = new Set<string>([
-  SOLANA_MAINNET,
   BASE_MAINNET,
 ])
 
+/**
+ * Resolve where a deposit/withdraw should bridge to.
+ * Pass `activeChain` (from appSettings.getActiveChain()) for the live app-wide target;
+ * omitting it falls back to the compile-time default.
+ */
 export function resolveBridgeDestChain(opts: {
   sourceChain: string
   destChain?: string | null
+  activeChain?: string
 }): string {
+  const active = opts.activeChain ?? TARGET_TRADE_CHAIN
   const dest = opts.destChain?.trim()
-  if (dest === TARGET_TRADE_CHAIN || dest === BRIDGE_WITHDRAW_DEST) return TARGET_TRADE_CHAIN
+  if (dest === active) return active
   if (dest && !LEGACY_BRIDGE_DEST_CHAINS.has(dest)) return dest
-  return TARGET_TRADE_CHAIN
+  return active
 }
 
 export const EVM_DEPOSIT_CHAINS: ChainConfig[] = [
@@ -66,8 +76,8 @@ export const EVM_DEPOSIT_CHAIN_IDS = EVM_DEPOSIT_CHAINS.map(c => c.id)
 /** Ethereum-first trading; all EVM deposit chains in portfolio. */
 export const PORTFOLIO_EVM_CHAINS = EVM_DEPOSIT_CHAIN_IDS
 
-/** Chains included in multi-chain portfolio (trade chain first, then other EVM + Solana). */
-export const PORTFOLIO_CHAINS = [BSC_MAINNET, ...EVM_DEPOSIT_CHAIN_IDS.filter(c => c !== BSC_MAINNET), SOLANA_MAINNET]
+/** Chains included in multi-chain portfolio (default trade chain first, then other EVM + Solana). */
+export const PORTFOLIO_CHAINS = [TARGET_TRADE_CHAIN, ...EVM_DEPOSIT_CHAIN_IDS.filter(c => c !== TARGET_TRADE_CHAIN), SOLANA_MAINNET]
 
 export function chainById(id: string): ChainConfig | undefined {
   return ALL_DEPOSIT_CHAINS.find(c => c.id === id)

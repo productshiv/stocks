@@ -3,6 +3,7 @@ import {
   fetchWalletClient,
   fetchWalletClientByEvm,
   updateWalletClientMeta,
+  markWalletActive,
   type WalletClientRecord,
 } from './walletClients.js'
 
@@ -82,6 +83,9 @@ export const walletStore = {
       userId: meta?.userId,
       addresses: meta?.addresses,
     })
+    // Confirm runs only on deliberate wallet create/upgrade — stamp this as the
+    // user's active wallet so other devices can detect they're on a stale one.
+    if (meta?.userId) await markWalletActive(clientId)
   },
 
   async syncMeta(

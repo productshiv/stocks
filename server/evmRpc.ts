@@ -87,7 +87,16 @@ export async function erc20Decimals(chain: string, apiKey: string, token: string
   const cached = decimalsCache.get(key)
   if (cached != null) return cached
   const result = await ethCall(chain, apiKey, token, '0x313ce567')
-  const decimals = Number(BigInt(result || '0x12'))
+  // Proxy tokens (e.g. Ondo beacon proxies) sometimes return empty/0x0 for decimals().
+  // Never treat a missing/zero/out-of-range answer as 0 decimals — that would leave
+  // balances un-scaled (raw wei). Fall back to the ERC-20 default of 18.
+  let decimals: number
+  try {
+    decimals = Number(parseUintHex(result))
+  } catch {
+    decimals = 0
+  }
+  if (!Number.isFinite(decimals) || decimals <= 0 || decimals > 36) decimals = 18
   decimalsCache.set(key, decimals)
   return decimals
 }

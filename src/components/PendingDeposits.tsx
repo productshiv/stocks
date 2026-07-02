@@ -11,15 +11,10 @@ export default function PendingDeposits({ actions, onBridge }: PendingDepositsPr
   const { activeChain } = useAppConfig()
   if (actions.length === 0) return null
 
-  const destLabels = [...new Set(
-    actions.map(a => {
-      const dest = a.destChain === 'base-mainnet'
-        ? activeChain
-        : (a.destChain ?? activeChain)
-      return chainLabel(dest)
-    }),
-  )]
-  const heading = destLabels.length === 1 ? `Bridge to ${destLabels[0]}` : 'Bridge deposits'
+  // Cross-chain deposits always bridge in-app to the current active trade chain.
+  // Stored destChain values can be stale (e.g. a legacy bsc-mainnet target), so
+  // always title the card with the live active chain.
+  const heading = `Bridge to ${chainLabel(activeChain)}`
 
   return (
     <div className="card overflow-hidden border-primary/20">

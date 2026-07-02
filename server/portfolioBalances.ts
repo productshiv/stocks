@@ -1,6 +1,6 @@
 import { STOCKS } from './stocks.js'
 import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
-import { ondoContractsForChain } from './venues.js'
+import { ondoContractsForChain, venueForContract } from './venues.js'
 import {
   erc20BalanceRaw,
   erc20Decimals,
@@ -134,9 +134,15 @@ export async function fetchPortfolioWithRpcBalances(opts: {
 
   await mapWithConcurrency(contracts, 12, async (tokenAddress) => {
     try {
+      // Tokenized-stock tokens (xStock / Ondo) have authoritative decimals in our catalog.
+      // Prefer those over the on-chain decimals() call — Ondo beacon proxies can return
+      // empty/0x0, which would otherwise leave balances un-scaled (raw wei).
+      const knownDecimals = venueForContract(tokenAddress)?.decimals
       const [raw, decimals] = await Promise.all([
         erc20BalanceRaw(opts.chain, opts.apiKey, tokenAddress, wallet),
-        erc20Decimals(opts.chain, opts.apiKey, tokenAddress),
+        knownDecimals != null
+          ? Promise.resolve(knownDecimals)
+          : erc20Decimals(opts.chain, opts.apiKey, tokenAddress),
       ])
       if (raw === 0n) return
       const human = rawToHuman(raw, decimals)

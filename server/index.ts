@@ -19,7 +19,7 @@ import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhook
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
 import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
 import { walletAaStatus } from './walletAa.js'
-import { deleteAllWalletClients, completeAllDepositActions, listAllWalletClients } from './walletClients.js'
+import { deleteAllWalletClients, completeAllDepositActions, listAllWalletClients, fetchActiveWalletByUser, markWalletActive, primaryEvmAddress, primarySolanaAddress } from './walletClients.js'
 import { requireAdmin, adminEmailFromHeader } from './adminAuth.js'
 import { grantAdmin, isAdminEmail, listAdmins, revokeAdmin, ensureBootstrapAdmin } from './admins.js'
 import { withTimeout } from './timeout.js'
@@ -1445,6 +1445,42 @@ app.post('/api/wallet/confirm', async (req, res) => {
     res.json({ ok: true, addresses, isAccountAbstracted: Boolean(confirmed.isAccountAbstracted) })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Confirm failed' })
+  }
+})
+
+// GET /api/wallet/active?userId=… — the user's canonical (last created/upgraded) wallet.
+// Devices compare this against their local clientId to detect they're on a stale wallet.
+app.get('/api/wallet/active', async (req, res) => {
+  const userId = typeof req.query.userId === 'string' ? req.query.userId.trim() : ''
+  if (!userId) { res.status(400).json({ error: 'userId is required' }); return }
+  try {
+    const record = await fetchActiveWalletByUser(userId)
+    if (!record) { res.json({ clientId: null }); return }
+    res.json({
+      clientId: record.id,
+      evmAddress: record.evmAddress ?? primaryEvmAddress(record.addresses),
+      solanaAddress: record.solanaAddress ?? primarySolanaAddress(record.addresses),
+      addresses: record.addresses,
+      activatedAt: record.activatedAt,
+    })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'lookup failed' })
+  }
+})
+
+// POST /api/wallet/activate — mark the wallet this device restored from Drive as the
+// user's canonical/active wallet. Drive-current is the source of truth, so every device
+// restoring it agrees on the same clientId (no flip-flop). Stale cached devices differ.
+app.post('/api/wallet/activate', async (req, res) => {
+  const schema = z.object({ clientId: z.string().min(1), userId: z.string().min(1) })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: 'clientId and userId are required' }); return }
+  try {
+    await walletStore.syncMeta(parsed.data.clientId, { userId: parsed.data.userId })
+    await markWalletActive(parsed.data.clientId)
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'activate failed' })
   }
 })
 

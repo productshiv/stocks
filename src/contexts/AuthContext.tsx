@@ -57,6 +57,8 @@ export interface AuthState {
   walletBackup: WalletBackupRef | null
   walletStatus: WalletStatus
   walletError: string
+  /** True when this device holds an older wallet than the user's latest upgrade. */
+  staleWalletActive: boolean
   loading: boolean
   /** Google OAuth access token (session) — for Drive backup in admin. */
   googleAccessToken: string | null
@@ -74,6 +76,7 @@ export interface AuthState {
 
 const AuthContext = createContext<AuthState>({
   user: null, wallets: [], walletBackup: null, walletStatus: 'idle', walletError: '',
+  staleWalletActive: false,
   loading: false, googleAccessToken: null, storeGoogleAccessToken: () => {},
   signIn: () => {}, signOut: () => {},
   createWallet: async () => {}, restoreWallet: async () => {}, deferWalletUpgrade: () => {},
@@ -167,6 +170,20 @@ function walletsToAddresses(wallets: ProvisionedWallet[]): Record<string, string
   return out
 }
 
+/**
+ * Ensure the single MPC EVM address is present for every provisioned EVM chain
+ * (Ethereum, BNB Chain, Base, …) plus Solana. Older backups only stored a subset
+ * of chains (e.g. bsc-mainnet + solana), which left the app unable to query the
+ * same 0x address on the active chain — showing an empty portfolio / "BSC wallet".
+ * Re-deriving from addresses backfills the missing chains without changing the address.
+ */
+function normalizeWallets(wallets: ProvisionedWallet[]): ProvisionedWallet[] {
+  if (wallets.length === 0) return wallets
+  const hasEvm = wallets.some(w => w.chain !== 'solana-mainnet' && w.address?.startsWith('0x'))
+  if (!hasEvm) return wallets
+  return buildWalletsFromAddresses(walletsToAddresses(wallets))
+}
+
 // ── Inner provider (with Google OAuth token available) ────────────────────────
 
 function AuthProviderInner({ children }: { children: ReactNode }) {
@@ -175,12 +192,16 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     catch { return null }
   })
   const [wallets, setWallets] = useState<ProvisionedWallet[]>(() => {
-    try { return JSON.parse(localStorage.getItem(WALLETS_KEY) ?? 'null') as ProvisionedWallet[] ?? [] }
+    try {
+      const cached = JSON.parse(localStorage.getItem(WALLETS_KEY) ?? 'null') as ProvisionedWallet[] ?? []
+      return normalizeWallets(cached)
+    }
     catch { return [] }
   })
   const [walletStatus, setWalletStatus] = useState<WalletStatus>(resolveInitialWalletStatus)
   const [walletError, setWalletError] = useState('')
   const [walletBackup, setWalletBackup] = useState<WalletBackupRef | null>(loadWalletBackup)
+  const [staleWalletActive, setStaleWalletActive] = useState(false)
   const [loading, setLoading] = useState(false)
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(
     () => sessionStorage.getItem(GOOGLE_ACCESS_TOKEN_KEY),
@@ -196,6 +217,30 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null)
   // Raw Drive backup (loaded during checking phase)
   const [pendingBackup, setPendingBackup] = useState<DriveBackup | null>(null)
+
+  // Repair the persisted wallet cache once on mount (older backups missed chains).
+  useEffect(() => {
+    if (wallets.length > 0) localStorage.setItem(WALLETS_KEY, JSON.stringify(wallets))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Detect a stale wallet: if the user's canonical (last created/upgraded) wallet on the
+  // server differs from the one this device holds, prompt a non-destructive reconnect.
+  useEffect(() => {
+    if (walletStatus !== 'ready' || !walletBackup?.clientId || !user?.sub) {
+      setStaleWalletActive(false)
+      return
+    }
+    let cancelled = false
+    void fetch(`/api/wallet/active?userId=${encodeURIComponent(user.sub)}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then((data: { clientId?: string | null } | null) => {
+        if (cancelled || !data?.clientId) return
+        setStaleWalletActive(data.clientId !== walletBackup.clientId)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [walletStatus, walletBackup?.clientId, user?.sub])
 
   // Re-link existing local wallets to Tatum custodian after server restart / deploy
   useEffect(() => {
@@ -454,8 +499,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       } else if (pendingBackup.encryptedShares.ed25519) {
         await decrypt(pendingBackup.encryptedShares.ed25519, password)
       }
-      // If decryption succeeded, password is correct — restore wallets
-      const provisioned = pendingBackup.wallets
+      // If decryption succeeded, password is correct — restore wallets.
+      // Normalize so the EVM address covers all provisioned chains (older backups
+      // only stored bsc-mainnet + solana, hiding the Ethereum balance).
+      const provisioned = normalizeWallets(pendingBackup.wallets)
       setWallets(provisioned)
       localStorage.setItem(WALLETS_KEY, JSON.stringify(provisioned))
       const backupRef: WalletBackupRef = {
@@ -466,6 +513,17 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       saveWalletBackup(backupRef)
       setWalletBackup(backupRef)
       setWalletError('')
+      setStaleWalletActive(false)
+
+      // This backup came from the Drive-current file — the canonical wallet. Mark it
+      // active server-side so other devices on a stale cached wallet get flagged.
+      if (user?.sub) {
+        void fetch('/api/wallet/activate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId: pendingBackup.clientId, userId: user.sub }),
+        }).catch(() => {})
+      }
 
       let aaNeedsRecreate = false
       try {
@@ -525,7 +583,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, wallets, walletBackup, walletStatus, walletError, loading,
+      user, wallets, walletBackup, walletStatus, walletError, staleWalletActive, loading,
       googleAccessToken, storeGoogleAccessToken,
       signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>
@@ -628,7 +686,7 @@ function DemoAuthProviderInner({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, wallets, walletBackup: null, walletStatus, walletError, loading: false,
+      user, wallets, walletBackup: null, walletStatus, walletError, staleWalletActive: false, loading: false,
       googleAccessToken: null, storeGoogleAccessToken: () => {},
       signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>

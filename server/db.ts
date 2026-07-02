@@ -102,6 +102,12 @@ export async function initDb(): Promise<boolean> {
     await pool.query(`
       ALTER TABLE wallet_clients ALTER COLUMN client_api_key DROP NOT NULL
     `).catch(() => { /* column may already be nullable */ })
+    // Stable "active wallet" marker per user. Set only when a wallet is deliberately
+    // created/upgraded (confirm), never on background rehydrate — so it doesn't
+    // flip-flop between devices the way updated_at does.
+    await pool.query(`
+      ALTER TABLE wallet_clients ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ
+    `).catch(() => { /* column may already exist */ })
     await pool.query(`
       CREATE TABLE IF NOT EXISTS app_admins (
         email TEXT PRIMARY KEY,

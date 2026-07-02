@@ -10,6 +10,7 @@ export interface WalletClientRecord {
   sharesConfirmed: boolean
   createdAt: string
   updatedAt: string
+  activatedAt: string | null
 }
 
 function rowToRecord(row: Record<string, unknown>): WalletClientRecord {
@@ -26,6 +27,7 @@ function rowToRecord(row: Record<string, unknown>): WalletClientRecord {
     sharesConfirmed: Boolean(row.shares_confirmed),
     createdAt: new Date(String(row.created_at)).toISOString(),
     updatedAt: new Date(String(row.updated_at)).toISOString(),
+    activatedAt: row.activated_at != null ? new Date(String(row.activated_at)).toISOString() : null,
   }
 }
 
@@ -141,6 +143,32 @@ export async function fetchWalletClientByUser(userId: string): Promise<WalletCli
   if (!pool || !isDbReady()) return null
   const { rows } = await pool.query(
     `SELECT * FROM wallet_clients WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1`,
+    [userId],
+  )
+  if (rows.length === 0) return null
+  return rowToRecord(rows[0] as Record<string, unknown>)
+}
+
+/**
+ * Mark a wallet as the user's active wallet. Called only on deliberate create/upgrade
+ * (confirm) — the stamped `activated_at` gives a stable "current wallet" pointer that
+ * does not flip-flop when older devices rehydrate.
+ */
+export async function markWalletActive(clientId: string): Promise<void> {
+  if (!pool || !isDbReady()) return
+  await pool.query(
+    `UPDATE wallet_clients SET activated_at = NOW(), updated_at = NOW() WHERE client_id = $1`,
+    [clientId],
+  )
+}
+
+/** The user's active (most-recently-activated) wallet, ignoring background rehydrate churn. */
+export async function fetchActiveWalletByUser(userId: string): Promise<WalletClientRecord | null> {
+  if (!pool || !isDbReady()) return null
+  const { rows } = await pool.query(
+    `SELECT * FROM wallet_clients
+     WHERE user_id = $1 AND activated_at IS NOT NULL
+     ORDER BY activated_at DESC LIMIT 1`,
     [userId],
   )
   if (rows.length === 0) return null

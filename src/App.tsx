@@ -43,7 +43,7 @@ function AppInner() {
   const [setupActive, setSetupActive] = useState(false)
   const [bridgeAction, setBridgeAction] = useState<DepositAction | null>(null)
 
-  const { user, wallets, walletStatus, walletError, createWallet, restoreWallet, deferWalletUpgrade, setWalletError } = useAuth()
+  const { user, wallets, walletStatus, walletError, staleWalletActive, signIn, createWallet, restoreWallet, deferWalletUpgrade, setWalletError } = useAuth()
 
   const isSignedIn = user !== null
   const walletReady = walletStatus === 'ready'
@@ -160,6 +160,21 @@ function AppInner() {
                 <path d="M6.5 1A5.5 5.5 0 0 1 12 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
               </svg>
               <span className="text-primary text-caption font-medium">Loading your account…</span>
+            </div>
+          )}
+
+          {walletReady && staleWalletActive && (
+            <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2.5 flex flex-col sm:flex-row items-center justify-center gap-2 text-center">
+              <span className="text-amber-600 dark:text-amber-400 text-caption font-medium">
+                This device is on an older wallet. Your account was upgraded elsewhere — reconnect to load your current wallet.
+              </span>
+              <button
+                type="button"
+                onClick={() => signIn()}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-500 text-[#1a1200] hover:brightness-110 transition-all shrink-0"
+              >
+                Reconnect
+              </button>
             </div>
           )}
 

@@ -5,6 +5,7 @@ import { UIProvider } from './contexts/UIContext'
 import { ConfigProvider } from './contexts/ConfigContext'
 import { WatchlistProvider } from './contexts/WatchlistContext'
 import Sidebar from './components/Sidebar'
+import BottomNav from './components/BottomNav'
 import TopBar from './components/TopBar'
 import DepositModal from './components/DepositModal'
 import SetupModal from './components/SetupModal'
@@ -162,7 +163,7 @@ function AppInner() {
             </div>
           )}
 
-          <main>
+          <main className="pb-20 lg:pb-0">
             {selectedStock ? (
               <StockDetailPage stock={selectedStock} />
             ) : (
@@ -240,6 +241,13 @@ function AppInner() {
           }}
         />
       )}
+
+      <BottomNav
+        nav={nav}
+        onNavigate={handleNavigate}
+        onDeposit={() => setDepositOpen(true)}
+        showDeposit={walletReady}
+      />
 
       <NotificationToasts toasts={toasts} onDismiss={id => { void dismissToast(id) }} />
     </div>

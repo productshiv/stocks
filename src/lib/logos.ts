@@ -3,10 +3,19 @@
 const COINGECKO = 'https://assets.coingecko.com/coins/images'
 const CRYPTO_ICON = 'https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color'
 
+/** Crypto & stablecoin symbols that must never resolve to a stock ticker/logo. */
+const NON_STOCK_SYMBOLS = new Set([
+  'ETH', 'WETH', 'BTC', 'WBTC', 'BNB', 'SOL', 'POL', 'MATIC',
+  'USDC', 'USDT', 'DAI', 'BUSD', 'USDC.E',
+  'LINK', 'UNI', 'AAVE', 'MKR', 'CRV', 'LDO',
+])
+
 /** xStock / Ondo / plain ticker → underlying US ticker (NVDAx → NVDA, NVDAon → NVDA, NVDA → NVDA). */
 export function getStockTicker(symbol: string): string | null {
   const s = symbol.trim()
   if (!s) return null
+  if (NON_STOCK_SYMBOLS.has(s.toUpperCase())) return null
+  if (/^TOKEN-/i.test(s)) return null
   if (/x$/i.test(s) && s.length > 1) return s.slice(0, -1).replace(/\./g, '-')
   if (/on$/i.test(s) && s.length > 2) return s.slice(0, -2)
   if (/^[A-Z][A-Z0-9.-]{0,9}$/i.test(s)) return s.toUpperCase().replace(/\./g, '-')

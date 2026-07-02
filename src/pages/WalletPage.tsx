@@ -105,7 +105,7 @@ export default function WalletPage({
             {user ? `${user.name.split(' ')[0]}'s portfolio` : 'Your portfolio'}
           </p>
           <p className="text-ink-muted text-xs mt-0.5">
-            BNB Chain · normalized to USD
+            {chainLabel(activeChain)} · normalized to USD
             {!loading && sorted.length > 0 && (
               <> · {sorted.length} token{sorted.length === 1 ? '' : 's'}</>
             )}
@@ -199,7 +199,7 @@ export default function WalletPage({
                   onChainTokenBalance={token.onChainTokenBalance}
                   priceUsd={token.priceUsd}
                   valueUsd={token.valueUsd}
-                  chain={String(token.chain ?? 'bsc-mainnet')}
+                  chain={String(token.chain ?? activeChain)}
                   contractAddress={token.tokenAddress ? String(token.tokenAddress) : undefined}
                   onTrade={() => openTrade(String(token.symbol ?? ''))}
                 />
@@ -221,7 +221,7 @@ export default function WalletPage({
             <div className="text-4xl mb-3">📊</div>
             <h2 className="text-ink-primary font-bold text-lg">Your portfolio is empty</h2>
             <p className="text-ink-secondary text-sm mt-1 max-w-sm mx-auto">
-              Deposit USDC on Ethereum to trade stocks — or use Base, BNB Chain, and more (bridge to Ethereum).
+              Deposit USDC on {chainLabel(activeChain)} to trade stocks — or use another network and bridge in-app.
             </p>
             <button
               onClick={onDeposit}

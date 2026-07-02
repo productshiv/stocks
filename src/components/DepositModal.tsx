@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import {
   ACTIVE_DEPOSIT_CHAINS,
   DEPOSIT_ASSETS,
+  chainLabel,
 } from '../lib/chains'
 import { useAppConfig } from '../contexts/ConfigContext'
 import { getEvmAddress } from '../lib/wallets'
@@ -17,6 +18,7 @@ interface DepositModalProps {
 export default function DepositModal({ onClose, trackingEnabled, onEnableTracking }: DepositModalProps) {
   const { wallets } = useAuth()
   const { activeChain } = useAppConfig()
+  const activeLabel = chainLabel(activeChain)
   const [selectedChain, setSelectedChain] = useState<string>(activeChain)
   const [copied, setCopied] = useState(false)
 
@@ -46,7 +48,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
         <div className="flex items-center justify-between px-6 py-4 border-b border-hairline sticky top-0 bg-surface-card/95 backdrop-blur-xl z-10">
           <div>
             <h2 className="text-ink-primary font-bold text-lg font-display">Add Money</h2>
-            <p className="text-ink-muted text-xs mt-0.5">Deposit USDC on BNB Chain to trade</p>
+            <p className="text-ink-muted text-xs mt-0.5">Deposit USDC on {activeLabel} to trade</p>
           </div>
           <button
             onClick={onClose}
@@ -80,7 +82,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
               ))}
             </div>
             <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
-              Deposit USDC on BNB Chain to trade stocks. Other networks can be bridged in-app (gas sponsored).
+              Deposit USDC on {activeLabel} to trade stocks. Other networks can be bridged in-app (gas sponsored).
             </p>
           </div>
 
@@ -110,7 +112,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
           {/* Address */}
           <div className="bg-surface-raised border border-surface-border rounded-xl p-4 space-y-3">
             <p className="text-ink-secondary text-xs">
-              Your {ACTIVE_DEPOSIT_CHAINS.find(c => c.id === selectedChain)?.label ?? 'Ethereum'} deposit address
+              Your {ACTIVE_DEPOSIT_CHAINS.find(c => c.id === selectedChain)?.label ?? activeLabel} deposit address
             </p>
             <div className="bg-surface-muted rounded-lg px-3 py-2.5 border border-surface-border min-h-[3rem] flex items-center">
               {depositAddress ? (
@@ -144,7 +146,7 @@ export default function DepositModal({ onClose, trackingEnabled, onEnableTrackin
             <span>{trackingEnabled ? '✓' : '◌'}</span>
             <span>
               {trackingEnabled
-                ? 'Deposit tracking on — we\'ll notify you when USDC arrives on BNB Chain'
+                ? `Deposit tracking on — we'll notify you when USDC arrives on ${activeLabel}`
                 : 'Setting up multi-chain deposit tracking…'}
             </span>
           </div>

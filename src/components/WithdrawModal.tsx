@@ -48,7 +48,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
   const [txHash, setTxHash] = useState<string | null>(null)
 
   const holding = holdings[selectedIdx]
-  const chain = String(holding?.chain ?? 'bsc-mainnet')
+  const chain = String(holding?.chain ?? activeChain)
   const symbol = String(holding?.symbol ?? '')
   const maxBalance = holding ? parseFloat(String(holding.balance ?? 0)) : 0
   const isShares = holding?.balanceUnit === 'shares'

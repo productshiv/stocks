@@ -352,6 +352,27 @@ function rankAllSwapQuotes(quotes: SwapQuoteResult[]): SwapQuoteResult[] {
   })
 }
 
+/**
+ * Sells have no downstream viability check (unlike buys), so one provider returning a
+ * wildly inflated USDC output would win the ranking. Drop such outliers: with 3+ quotes,
+ * discard any whose output exceeds 5× the median.
+ */
+function dropSellOutliers(quotes: SwapQuoteResult[]): SwapQuoteResult[] {
+  if (quotes.length < 3) return quotes
+  const outs: number[] = []
+  for (const q of quotes) {
+    try { outs.push(Number(BigInt(q.toAmount))) } catch { /* skip */ }
+  }
+  if (outs.length < 3) return quotes
+  const sorted = [...outs].sort((a, b) => a - b)
+  const median = sorted[Math.floor(sorted.length / 2)]
+  if (!(median > 0)) return quotes
+  const ceiling = median * 5
+  return quotes.filter(q => {
+    try { return Number(BigInt(q.toAmount)) <= ceiling } catch { return true }
+  })
+}
+
 async function fetchParallelSwapQuotes(
   tatumGet: (path: string) => Promise<unknown>,
   execOpts: Parameters<typeof fetchTatumSwapQuotes>[1],
@@ -370,9 +391,11 @@ async function fetchParallelSwapQuotes(
   const dexQuotes = dexSettled.status === 'fulfilled' ? dexSettled.value : []
   const lifi = lifiSettled.status === 'fulfilled' ? lifiSettled.value : null
 
-  return rankAllSwapQuotes(
-    [...tatumQuotes, ...dexQuotes, lifi].filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null),
-  )
+  let quotes = [...tatumQuotes, ...dexQuotes, lifi]
+    .filter((q): q is SwapQuoteResult => q != null && q.transactionRequest != null)
+  if (execOpts.side === 'sell') quotes = dropSellOutliers(quotes)
+
+  return rankAllSwapQuotes(quotes)
 }
 
 export async function fetchAllSwapQuotes(

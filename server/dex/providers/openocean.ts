@@ -21,11 +21,15 @@ async function fetchOpenOceanDexQuote(req: DexQuoteRequest): Promise<DexSwapQuot
   const tokens = resolveTradeTokens(req)
   if (!slug || !tokens) return null
 
+  // OpenOcean v4 deprecated the human-unit `amount`/`gasPrice` params in favor of
+  // `amountDecimals`/`gasPriceDecimals`, which take full-precision (raw) values.
+  // Passing raw wei to the old `amount` param made it interpret the value as whole
+  // tokens, producing wildly inflated quotes (esp. on sells). Use the *Decimals params.
   const params = new URLSearchParams({
     inTokenAddress: tokens.sellToken,
     outTokenAddress: tokens.buyToken,
-    amount: tokens.sellAmountRaw,
-    gasPrice: '5',
+    amountDecimals: tokens.sellAmountRaw,
+    gasPriceDecimals: '5000000000',
     slippage: String(slippagePercent(req)),
     account: req.walletAddress,
   })

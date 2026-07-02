@@ -2,7 +2,7 @@ import { type TatumWalletsSdk, type WalletChain, WalletsApiError } from '@tatumi
 import { resolveClientSigningToken } from './walletRehydrate.js'
 import { type ClientRecord } from './walletStore.js'
 import { type NormalizedSwapTx, type SwapRouteUpdate, toPortalEthSignParams, formatRawAmount } from './swapNormalize.js'
-import { USDC_BY_CHAIN, usdcDecimals, explorerName } from './chains.js'
+import { USDC_BY_CHAIN, usdcDecimals, explorerName, chainById } from './chains.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { erc20Allowance, erc20ApproveCalldata, erc20BalanceRaw, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
@@ -57,7 +57,7 @@ export function formatMpcSignError(err: unknown, kind: MpcSignKind = 'swap', cha
     base = err instanceof Error ? err.message : 'Transaction failed'
   }
 
-  if (base.includes('Insufficient USDC')) return base
+  if (base.includes('Insufficient USDC') || base.includes('Insufficient balance to sell')) return base
 
   if (
     portal?.id === 'TX_BUILD_FAILED'
@@ -234,12 +234,18 @@ export async function runMpcSignJob(opts: {
     const balance = await erc20BalanceRaw(chain, apiKey, sellToken, walletAddress)
     if (balance < required) {
       const usdc = Object.values(USDC_BY_CHAIN).map(a => a.toLowerCase())
-      const decimals = usdc.includes(sellToken.toLowerCase()) ? usdcDecimals(chain) : 18
+      const isUsdc = usdc.includes(sellToken.toLowerCase())
+      const decimals = isUsdc ? usdcDecimals(chain) : 18
       const have = formatRawAmount(balance.toString(), decimals)
       const need = formatRawAmount(required.toString(), decimals)
+      const label = chainById(chain)?.label ?? chain.replace('-mainnet', '')
+      // USDC insufficient ⇒ a buy needs more funds; otherwise the token being sold ran short.
       throw new Error(
-        `Insufficient USDC on chain — wallet has ${have} but this swap needs ${need}. `
-        + 'Deposit or bridge USDC to BNB Chain first.',
+        isUsdc
+          ? `Insufficient USDC on ${label} — wallet has ${have} but this order needs ${need}. `
+            + `Deposit or bridge USDC to ${label} first.`
+          : `Insufficient balance to sell — wallet has ${have} but this order needs ${need}. `
+            + 'Get a fresh quote or lower the amount.',
       )
     }
   }

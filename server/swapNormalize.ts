@@ -88,6 +88,9 @@ export function publicSwapQuotePayload(quote: {
   approvalAddress?: string | null
   sellToken?: string | null
   sellAmountRaw?: string | null
+  tokenContract?: string
+  tokenDecimals?: number
+  venue?: 'xstock' | 'ondo'
 }) {
   return {
     provider: quote.provider,
@@ -103,6 +106,9 @@ export function publicSwapQuotePayload(quote: {
     approvalAddress: quote.approvalAddress ?? null,
     sellToken: quote.sellToken ?? null,
     sellAmountRaw: quote.sellAmountRaw ?? null,
+    tokenContract: quote.tokenContract ?? null,
+    tokenDecimals: quote.tokenDecimals ?? null,
+    venue: quote.venue ?? null,
   }
 }
 

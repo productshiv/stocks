@@ -1,4 +1,5 @@
 import { STOCKS } from './stocks.js'
+import { venueForContract } from './venues.js'
 
 const XSTOCK_BY_CONTRACT = new Map(
   STOCKS.filter(s => s.sector === 'xStocks').map(s => [s.contract.toLowerCase(), s]),
@@ -76,6 +77,49 @@ export async function enrichXStockHolding(opts: {
   return { shareBalance, valueUsd, tokenUnitPriceUsd: tokenUnitPrice }
 }
 
+/**
+ * Merge tokenized-stock holdings of the same underlying ticker (Backed xStock + Ondo) into a
+ * single portfolio row. Shares and USD value are summed; non-stock rows pass through untouched.
+ */
+export function mergeStockHoldingRows(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const merged: Record<string, unknown>[] = []
+  const byKey = new Map<string, Record<string, unknown>>()
+
+  for (const row of rows) {
+    const tokenAddress = row.tokenAddress ? String(row.tokenAddress) : null
+    const venue = tokenAddress ? venueForContract(tokenAddress) : null
+    if (!venue || row.balanceUnit !== 'shares') {
+      merged.push(row)
+      continue
+    }
+
+    const key = `${row.chain}:${row.symbol}`
+    const existing = byKey.get(key)
+    if (!existing) {
+      const clone = { ...row, venues: [venue.venue] }
+      byKey.set(key, clone)
+      merged.push(clone)
+      continue
+    }
+
+    const shares = parseFloat(String(existing.balance ?? '0')) + parseFloat(String(row.balance ?? '0'))
+    existing.balance = String(shares)
+    const existingUsd = typeof existing.valueUsd === 'number' ? existing.valueUsd : 0
+    const rowUsd = typeof row.valueUsd === 'number' ? row.valueUsd : 0
+    existing.valueUsd = existingUsd + rowUsd
+    if (existing.priceUsd == null && row.priceUsd != null) existing.priceUsd = row.priceUsd
+    // Prefer the xStock contract as the canonical row address (sell falls back to best held venue).
+    if (venue.venue === 'xstock') existing.tokenAddress = row.tokenAddress
+    const venues = Array.isArray(existing.venues) ? existing.venues as string[] : []
+    if (!venues.includes(venue.venue)) venues.push(venue.venue)
+    existing.venues = venues
+  }
+
+  return merged
+}
+
 export async function enrichPortfolioToken(
   t: Record<string, unknown>,
   opts: {
@@ -112,6 +156,22 @@ export async function enrichPortfolioToken(
     stockPriceUsd = await opts.getContractPrice(chain, tokenAddress)
     const tokenBalance = parseFloat(String(t.balance ?? '0'))
     const xstock = xstockForContract(tokenAddress)
+    const venue = venueForContract(tokenAddress)
+
+    // Ondo tokenized stocks are 1 token ≈ 1 share, priced at the share price.
+    if (venue?.venue === 'ondo') {
+      return {
+        ...t,
+        chain,
+        symbol,
+        priceUsd: stockPriceUsd,
+        valueUsd: tokenBalance * stockPriceUsd,
+        balance: String(tokenBalance),
+        balanceUnit: 'shares',
+        venue: 'ondo',
+        onChainTokenBalance: String(tokenBalance),
+      }
+    }
 
     if (xstock) {
       if (chain === 'bsc-mainnet') {

@@ -180,7 +180,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         sellAmountRaw: q.sellAmountRaw,
         quoteProvider: q.provider,
         side,
-        tokenContract: stock.contract,
+        tokenContract: q.tokenContract ?? stock.contract,
         amount,
         onProgress: () => {
           setProgressIdx(i => Math.min(i + 1, progressMessages.length - 1))
@@ -367,7 +367,10 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                 <p className="text-warning text-xs mt-2 leading-snug">{poorRouteWarning}</p>
               )}
               {quote?.tool && quoteMatchesAmount && !quoteLoading && (
-                <p className="text-ink-muted text-[11px] mt-2">Best route via {quote.tool}</p>
+                <p className="text-ink-muted text-[11px] mt-2">
+                  Best route via {quote.tool}
+                  {quote.venue === 'ondo' ? ' · Ondo' : quote.venue === 'xstock' ? ' · xStock' : ''}
+                </p>
               )}
             </div>
 

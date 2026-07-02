@@ -1,5 +1,6 @@
 import { STOCKS } from './stocks.js'
 import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
+import { ondoContractsForChain } from './venues.js'
 import {
   erc20BalanceRaw,
   erc20Decimals,
@@ -98,12 +99,15 @@ export async function fetchPortfolioWithRpcBalances(opts: {
 
   const discovered = contractsFromTatumItems(opts.tatumItems)
   const xstockCatalog = XSTOCK_CONTRACTS_BY_CHAIN.get(opts.chain) ?? []
-  // Tatum-discovered + core stables first; then scan xStock catalog (rate-limited RPC).
+  // All Ondo tokenized stocks — treated equally to xStocks (scanned in full).
+  const ondoCatalog = ondoContractsForChain(opts.chain)
+  // Tatum-discovered + core stables first; then scan xStock + Ondo catalogs (rate-limited RPC).
   const contracts = [
     ...new Set([
       ...discovered,
       ...coreContractsForChain(opts.chain),
       ...xstockCatalog,
+      ...ondoCatalog,
     ]),
   ]
   const tatumSymbols = metadataFromTatumItems(opts.tatumItems)

@@ -7,7 +7,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "start": "tsx server/index.ts",
-    "sync:stocks": "node scripts/sync-xstocks.mjs"
+    "sync:stocks": "node scripts/sync-xstocks.mjs",
+    "sync:ondo": "node scripts/sync-ondo.mjs",
+    "probe:aa": "tsx scripts/probe-aa-sign.ts"
   },
   "dependencies": {
     "@alchemy/smart-accounts": "^5.0.6",

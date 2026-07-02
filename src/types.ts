@@ -132,6 +132,9 @@ export interface SwapQuoteResponse {
   approvalAddress?: string | null
   sellToken?: string | null
   sellAmountRaw?: string | null
+  tokenContract?: string | null
+  tokenDecimals?: number | null
+  venue?: 'xstock' | 'ondo' | null
 }
 
 export interface SwapExecuteResponse {

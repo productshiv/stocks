@@ -53,19 +53,20 @@ import {
   SUPPORTED_ACTIVE_CHAINS,
 } from './appSettings.js'
 import { fetchStockProfile } from './yahooProfile.js'
-import { fetchSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
+import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
+import { alternateVenuesForContract } from './venues.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
 import { runSolanaSwapSignInBackground } from './solanaSign.js'
 import { ensureGasSponsorship, chainUsesSponsorGas } from './gasSponsorship.js'
-import { enrichPortfolioToken } from './xstockPortfolio.js'
+import { enrichPortfolioToken, mergeStockHoldingRows } from './xstockPortfolio.js'
 import { fetchPortfolioWithRpcBalances } from './portfolioBalances.js'
 import { resolvePortfolioSymbol } from './portfolioSymbols.js'
 import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
-import { estimateEvmGasFee } from './evmRpc.js'
+import { estimateEvmGasFee, erc20BalanceRaw } from './evmRpc.js'
 import { completeWalletExport, runExportPrepareInBackground, mintExportSessionToken } from './walletExport.js'
 import { createExportPrepareJob, getExportPrepareJob } from './exportJobs.js'
 import { createWalletBackupShares, markSigningSharesStoredClient, registerPortalBackupShares, registerPortalBackupForClient, retrofitBackupFromSigningShares, retrofitAndRegisterBackupShares } from './walletBackup.js'
@@ -862,7 +863,20 @@ app.post('/api/swap/quote', async (req, res) => {
     res.status(400).json({ error: 'Invalid EVM wallet address' }); return
   }
   try {
-    const quote = await fetchSwapQuoteWithDeadline(tatum, parsed.data)
+    // For sells across venues (xStock vs Ondo), only route through tokens the user actually holds.
+    let heldContracts: string[] | undefined
+    if (parsed.data.side === 'sell') {
+      const venues = alternateVenuesForContract(parsed.data.tokenContract, chain)
+      if (venues.length > 1) {
+        const balances = await Promise.allSettled(
+          venues.map(v => erc20BalanceRaw(chain, TATUM_API_KEY, v.contract, walletAddress)),
+        )
+        heldContracts = venues
+          .filter((_, i) => balances[i].status === 'fulfilled' && (balances[i] as PromiseFulfilledResult<bigint>).value > 0n)
+          .map(v => v.contract)
+      }
+    }
+    const quote = await fetchBestVenueSwapQuoteWithDeadline(tatum, parsed.data, heldContracts)
     if (!quote?.transactionRequest && quote?.executionModel !== 'pcsx-dutch') {
       const stock = STOCKS.find(
         s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase(),
@@ -1200,8 +1214,9 @@ app.get('/api/portfolio', async (req, res) => {
       }),
     )).filter((row): row is Record<string, unknown> => row != null)
 
-    const totalUsd = enriched.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
-    res.json({ portfolio: enriched, totalUsd, chain, addresses })
+    const portfolio = mergeStockHoldingRows(enriched)
+    const totalUsd = portfolio.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
+    res.json({ portfolio, totalUsd, chain, addresses })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Portfolio fetch failed' })
   }
@@ -1243,8 +1258,9 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
           }),
         ),
     )).filter((row): row is Record<string, unknown> => row != null)
-    const totalUsd = allItems.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
-    res.json({ portfolio: allItems, chains: SUPPORTED_CHAINS, totalUsd })
+    const portfolio = mergeStockHoldingRows(allItems)
+    const totalUsd = portfolio.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
+    res.json({ portfolio, chains: SUPPORTED_CHAINS, totalUsd })
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Multi-chain portfolio fetch failed' })
   }

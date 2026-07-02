@@ -10,6 +10,17 @@ import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransact
 import { STOCKS } from './stocks.js'
 import { withTimeout } from './timeout.js'
 import { getXStockTokenUnitPriceUsd, xstockForContract, xstockSharesToTokenAmount } from './xstockPortfolio.js'
+import { venueForContract, alternateVenuesForContract, type StockVenue } from './venues.js'
+
+/** xStock OR Ondo token on the traded chain — both track a stock 1:1 and get fair-value scoring. */
+function tokenizedStockVenue(contract: string, chain: string): StockVenue | null {
+  const v = venueForContract(contract)
+  return v && v.chain === chain ? v : null
+}
+
+function tokenizedStockSymbol(contract: string): string {
+  return venueForContract(contract)?.symbol ?? 'this stock'
+}
 
 const LIFI_BASE = 'https://li.quest/v1'
 const INTEGRATOR = process.env.LIFI_INTEGRATOR ?? 'stonks'
@@ -55,6 +66,11 @@ export interface SwapQuoteResult {
   sellToken: string | null
   sellAmountRaw: string | null
   quote: unknown
+  /** Token contract this quote trades (may differ from the request when best venue = Ondo). */
+  tokenContract?: string
+  tokenDecimals?: number
+  /** Which tokenized-stock venue won: 'xstock' | 'ondo' (undefined for non-stock swaps). */
+  venue?: 'xstock' | 'ondo'
 }
 
 interface TatumSwapRate {
@@ -366,10 +382,7 @@ export async function fetchAllSwapQuotes(
   const execOpts = await resolveSwapExecOpts(tatumGet, opts)
   if (!execOpts) return []
 
-  const sector = STOCKS.find(
-    s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
-  )?.sector ?? null
-  const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
+  const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null
 
   return fetchParallelSwapQuotes(tatumGet, execOpts, isXstock)
 }
@@ -578,10 +591,11 @@ export async function fetchSwapQuote(
   const execOpts = await resolveSwapExecOpts(tatumGet, opts)
   if (!execOpts) return null
 
-  const sector = STOCKS.find(
-    s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
-  )?.sector ?? null
-  const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
+  const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null
+  // Tokenized stocks (xStock + Ondo) use the fair-value / share display path.
+  const sector = isXstock
+    ? 'xStocks'
+    : (STOCKS.find(s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase())?.sector ?? null)
 
   const unitPricePromise = isXstock && isBuy
     ? getXStockTokenUnitPriceUsd(opts.tokenContract)
@@ -604,7 +618,7 @@ export async function fetchSwapQuote(
     const quotePool = pcsQuotes.length > 0 ? pcsQuotes : ranked
     if (quotePool.length === 0) {
       throw new Error(
-        `No route for ${xstockForContract(opts.tokenContract)?.symbol ?? 'this stock'} at $${fromUsd.toFixed(2)} — `
+        `No route for ${tokenizedStockSymbol(opts.tokenContract)} at $${fromUsd.toFixed(2)} — `
         + 'try $10+ USDC.',
       )
     }
@@ -616,7 +630,7 @@ export async function fetchSwapQuote(
         quotePool, opts.tokenContract, fromUsd, buyDecimals, unitPrice, stockPrice,
       )
       throw new Error(formatNoViableXStockRouteError(
-        xstockForContract(opts.tokenContract)?.symbol ?? 'this stock',
+        tokenizedStockSymbol(opts.tokenContract),
         fromUsd,
         scored,
       ))
@@ -642,7 +656,72 @@ export async function fetchSwapQuote(
   if (shareEstimate) {
     enriched.toAmountHuman = shareEstimate
   }
-  return enriched
+  const venue = tokenizedStockVenue(opts.tokenContract, opts.chain)
+  return {
+    ...enriched,
+    tokenContract: opts.tokenContract,
+    tokenDecimals: opts.tokenDecimals ?? (venue?.decimals ?? undefined),
+    venue: venue?.venue,
+  }
+}
+
+/** Output USD used to compare venues (buy: USDC value received; sell: USDC out). */
+function quoteComparableUsd(quote: SwapQuoteResult, side: 'buy' | 'sell'): number {
+  if (side === 'sell') {
+    // Sells output USDC — higher toAmount (raw USDC) is better.
+    try { return Number(BigInt(quote.toAmount)) } catch { /* fall through */ }
+  }
+  const usd = quote.toAmountUsd != null ? parseFloat(quote.toAmountUsd) : NaN
+  return Number.isFinite(usd) ? usd : -Infinity
+}
+
+/**
+ * Auto-select the best venue (Backed xStock vs Ondo) for a tokenized stock by quoting
+ * every venue for the same underlying ticker and returning whichever delivers more value.
+ * Buys compare all venues; sells only consider venues the user actually holds (heldContracts).
+ * Non-stock swaps fall through to the single-contract path.
+ */
+export async function fetchBestVenueSwapQuote(
+  tatumGet: (path: string) => Promise<unknown>,
+  opts: Parameters<typeof fetchSwapQuote>[1],
+  heldContracts?: string[],
+): Promise<SwapQuoteResult | null> {
+  const venues = alternateVenuesForContract(opts.tokenContract, opts.chain)
+  if (venues.length <= 1) {
+    return fetchSwapQuote(tatumGet, opts)
+  }
+
+  let candidates = venues
+  if (opts.side === 'sell' && heldContracts && heldContracts.length > 0) {
+    const held = new Set(heldContracts.map(c => c.toLowerCase()))
+    const owned = venues.filter(v => held.has(v.contract.toLowerCase()))
+    candidates = owned.length > 0 ? owned : [venues[0]]
+  }
+  if (candidates.length === 1) {
+    return fetchSwapQuote(tatumGet, { ...opts, tokenContract: candidates[0].contract, tokenDecimals: candidates[0].decimals })
+  }
+
+  const settled = await Promise.allSettled(
+    candidates.map(v => fetchSwapQuote(tatumGet, {
+      ...opts,
+      tokenContract: v.contract,
+      tokenDecimals: v.decimals,
+    })),
+  )
+
+  const quotes = settled
+    .map(s => (s.status === 'fulfilled' ? s.value : null))
+    .filter((q): q is SwapQuoteResult => q != null)
+
+  if (quotes.length === 0) {
+    // Surface the most informative rejection (e.g. "No fair route …").
+    const firstReject = settled.find(s => s.status === 'rejected') as PromiseRejectedResult | undefined
+    if (firstReject) throw firstReject.reason
+    return null
+  }
+
+  quotes.sort((a, b) => quoteComparableUsd(b, opts.side) - quoteComparableUsd(a, opts.side))
+  return quotes[0]
 }
 
 export async function fetchSwapQuoteWithDeadline(
@@ -650,6 +729,14 @@ export async function fetchSwapQuoteWithDeadline(
   opts: Parameters<typeof fetchSwapQuote>[1],
 ): Promise<SwapQuoteResult | null> {
   return withTimeout(SWAP_QUOTE_DEADLINE_MS, 'Swap quote', () => fetchSwapQuote(tatumGet, opts))
+}
+
+export async function fetchBestVenueSwapQuoteWithDeadline(
+  tatumGet: (path: string) => Promise<unknown>,
+  opts: Parameters<typeof fetchSwapQuote>[1],
+  heldContracts?: string[],
+): Promise<SwapQuoteResult | null> {
+  return withTimeout(SWAP_QUOTE_DEADLINE_MS, 'Swap quote', () => fetchBestVenueSwapQuote(tatumGet, opts, heldContracts))
 }
 
 export async function refreshSwapQuoteByProvider(
@@ -669,10 +756,7 @@ export async function refreshSwapQuoteByProvider(
     case 'zerox':
       return refreshDexQuoteByProvider(provider, execOpts)
     case 'lifi': {
-      const sector = STOCKS.find(
-        s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase(),
-      )?.sector ?? null
-      const isXstock = sector === 'xStocks' && opts.chain === TARGET_TRADE_CHAIN
+      const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null
       return fetchLifiSwapQuote({
         ...execOpts,
         maxPriceImpact: isXstock ? XSTOCK_LIFI_MAX_PRICE_IMPACT : undefined,

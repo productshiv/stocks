@@ -1,9 +1,16 @@
 import { chainById, USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
 import { STOCKS } from './stocks.js'
+import { ONDO_STOCKS } from './ondoStocks.js'
+import { canonicalSymbolForContract } from './venues.js'
 
-const CONTRACT_SYMBOLS = Object.fromEntries(
+const CONTRACT_SYMBOLS: Record<string, string> = Object.fromEntries(
   STOCKS.map(s => [s.contract.toLowerCase(), s.symbol]),
 )
+// Ondo tokens resolve to the canonical (xStock) symbol so holdings merge into one ticker row.
+for (const o of ONDO_STOCKS) {
+  const key = o.contract.toLowerCase()
+  CONTRACT_SYMBOLS[key] = canonicalSymbolForContract(key) ?? o.symbol
+}
 
 const STABLECOIN_SYMBOL: Record<string, string> = {}
 for (const [chain, addr] of Object.entries(USDC_BY_CHAIN)) {

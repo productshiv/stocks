@@ -24,7 +24,7 @@ interface WalletPageProps {
 export default function WalletPage({
   onDeposit, pendingDeposits, onBridge,
 }: WalletPageProps) {
-  const { user, wallets } = useAuth()
+  const { user, wallets, walletBackup, backupCurrentWallet, backupStatus, backupError } = useAuth()
   const { openStock } = useUI()
   const { activeChain } = useAppConfig()
   const evmAddress = getEvmAddress(wallets)
@@ -145,6 +145,29 @@ export default function WalletPage({
           </button>
         </div>
       </div>
+
+      {walletBackup && (
+        <div className="card px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-ink-primary text-sm font-medium">Back up this wallet to Google Drive</p>
+            <p className="text-ink-muted text-xs mt-0.5">
+              {backupStatus === 'done'
+                ? 'Saved — this wallet is now your default on every device.'
+                : backupStatus === 'error'
+                  ? (backupError || 'Backup failed — try again.')
+                  : 'Makes this the wallet your other devices restore. Safe & non-destructive.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => { void backupCurrentWallet() }}
+            disabled={backupStatus === 'saving'}
+            className="btn-ghost border border-hairline text-sm shrink-0 disabled:opacity-40"
+          >
+            {backupStatus === 'saving' ? 'Backing up…' : backupStatus === 'done' ? '✓ Backed up' : 'Back up wallet'}
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="bg-loss-muted border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm">

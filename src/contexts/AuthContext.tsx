@@ -78,6 +78,10 @@ export interface AuthState {
   selectedClientId: string | null
   /** Select a different Drive backup to restore (by file id). */
   chooseWallet: (fileId: string) => Promise<void>
+  /** Save the currently-unlocked wallet to Google Drive as the current backup. */
+  backupCurrentWallet: () => Promise<void>
+  backupStatus: 'idle' | 'saving' | 'done' | 'error'
+  backupError: string
   loading: boolean
   /** Google OAuth access token (session) — for Drive backup in admin. */
   googleAccessToken: string | null
@@ -97,6 +101,7 @@ const AuthContext = createContext<AuthState>({
   user: null, wallets: [], walletBackup: null, walletStatus: 'idle', walletError: '',
   staleWalletActive: false,
   walletChoices: [], selectedClientId: null, chooseWallet: async () => {},
+  backupCurrentWallet: async () => {}, backupStatus: 'idle', backupError: '',
   loading: false, googleAccessToken: null, storeGoogleAccessToken: () => {},
   signIn: () => {}, signOut: () => {},
   createWallet: async () => {}, restoreWallet: async () => {}, deferWalletUpgrade: () => {},
@@ -271,6 +276,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // When the user restores a backup that isn't the current one, promote it to current
   // Drive file after restore so every device converges on it.
   const [promoteAfterRestore, setPromoteAfterRestore] = useState(false)
+  const [backupStatus, setBackupStatus] = useState<'idle' | 'saving' | 'done' | 'error'>('idle')
+  const [backupError, setBackupError] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(
     () => sessionStorage.getItem(GOOGLE_ACCESS_TOKEN_KEY),
@@ -473,6 +480,78 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       setWalletError('Could not load that wallet backup — try another.')
     }
   }, [accessToken, walletChoices])
+
+  // Write the currently-unlocked wallet (from local encrypted shares) to Drive as the
+  // current backup. Used on the device that holds the funded wallet so it becomes the
+  // canonical backup other devices restore. Requires a valid Drive token.
+  const runDriveBackup = useCallback(async (token: string) => {
+    if (!walletBackup || wallets.length === 0) {
+      throw new Error('No unlocked wallet to back up')
+    }
+    const backup: DriveBackup = {
+      version: 1,
+      clientId: walletBackup.clientId,
+      encryptedShares: walletBackup.encryptedShares,
+      encryptedBackupShares: walletBackup.encryptedBackupShares,
+      wallets: normalizeWallets(wallets),
+      createdAt: new Date().toISOString(),
+    }
+    await saveDriveBackup(token, JSON.stringify(backup))
+    if (user?.sub) {
+      await fetch('/api/wallet/activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: walletBackup.clientId, userId: user.sub }),
+      }).catch(() => {})
+    }
+  }, [walletBackup, wallets, user?.sub])
+
+  // Fresh Google token flow used only for backup (does NOT trigger a restore).
+  const backupLogin = useGoogleLogin({
+    scope: [
+      'openid', 'profile', 'email',
+      'https://www.googleapis.com/auth/drive.appdata',
+    ].join(' '),
+    onSuccess: async (tokenResponse: { access_token: string }) => {
+      storeGoogleAccessToken(tokenResponse.access_token)
+      setAccessToken(tokenResponse.access_token)
+      try {
+        setBackupStatus('saving')
+        await runDriveBackup(tokenResponse.access_token)
+        setBackupStatus('done')
+        setStaleWalletActive(false)
+      } catch (err) {
+        setBackupError(err instanceof Error ? err.message : 'Backup failed')
+        setBackupStatus('error')
+      }
+    },
+    onError: () => {
+      setBackupError('Google authorization was cancelled')
+      setBackupStatus('error')
+    },
+  })
+
+  const backupCurrentWallet = useCallback(async () => {
+    setBackupError('')
+    if (!walletBackup || wallets.length === 0) {
+      setBackupError('No unlocked wallet to back up')
+      setBackupStatus('error')
+      return
+    }
+    const token = accessToken ?? googleAccessToken
+    if (token) {
+      try {
+        setBackupStatus('saving')
+        await runDriveBackup(token)
+        setBackupStatus('done')
+        setStaleWalletActive(false)
+        return
+      } catch {
+        // Token likely expired — fall back to a fresh Google authorization.
+      }
+    }
+    backupLogin()
+  }, [walletBackup, wallets, accessToken, googleAccessToken, runDriveBackup, backupLogin])
 
   const signOut = useCallback(() => {
     setUser(null)
@@ -709,7 +788,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user, wallets, walletBackup, walletStatus, walletError, staleWalletActive,
-      walletChoices, selectedClientId: pendingBackup?.clientId ?? null, chooseWallet, loading,
+      walletChoices, selectedClientId: pendingBackup?.clientId ?? null, chooseWallet,
+      backupCurrentWallet, backupStatus, backupError, loading,
       googleAccessToken, storeGoogleAccessToken,
       signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>
@@ -813,7 +893,8 @@ function DemoAuthProviderInner({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user, wallets, walletBackup: null, walletStatus, walletError, staleWalletActive: false,
-      walletChoices: [], selectedClientId: null, chooseWallet: async () => {}, loading: false,
+      walletChoices: [], selectedClientId: null, chooseWallet: async () => {},
+      backupCurrentWallet: async () => {}, backupStatus: 'idle', backupError: '', loading: false,
       googleAccessToken: null, storeGoogleAccessToken: () => {},
       signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>

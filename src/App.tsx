@@ -43,7 +43,7 @@ function AppInner() {
   const [setupActive, setSetupActive] = useState(false)
   const [bridgeAction, setBridgeAction] = useState<DepositAction | null>(null)
 
-  const { user, wallets, walletStatus, walletError, staleWalletActive, signIn, createWallet, restoreWallet, deferWalletUpgrade, setWalletError } = useAuth()
+  const { user, wallets, walletStatus, walletError, staleWalletActive, walletChoices, selectedClientId, chooseWallet, signIn, createWallet, restoreWallet, deferWalletUpgrade, setWalletError } = useAuth()
 
   const isSignedIn = user !== null
   const walletReady = walletStatus === 'ready'
@@ -211,6 +211,9 @@ function AppInner() {
           userName={user.name}
           walletStatus={walletStatus}
           error={walletError}
+          walletChoices={walletChoices}
+          selectedClientId={selectedClientId}
+          onChooseWallet={fileId => { void chooseWallet(fileId) }}
           onSubmit={password => {
             setWalletError('')
             if (

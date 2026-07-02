@@ -5,7 +5,9 @@ import {
 import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google'
 import { encrypt, decrypt } from '../lib/crypto'
 import { readJsonResponse } from '../lib/api'
-import { fetchDriveBackup, saveDriveBackup } from '../lib/drive'
+import {
+  fetchDriveBackup, saveDriveBackup, listDriveBackups, fetchDriveBackupById, DRIVE_BACKUP_NAME,
+} from '../lib/drive'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -51,6 +53,17 @@ export type WalletStatus =
   | 'restoring'       // decrypting from Drive
   | 'ready'           // wallet unlocked
 
+/** A restorable wallet backup found in Google Drive (current or archived). */
+export interface WalletChoice {
+  fileId: string
+  clientId: string
+  evmAddress: string | null
+  solanaAddress: string | null
+  createdAt: string | null
+  modifiedTime: string | null
+  isCurrent: boolean
+}
+
 export interface AuthState {
   user: GoogleUser | null
   wallets: ProvisionedWallet[]
@@ -59,6 +72,12 @@ export interface AuthState {
   walletError: string
   /** True when this device holds an older wallet than the user's latest upgrade. */
   staleWalletActive: boolean
+  /** All wallet backups in Drive — shown when more than one exists so the user can pick. */
+  walletChoices: WalletChoice[]
+  /** clientId of the backup currently selected for restore (highlight in the picker). */
+  selectedClientId: string | null
+  /** Select a different Drive backup to restore (by file id). */
+  chooseWallet: (fileId: string) => Promise<void>
   loading: boolean
   /** Google OAuth access token (session) — for Drive backup in admin. */
   googleAccessToken: string | null
@@ -77,6 +96,7 @@ export interface AuthState {
 const AuthContext = createContext<AuthState>({
   user: null, wallets: [], walletBackup: null, walletStatus: 'idle', walletError: '',
   staleWalletActive: false,
+  walletChoices: [], selectedClientId: null, chooseWallet: async () => {},
   loading: false, googleAccessToken: null, storeGoogleAccessToken: () => {},
   signIn: () => {}, signOut: () => {},
   createWallet: async () => {}, restoreWallet: async () => {}, deferWalletUpgrade: () => {},
@@ -184,6 +204,51 @@ function normalizeWallets(wallets: ProvisionedWallet[]): ProvisionedWallet[] {
   return buildWalletsFromAddresses(walletsToAddresses(wallets))
 }
 
+function evmFromAddresses(addresses: Record<string, string>): string | null {
+  return addresses['ethereum-mainnet']
+    ?? Object.entries(addresses).find(([k, v]) => k !== 'solana-mainnet' && v.startsWith('0x'))?.[1]
+    ?? null
+}
+
+/**
+ * Load every wallet backup in Drive (current + archived) with its addresses so the user
+ * can pick the right one. Returns the current backup's JSON separately as the default.
+ */
+async function loadWalletChoices(
+  token: string,
+): Promise<{ choices: WalletChoice[]; currentJson: string | null }> {
+  const files = await listDriveBackups(token)
+  const choices: WalletChoice[] = []
+  let currentJson: string | null = null
+  for (const f of files) {
+    try {
+      const json = await fetchDriveBackupById(token, f.id)
+      const parsed = JSON.parse(json) as DriveBackup
+      const addrs = walletsToAddresses(parsed.wallets ?? [])
+      const isCurrent = f.name === DRIVE_BACKUP_NAME
+      if (isCurrent) currentJson = json
+      choices.push({
+        fileId: f.id,
+        clientId: parsed.clientId,
+        evmAddress: evmFromAddresses(addrs),
+        solanaAddress: addrs['solana-mainnet'] ?? null,
+        createdAt: parsed.createdAt ?? null,
+        modifiedTime: f.modifiedTime,
+        isCurrent,
+      })
+    } catch {
+      // Skip corrupt/unreadable backup files
+    }
+  }
+  // De-dupe wallets that share the same clientId (keep the current one / newest).
+  const byClient = new Map<string, WalletChoice>()
+  for (const c of choices) {
+    const existing = byClient.get(c.clientId)
+    if (!existing || c.isCurrent) byClient.set(c.clientId, c)
+  }
+  return { choices: [...byClient.values()], currentJson }
+}
+
 // ── Inner provider (with Google OAuth token available) ────────────────────────
 
 function AuthProviderInner({ children }: { children: ReactNode }) {
@@ -202,6 +267,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   const [walletError, setWalletError] = useState('')
   const [walletBackup, setWalletBackup] = useState<WalletBackupRef | null>(loadWalletBackup)
   const [staleWalletActive, setStaleWalletActive] = useState(false)
+  const [walletChoices, setWalletChoices] = useState<WalletChoice[]>([])
+  // When the user restores a backup that isn't the current one, promote it to current
+  // Drive file after restore so every device converges on it.
+  const [promoteAfterRestore, setPromoteAfterRestore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(
     () => sessionStorage.getItem(GOOGLE_ACCESS_TOKEN_KEY),
@@ -324,14 +393,29 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       storeGoogleAccessToken(tokenResponse.access_token)
       setAccessToken(tokenResponse.access_token)
 
-      // 2. Check Google Drive for existing wallet backup
+      // 2. Enumerate all Drive wallet backups (current + archived) so the user can pick.
       setWalletStatus('checking')
       let backupJson: string | null = null
+      let choices: WalletChoice[] = []
       try {
-        backupJson = await fetchDriveBackup(tokenResponse.access_token)
+        const loaded = await loadWalletChoices(tokenResponse.access_token)
+        choices = loaded.choices
+        backupJson = loaded.currentJson
+        // If there's no "current" file but archived backups exist, default to the newest.
+        if (!backupJson && choices.length > 0) {
+          const newest = [...choices].sort(
+            (a, b) => (b.modifiedTime ?? '').localeCompare(a.modifiedTime ?? ''),
+          )[0]
+          backupJson = await fetchDriveBackupById(tokenResponse.access_token, newest.fileId)
+        }
       } catch {
-        // Drive may not be accessible (scope not granted or offline)
+        // Drive may not be accessible (scope not granted or offline) — fall back below.
       }
+      if (!backupJson) {
+        try { backupJson = await fetchDriveBackup(tokenResponse.access_token) } catch { /* none */ }
+      }
+      setWalletChoices(choices)
+      setPromoteAfterRestore(false)
 
       if (backupJson) {
         let backup: DriveBackup
@@ -373,6 +457,23 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     setWalletError('')
   }, [])
 
+  // Select a different Drive backup to restore. Loads its shares as the pending backup
+  // and flags it for promotion to "current" after a successful restore.
+  const chooseWallet = useCallback(async (fileId: string) => {
+    if (!accessToken) return
+    setWalletError('')
+    try {
+      const json = await fetchDriveBackupById(accessToken, fileId)
+      const parsed = JSON.parse(json) as DriveBackup
+      setPendingBackup(parsed)
+      const chosen = walletChoices.find(c => c.fileId === fileId)
+      setPromoteAfterRestore(chosen ? !chosen.isCurrent : true)
+      setWalletStatus('needs-restore')
+    } catch {
+      setWalletError('Could not load that wallet backup — try another.')
+    }
+  }, [accessToken, walletChoices])
+
   const signOut = useCallback(() => {
     setUser(null)
     setWallets([])
@@ -382,6 +483,9 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     storeGoogleAccessToken(null)
     setPendingBackup(null)
     setWalletBackup(null)
+    setWalletChoices([])
+    setPromoteAfterRestore(false)
+    setStaleWalletActive(false)
     localStorage.removeItem(USER_KEY)
     localStorage.removeItem(WALLETS_KEY)
     localStorage.removeItem(BACKUP_KEY)
@@ -525,8 +629,19 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       setWalletError('')
       setStaleWalletActive(false)
 
-      // This backup came from the Drive-current file — the canonical wallet. Mark it
-      // active server-side so other devices on a stale cached wallet get flagged.
+      // If the user picked an archived backup, promote it to the current Drive file so
+      // every device converges on this wallet from now on (older current is archived).
+      if (promoteAfterRestore && accessToken) {
+        try {
+          await saveDriveBackup(accessToken, JSON.stringify(pendingBackup))
+        } catch {
+          // Non-fatal — restore still succeeds locally for this device.
+        }
+        setPromoteAfterRestore(false)
+      }
+
+      // Mark this wallet active server-side so other devices on a stale cached wallet
+      // get flagged and can reconnect to it.
       if (user?.sub) {
         void fetch('/api/wallet/activate', {
           method: 'POST',
@@ -589,11 +704,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       setWalletError(err instanceof Error ? err.message : 'Incorrect password')
       setWalletStatus('needs-restore')
     }
-  }, [pendingBackup, user?.sub])
+  }, [pendingBackup, user?.sub, promoteAfterRestore, accessToken])
 
   return (
     <AuthContext.Provider value={{
-      user, wallets, walletBackup, walletStatus, walletError, staleWalletActive, loading,
+      user, wallets, walletBackup, walletStatus, walletError, staleWalletActive,
+      walletChoices, selectedClientId: pendingBackup?.clientId ?? null, chooseWallet, loading,
       googleAccessToken, storeGoogleAccessToken,
       signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>
@@ -696,7 +812,8 @@ function DemoAuthProviderInner({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, wallets, walletBackup: null, walletStatus, walletError, staleWalletActive: false, loading: false,
+      user, wallets, walletBackup: null, walletStatus, walletError, staleWalletActive: false,
+      walletChoices: [], selectedClientId: null, chooseWallet: async () => {}, loading: false,
       googleAccessToken: null, storeGoogleAccessToken: () => {},
       signIn, signOut, createWallet, restoreWallet, deferWalletUpgrade, setWalletError,
     }}>

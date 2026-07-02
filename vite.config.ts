@@ -12,4 +12,21 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    // Split heavy vendors into separate chunks so Rollup can finalize + GC each one.
+    // Keeps peak build memory low (avoids OOM on constrained deploy boxes) and
+    // clears the single ~1MB chunk warning.
+    rollupOptions: {
+      output: {
+        // React is self-contained (no deps on other vendors), so splitting it out is
+        // acyclic. Everything else stays in one vendor chunk to avoid circular chunks.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|@react-oauth)[\\/]/.test(id)) return 'vendor-react'
+          return 'vendor'
+        },
+      },
+    },
+    chunkSizeWarningLimit: 900,
+  },
 })

@@ -14,6 +14,10 @@ ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 ARG VITE_PIMLICO_API_KEY
 ENV VITE_PIMLICO_API_KEY=$VITE_PIMLICO_API_KEY
 
+# Cap V8 heap so the build GCs under memory pressure instead of being OOM-killed
+# on constrained deploy hosts (Coolify box shares RAM with Postgres + helper).
+ENV NODE_OPTIONS=--max-old-space-size=2048
+
 RUN npm run build
 
 # ── Runtime ───────────────────────────────────────────────────────────────────

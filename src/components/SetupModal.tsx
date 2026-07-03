@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import type { WalletStatus, WalletChoice } from '../contexts/AuthContext'
+import type { WalletStatus } from '../contexts/AuthContext'
 
 interface SetupModalProps {
   mode: 'create' | 'restore' | 'recreate'
@@ -9,9 +9,6 @@ interface SetupModalProps {
   onSubmit: (password: string) => void
   onComplete: () => void
   onDeferUpgrade?: () => void
-  walletChoices?: WalletChoice[]
-  selectedClientId?: string | null
-  onChooseWallet?: (fileId: string) => void
 }
 
 const MAGIC_MESSAGES = [
@@ -21,14 +18,8 @@ const MAGIC_MESSAGES = [
   'Almost there…',
 ]
 
-function shortAddr(addr: string | null): string {
-  if (!addr) return '—'
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`
-}
-
 export default function SetupModal({
   mode, userName, walletStatus, error, onSubmit, onComplete, onDeferUpgrade,
-  walletChoices = [], selectedClientId = null, onChooseWallet,
 }: SetupModalProps) {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -113,55 +104,6 @@ export default function SetupModal({
                     : 'Enter your password to continue.'}
               </p>
             </div>
-
-            {mode === 'restore' && walletChoices.length > 1 && (
-              <div className="px-6 pb-2">
-                <label className="text-ink-secondary text-xs font-medium block mb-1.5">
-                  Choose a wallet ({walletChoices.length} found)
-                </label>
-                <div className="space-y-1.5 max-h-52 overflow-y-auto">
-                  {walletChoices.map(c => {
-                    const selected = c.clientId === selectedClientId
-                    return (
-                      <button
-                        type="button"
-                        key={c.fileId}
-                        onClick={() => onChooseWallet?.(c.fileId)}
-                        className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all ${
-                          selected
-                            ? 'border-primary bg-primary-muted/40'
-                            : 'border-hairline hover:border-primary/40'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-ink-primary text-sm font-medium font-mono">
-                            {shortAddr(c.evmAddress)}
-                          </span>
-                          <span className="flex items-center gap-1.5 shrink-0">
-                            {c.isCurrent && (
-                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/15 text-primary">
-                                current
-                              </span>
-                            )}
-                            {selected && (
-                              <span className="text-primary text-xs">✓</span>
-                            )}
-                          </span>
-                        </div>
-                        {c.createdAt && (
-                          <p className="text-ink-muted text-[11px] mt-0.5">
-                            Created {new Date(c.createdAt).toLocaleDateString()}
-                          </p>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-                <p className="text-ink-muted text-[11px] mt-2 leading-relaxed">
-                  Pick the wallet holding your funds. It becomes your default on every device.
-                </p>
-              </div>
-            )}
 
             <form onSubmit={handleSubmit} className="px-6 pb-6 space-y-3">
               <div>

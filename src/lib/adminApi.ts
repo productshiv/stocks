@@ -161,6 +161,9 @@ export interface AppSettingsResponse {
   previousActiveChain: string | null
   activeChainChangedAt: string | null
   supportedChains: string[]
+  commissionRatePct: number
+  /** Admin-only — present on /api/admin/settings, omitted from the public /api/config. */
+  commissionWallet?: string
 }
 
 export function fetchAppSettings() {
@@ -171,5 +174,12 @@ export function setAppActiveChain(chain: string) {
   return adminFetch<AppSettingsResponse>('/api/admin/settings/active-chain', {
     method: 'POST',
     body: JSON.stringify({ chain }),
+  })
+}
+
+export function setAppCommission(ratePct: number, wallet: string) {
+  return adminFetch<AppSettingsResponse>('/api/admin/settings/commission', {
+    method: 'POST',
+    body: JSON.stringify({ ratePct, wallet }),
   })
 }

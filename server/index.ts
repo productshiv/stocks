@@ -54,10 +54,14 @@ import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, SOLANA_MAINNET } from './c
 import {
   getActiveChain,
   getAppSettings,
+  getAdminAppSettings,
   setActiveChain,
+  setCommissionSettings,
   loadAppSettings,
   SUPPORTED_ACTIVE_CHAINS,
+  MAX_COMMISSION_PCT,
 } from './appSettings.js'
+import { computeBuyCommission } from './commission.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
 import { alternateVenuesForContract, venueForContract } from './venues.js'
@@ -910,6 +914,12 @@ app.post('/api/swap/quote', async (req, res) => {
     res.status(400).json({ error: 'Invalid EVM wallet address' }); return
   }
   try {
+    // Brokerage commission is inclusive: for buys, quote against the net (post-commission)
+    // USDC so the "you receive" the user sees reflects what actually gets swapped.
+    if (parsed.data.side === 'buy') {
+      const commission = computeBuyCommission(chain, parsed.data.amount)
+      if (commission) parsed.data.amount = commission.netAmount
+    }
     // For sells across venues (xStock vs Ondo), only route through tokens the user actually holds.
     let heldContracts: string[] | undefined
     if (parsed.data.side === 'sell') {
@@ -1041,6 +1051,17 @@ app.post('/api/swap/execute', async (req, res) => {
   let sellAmountRaw = parsed.data.sellAmountRaw
   let quoteProvider: SwapProviderId | undefined = parsed.data.quoteProvider as SwapProviderId | undefined
 
+  // Brokerage commission (inclusive) — collected from buys only. Deduct from the amount so
+  // the swap uses the net, then transfer the commission to the house wallet after it settles.
+  let commissionToCollect: { toAddress: string; usdcAmount: string } | null = null
+  if (parsed.data.side === 'buy' && parsed.data.amount) {
+    const commission = computeBuyCommission(parsed.data.chain, parsed.data.amount)
+    if (commission) {
+      parsed.data.amount = commission.netAmount
+      commissionToCollect = { toAddress: commission.wallet, usdcAmount: commission.commissionAmount }
+    }
+  }
+
   if (
     parsed.data.side
     && parsed.data.tokenContract
@@ -1097,6 +1118,7 @@ app.post('/api/swap/execute', async (req, res) => {
     sellAmountRaw,
     quoteProvider,
     quoteRefresh,
+    commission: commissionToCollect,
     tatumGet: tatum,
   })
 })
@@ -1765,10 +1787,32 @@ app.get('/api/config', (_req, res) => {
   res.json(getAppSettings())
 })
 
-// GET /api/admin/settings — current app settings (admin)
+// GET /api/admin/settings — current app settings (admin — includes commission wallet)
 app.get('/api/admin/settings', async (req, res) => {
   if (!await requireAdmin(req, res)) return
-  res.json(getAppSettings())
+  res.json(getAdminAppSettings())
+})
+
+// POST /api/admin/settings/commission — set brokerage commission rate + receiving wallet (admin)
+app.post('/api/admin/settings/commission', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
+  const schema = z.object({
+    ratePct: z.number().min(0).max(MAX_COMMISSION_PCT),
+    // Empty string clears the wallet (disables commission); otherwise must be an EVM address.
+    wallet: z.string().regex(/^(0x[a-fA-F0-9]{40})?$/, 'wallet must be a valid 0x address or empty'),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid commission settings' })
+    return
+  }
+  try {
+    const email = adminEmailFromHeader(req)
+    const settings = await setCommissionSettings(parsed.data, email)
+    res.json(settings)
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to set commission' })
+  }
 })
 
 // POST /api/admin/settings/active-chain — change the app-wide active chain (admin)

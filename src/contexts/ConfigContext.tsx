@@ -9,6 +9,8 @@ export interface AppConfig {
   previousActiveChain: ActiveChain | null
   activeChainChangedAt: string | null
   supportedChains: readonly string[]
+  /** Brokerage commission on buys, as a percentage of the USDC amount (e.g. 0.5). */
+  commissionRatePct: number
 }
 
 interface ConfigContextValue extends AppConfig {
@@ -21,6 +23,7 @@ const DEFAULT_CONFIG: AppConfig = {
   previousActiveChain: null,
   activeChainChangedAt: null,
   supportedChains: SUPPORTED_ACTIVE_CHAINS,
+  commissionRatePct: 0,
 }
 
 const ConfigContext = createContext<ConfigContextValue>({
@@ -51,6 +54,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         previousActiveChain: data.previousActiveChain ? normalizeChain(data.previousActiveChain) : null,
         activeChainChangedAt: data.activeChainChangedAt ?? null,
         supportedChains: data.supportedChains ?? SUPPORTED_ACTIVE_CHAINS,
+        commissionRatePct: typeof data.commissionRatePct === 'number' ? data.commissionRatePct : 0,
       })
     } catch {
       // Keep defaults (Ethereum) on failure

@@ -16,8 +16,16 @@ import {
   isPcsXSwapQuote,
 } from './pancakeswapX.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
+import { sendBuyCommission } from './commission.js'
 
 export { formatMpcSignError as formatPortalError } from './mpcSign.js'
+
+/** Brokerage commission to collect after a buy settles (USDC transfer to the house wallet). */
+export interface SwapCommission {
+  toAddress: string
+  /** USDC amount to transfer (human string). */
+  usdcAmount: string
+}
 
 async function runPancakeSwapXJob(opts: {
   jobId: string
@@ -117,6 +125,7 @@ export async function runSwapSignInBackground(opts: {
     amount: string
     walletAddress: string
   }
+  commission?: SwapCommission | null
   tatumGet?: (path: string) => Promise<unknown>
 }): Promise<void> {
   let tx = opts.tx
@@ -208,6 +217,7 @@ export async function runSwapSignInBackground(opts: {
     return
   }
 
+  const commission = opts.commission
   await runMpcSignJob({
     jobId: opts.jobId,
     sdk: opts.sdk,
@@ -224,5 +234,21 @@ export async function runSwapSignInBackground(opts: {
     logPrefix: 'swap',
     releaseJobOnSubmit: true,
     beforeMainTx: opts.quoteRefresh && opts.tatumGet ? pullFreshRoute : undefined,
+    // After the buy settles, collect the brokerage commission as a follow-on USDC
+    // transfer. Best-effort: runMpcSignJob swallows onSuccess errors so a failed fee
+    // collection never fails the user's trade (they already received their asset).
+    onSuccess: commission ? async () => {
+      const hash = await sendBuyCommission({
+        sdk: opts.sdk,
+        record: opts.record,
+        walletChain: opts.walletChain,
+        chain: opts.chain,
+        share: opts.share,
+        apiKey: opts.apiKey,
+        toAddress: commission.toAddress,
+        usdcAmount: commission.usdcAmount,
+      })
+      console.log(`[swap] job ${opts.jobId.slice(0, 8)} commission ${commission.usdcAmount} USDC → ${commission.toAddress.slice(0, 10)}… ${hash.slice(0, 12)}…`)
+    } : undefined,
   })
 }

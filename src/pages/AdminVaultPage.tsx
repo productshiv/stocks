@@ -18,6 +18,7 @@ import {
   importDriveBackup,
   revokeAdminUser,
   setAppActiveChain,
+  setAppCommission,
   snapshotDbToVault,
   type AdminUserRow,
   type AppSettingsResponse,
@@ -343,6 +344,115 @@ function AppChainConfig() {
   )
 }
 
+const EVM_ADDR_RE = /^0x[a-fA-F0-9]{40}$/
+
+function CommissionConfig() {
+  const [settings, setSettings] = useState<AppSettingsResponse | null>(null)
+  const [rate, setRate] = useState('')
+  const [wallet, setWallet] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const data = await fetchAppSettings()
+      setSettings(data)
+      setRate(String(data.commissionRatePct ?? 0))
+      setWallet(data.commissionWallet ?? '')
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not load commission settings')
+    }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const rateNum = parseFloat(rate)
+  const rateValid = Number.isFinite(rateNum) && rateNum >= 0 && rateNum <= 10
+  const walletValid = wallet.trim() === '' || EVM_ADDR_RE.test(wallet.trim())
+  const dirty = settings != null
+    && (rateNum !== settings.commissionRatePct || wallet.trim() !== (settings.commissionWallet ?? ''))
+  const canSave = rateValid && walletValid && dirty && !saving
+
+  async function save() {
+    setSaving(true)
+    setErr('')
+    setMsg('')
+    try {
+      const updated = await setAppCommission(rateNum, wallet.trim())
+      setSettings(updated)
+      setRate(String(updated.commissionRatePct ?? 0))
+      setWallet(updated.commissionWallet ?? '')
+      setMsg(
+        updated.commissionWallet
+          ? `Commission set to ${updated.commissionRatePct}% → ${updated.commissionWallet}. Applies to every buy immediately.`
+          : 'Commission disabled (no receiving wallet set).',
+      )
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not update commission')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border border-primary/30 bg-surface-card p-4">
+      <div>
+        <h2 className="text-lg font-semibold">Brokerage commission</h2>
+        <p className="text-ink-muted text-sm mt-1">
+          Charged on every buy as a percentage of the USDC amount. It's inclusive — the total
+          the user pays equals what they enter; the fee is transferred to your wallet after the
+          trade settles. Clear the wallet to disable commissions. Applies to all users instantly.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
+        <div>
+          <label className="text-ink-muted text-xs font-medium block mb-1">Rate (%)</label>
+          <input
+            type="number"
+            min="0"
+            max="10"
+            step="0.05"
+            value={rate}
+            onChange={e => setRate(e.target.value)}
+            className="input-elegant w-full font-mono"
+          />
+          {!rateValid && <p className="text-loss text-[11px] mt-1">Enter 0–10%.</p>}
+        </div>
+        <div>
+          <label className="text-ink-muted text-xs font-medium block mb-1">Receiving wallet (EVM address)</label>
+          <input
+            type="text"
+            value={wallet}
+            onChange={e => setWallet(e.target.value)}
+            placeholder="0x… (leave empty to disable)"
+            className="input-elegant w-full font-mono text-sm"
+          />
+          {!walletValid && <p className="text-loss text-[11px] mt-1">Must be a valid 0x address or empty.</p>}
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={!canSave}
+          onClick={() => { void save() }}
+          className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-white font-semibold px-4 py-2 rounded-xl text-sm"
+        >
+          {saving ? 'Saving…' : dirty ? 'Save commission' : 'Saved'}
+        </button>
+        {settings && (
+          <span className="text-ink-muted text-[11px]">
+            Currently {settings.commissionRatePct}%
+            {settings.commissionWallet ? ` → ${settings.commissionWallet.slice(0, 8)}…` : ' (disabled)'}
+          </span>
+        )}
+      </div>
+      {msg && <p className="text-primary text-xs">{msg}</p>}
+      {err && <p className="text-loss text-xs">{err}</p>}
+    </section>
+  )
+}
+
 export default function AdminVaultPage() {
   const { user, googleAccessToken, storeGoogleAccessToken, walletBackup, wallets } = useAuth()
   const { isAdmin, loading: adminLoading } = useAdmin()
@@ -580,6 +690,8 @@ export default function AdminVaultPage() {
       </div>
 
       <AppChainConfig />
+
+      <CommissionConfig />
 
       {!accessToken && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">

@@ -24,7 +24,7 @@ interface WalletPageProps {
 export default function WalletPage({
   onDeposit, pendingDeposits, onBridge,
 }: WalletPageProps) {
-  const { user, wallets, walletBackup, backupCurrentWallet, backupStatus, backupError } = useAuth()
+  const { user, wallets, walletBackup, backupCurrentWallet, backupStatus, backupError, walletIsBackedUp } = useAuth()
   const { openStock } = useUI()
   const { activeChain } = useAppConfig()
   const evmAddress = getEvmAddress(wallets)
@@ -146,7 +146,7 @@ export default function WalletPage({
         </div>
       </div>
 
-      {walletBackup && (
+      {walletBackup && !walletIsBackedUp && (
         <div className="card px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-ink-primary text-sm font-medium">Back up this wallet to Google Drive</p>

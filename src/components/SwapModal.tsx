@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useAppConfig } from '../contexts/ConfigContext'
 import { decrypt } from '../lib/crypto'
 import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession, fetchPortfolio } from '../lib/api'
 import type { SwapQuoteResponse } from '../types'
@@ -32,6 +33,7 @@ interface SwapModalProps {
 
 export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const { wallets, walletBackup } = useAuth()
+  const { commissionRatePct } = useAppConfig()
   const isSolana = stock.chain === 'solana-mainnet'
   const tradeAddress = isSolana ? getSolanaAddress(wallets) : getEvmAddress(wallets)
   const evmAddress = getEvmAddress(wallets)
@@ -92,11 +94,17 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
           && p.chain === stock.chain
           && p.balanceUnit === 'shares',
       )
-      const shares = holding ? parseFloat(String(holding.balance)) : 0
-      if (shares > 0) {
-        const formatted = shares.toFixed(6).replace(/\.?0+$/, '')
-        setMaxShares(formatted)
-        setAmount(formatted)
+      // Use the EXACT balance for Max — never round up. toFixed() rounds half-up, which
+      // can produce an amount slightly larger than the true balance (e.g. 0.0033497… →
+      // 0.00335), causing the backend to reject the sell as insufficient. Also normalise
+      // any scientific-notation string (e.g. 1e-7) to a plain decimal the backend accepts.
+      const raw = holding ? String(holding.balance) : '0'
+      const exact = /e/i.test(raw)
+        ? Number(raw).toFixed(18).replace(/\.?0+$/, '')
+        : raw
+      if (parseFloat(exact) > 0) {
+        setMaxShares(exact)
+        setAmount(exact)
       }
     }).catch(() => { /* keep empty amount */ })
   }, [side, stock.symbol, stock.chain, stock.sector, evmAddress])
@@ -364,6 +372,14 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                     : receiveLabel ?? '—'}
                 </span>
               </div>
+              {side === 'buy' && !isSolana && commissionRatePct > 0 && parseFloat(amount) > 0 && (
+                <div className="flex justify-between gap-3 mt-1.5 text-xs">
+                  <span className="text-ink-muted shrink-0">Commission ({commissionRatePct}%)</span>
+                  <span className="text-ink-secondary text-right">
+                    {formatUsd(parseFloat(amount) * commissionRatePct / 100)} · included
+                  </span>
+                </div>
+              )}
               {poorRouteWarning && !quoteLoading && (
                 <p className="text-warning text-xs mt-2 leading-snug">{poorRouteWarning}</p>
               )}

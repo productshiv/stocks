@@ -54,8 +54,10 @@ export async function checkHealth(): Promise<{ ok: boolean; apiKeySet: boolean }
   return apiFetch('/api/health')
 }
 
-export async function fetchActivity(address: string): Promise<{ events: ActivityEvent[] }> {
-  return apiFetch<{ events: ActivityEvent[] }>(`/api/activity?address=${encodeURIComponent(address)}`)
+export async function fetchActivity(address: string, chain = 'ethereum-mainnet'): Promise<{ events: ActivityEvent[] }> {
+  return apiFetch<{ events: ActivityEvent[] }>(
+    `/api/activity?address=${encodeURIComponent(address)}&chain=${encodeURIComponent(chain)}`,
+  )
 }
 
 export interface ChartResponse {

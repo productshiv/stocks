@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { fetchActivity, formatUsd, formatBalance } from '../lib/api'
 import { useAuth } from '../contexts/AuthContext'
+import { useAppConfig } from '../contexts/ConfigContext'
 import { getEvmAddress } from '../lib/wallets'
 import { chainLabel, explorerTxUrl } from '../lib/chains'
 import AssetIcon from '../components/AssetIcon'
@@ -88,6 +89,7 @@ function ActivityRow({ event }: { event: ActivityEvent }) {
 
 export default function ActivityPage() {
   const { wallets } = useAuth()
+  const { activeChain } = useAppConfig()
   const evmAddress = getEvmAddress(wallets)
   const [events, setEvents] = useState<ActivityEvent[]>([])
   const [loading, setLoading] = useState(true)
@@ -97,14 +99,14 @@ export default function ActivityPage() {
     if (!evmAddress) { setLoading(false); return }
     setError('')
     try {
-      const data = await fetchActivity(evmAddress)
+      const data = await fetchActivity(evmAddress, activeChain)
       setEvents(data.events)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load activity')
     } finally {
       setLoading(false)
     }
-  }, [evmAddress])
+  }, [evmAddress, activeChain])
 
   useEffect(() => { void load() }, [load])
 
@@ -141,7 +143,7 @@ export default function ActivityPage() {
             <p className="text-ink-muted text-sm mt-1">Your buys, sells, and transfers will show up here.</p>
           </div>
         ) : (
-          events.map(e => <ActivityRow key={e.id} event={e} />)
+          events.map((e, i) => <ActivityRow key={`${e.txHash ?? e.id}-${e.type}-${i}`} event={e} />)
         )}
       </div>
     </div>

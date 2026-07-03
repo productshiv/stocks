@@ -62,7 +62,7 @@ import {
   MAX_COMMISSION_PCT,
 } from './appSettings.js'
 import { computeBuyCommission } from './commission.js'
-import { recordActivity, fetchActivityByWallet, fetchAllActivity, fetchCommissionSummary } from './activity.js'
+import { recordActivity, fetchActivityByWallet, fetchAllActivity, fetchCommissionSummary, type ActivityEvent } from './activity.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
 import { alternateVenuesForContract, venueForContract } from './venues.js'
@@ -970,6 +970,87 @@ function symbolForContract(contract: string): string | null {
   return stock?.symbol ?? null
 }
 
+const NATIVE_SYMBOL: Record<string, string> = {
+  'ethereum-mainnet': 'ETH',
+  'bsc-mainnet': 'BNB',
+  'polygon-mainnet': 'MATIC',
+  'base-mainnet': 'ETH',
+  'arbitrum-one-mainnet': 'ETH',
+  'solana-mainnet': 'SOL',
+}
+
+interface TatumHistoryTx {
+  hash?: string
+  transactionType?: string
+  transactionSubtype?: string
+  amount?: string | number
+  timestamp?: number
+  tokenAddress?: string
+  counterAddress?: string
+}
+
+/**
+ * Backfill activity from on-chain history via Tatum so wallets show past transactions the
+ * app never recorded. Returns display events shaped like ledger rows; the caller dedupes
+ * against the persisted ledger by tx hash so app trades keep their richer semantic labels.
+ */
+async function fetchOnChainActivity(chain: string, address: string): Promise<ActivityEvent[]> {
+  if (!TATUM_API_KEY) return []
+  let raw: unknown
+  try {
+    raw = await tatum(
+      `/v4/data/transaction/history?chain=${encodeURIComponent(chain)}`
+      + `&addresses=${encodeURIComponent(address)}`
+      + `&transactionTypes=fungible,native&sort=DESC&pageSize=50`,
+    )
+  } catch (err) {
+    console.warn('[activity] on-chain history fetch failed:', err instanceof Error ? err.message : err)
+    return []
+  }
+  const container = raw as { result?: unknown; transactions?: unknown }
+  const list: TatumHistoryTx[] = Array.isArray(container?.result)
+    ? container.result as TatumHistoryTx[]
+    : Array.isArray(container?.transactions)
+      ? container.transactions as TatumHistoryTx[]
+      : Array.isArray(raw) ? raw as TatumHistoryTx[] : []
+
+  const events: ActivityEvent[] = []
+  for (const tx of list) {
+    if (!tx?.hash) continue
+    const subtype = String(tx.transactionSubtype ?? '').toLowerCase()
+    if (subtype === 'zero-transfer') continue
+    const incoming = subtype === 'incoming'
+    const isNative = String(tx.transactionType ?? '').toLowerCase() === 'native'
+    const tokenContract = tx.tokenAddress ?? null
+    const symbol = isNative
+      ? (NATIVE_SYMBOL[chain] ?? 'ETH')
+      : (tokenContract ? symbolForContract(tokenContract) : null)
+    const isStock = !isNative && tokenContract ? venueForContract(tokenContract) != null : false
+    const type: ActivityEvent['type'] = isStock
+      ? (incoming ? 'buy' : 'sell')
+      : (incoming ? 'deposit' : 'withdraw')
+    const amountAbs = tx.amount != null ? String(tx.amount).replace('-', '') : null
+    const isStable = symbol === 'USDC' || symbol === 'USDT'
+
+    events.push({
+      id: 0,
+      walletAddress: address,
+      userId: null,
+      chain,
+      type,
+      status: 'confirmed',
+      symbol: symbol ?? (tokenContract ? `${tokenContract.slice(0, 6)}…` : null),
+      tokenContract,
+      amount: amountAbs,
+      usdValue: isStable ? amountAbs : null,
+      txHash: tx.hash,
+      meta: { source: 'onchain', counterAddress: tx.counterAddress ?? null },
+      createdAt: tx.timestamp ? new Date(tx.timestamp).toISOString() : new Date().toISOString(),
+    })
+  }
+  return events
+}
+
 // POST /api/swap/execute — queue MPC sign (responds before Cloudflare/proxy timeout)
 app.post('/api/swap/execute', async (req, res) => {
   if (!tatumWallets) {
@@ -1176,15 +1257,29 @@ app.get('/api/swap/jobs/:jobId', (req, res) => {
   })
 })
 
-// GET /api/activity?address=0x… — durable trade/commission history for a wallet
+// GET /api/activity?address=0x…&chain=… — app ledger merged with on-chain history
 app.get('/api/activity', async (req, res) => {
   const address = String(req.query.address ?? '').trim()
+  const chain = String(req.query.chain ?? 'ethereum-mainnet').trim() || 'ethereum-mainnet'
   if (!address) {
     res.status(400).json({ error: 'address is required' }); return
   }
   try {
-    const events = await fetchActivityByWallet(address, 50)
-    res.json({ events })
+    const [ledger, onchain] = await Promise.all([
+      fetchActivityByWallet(address, 50),
+      fetchOnChainActivity(chain, address),
+    ])
+    // App trades keep their richer labels (buy AAPL, commission …); drop the raw on-chain
+    // rows that share a hash with a ledger entry (same transaction, less context).
+    const ledgerHashes = new Set(
+      ledger.map(e => e.txHash?.toLowerCase()).filter((h): h is string => Boolean(h)),
+    )
+    const merged: ActivityEvent[] = [
+      ...ledger,
+      ...onchain.filter(e => !e.txHash || !ledgerHashes.has(e.txHash.toLowerCase())),
+    ]
+    merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    res.json({ events: merged.slice(0, 60) })
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load activity' })
   }

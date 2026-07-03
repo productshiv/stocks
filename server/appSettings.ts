@@ -17,11 +17,14 @@ const PREVIOUS_ACTIVE_CHAIN_KEY = 'previous_active_chain'
 const ACTIVE_CHAIN_CHANGED_AT_KEY = 'active_chain_changed_at'
 const COMMISSION_RATE_KEY = 'commission_rate_pct'
 const COMMISSION_WALLET_KEY = 'commission_wallet'
+const COMMISSION_WALLET_SOLANA_KEY = 'commission_wallet_solana'
 
 /** Default brokerage commission on buys, as a percentage of the USDC amount. */
 export const DEFAULT_COMMISSION_PCT = 0.5
 /** Guardrail: never charge more than this (protects against fat-finger admin input). */
 export const MAX_COMMISSION_PCT = 10
+
+const SOLANA_MAINNET = 'solana-mainnet'
 
 interface SettingsCache {
   activeChain: ActiveChain
@@ -29,6 +32,7 @@ interface SettingsCache {
   activeChainChangedAt: string | null
   commissionRatePct: number
   commissionWallet: string
+  commissionWalletSolana: string
 }
 
 let cache: SettingsCache = {
@@ -37,6 +41,7 @@ let cache: SettingsCache = {
   activeChainChangedAt: null,
   commissionRatePct: DEFAULT_COMMISSION_PCT,
   commissionWallet: '',
+  commissionWalletSolana: '',
 }
 
 function clampCommissionPct(value: number): number {
@@ -48,6 +53,12 @@ const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/
 function normalizeWallet(value: string | null | undefined): string {
   const trimmed = (value ?? '').trim()
   return EVM_ADDRESS_RE.test(trimmed) ? trimmed : ''
+}
+
+const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+function normalizeSolanaWallet(value: string | null | undefined): string {
+  const trimmed = (value ?? '').trim()
+  return SOLANA_ADDRESS_RE.test(trimmed) ? trimmed : ''
 }
 
 export function isSupportedActiveChain(chain: string): chain is ActiveChain {
@@ -90,12 +101,13 @@ async function writeSetting(key: string, value: string, updatedBy?: string | nul
 export async function loadAppSettings(): Promise<void> {
   if (!isDbReady()) return
   try {
-    const [active, previous, changedAt, commissionRate, commissionWallet] = await Promise.all([
+    const [active, previous, changedAt, commissionRate, commissionWallet, commissionWalletSolana] = await Promise.all([
       readSetting(ACTIVE_CHAIN_KEY),
       readSetting(PREVIOUS_ACTIVE_CHAIN_KEY),
       readSetting(ACTIVE_CHAIN_CHANGED_AT_KEY),
       readSetting(COMMISSION_RATE_KEY),
       readSetting(COMMISSION_WALLET_KEY),
+      readSetting(COMMISSION_WALLET_SOLANA_KEY),
     ])
     cache = {
       activeChain: active && isSupportedActiveChain(active) ? active : DEFAULT_ACTIVE_CHAIN,
@@ -103,9 +115,10 @@ export async function loadAppSettings(): Promise<void> {
       activeChainChangedAt: changedAt,
       commissionRatePct: commissionRate != null ? clampCommissionPct(Number(commissionRate)) : DEFAULT_COMMISSION_PCT,
       commissionWallet: normalizeWallet(commissionWallet),
+      commissionWalletSolana: normalizeSolanaWallet(commissionWalletSolana),
     }
     console.log(`[settings] Active chain: ${cache.activeChain}${cache.previousActiveChain ? ` (was ${cache.previousActiveChain})` : ''}`)
-    console.log(`[settings] Commission: ${cache.commissionRatePct}%${cache.commissionWallet ? ` → ${cache.commissionWallet}` : ' (no wallet — disabled)'}`)
+    console.log(`[settings] Commission: ${cache.commissionRatePct}% → EVM ${cache.commissionWallet || '(none)'} · SOL ${cache.commissionWalletSolana || '(none)'}`)
   } catch (err) {
     console.warn('[settings] Failed to load app settings:', err instanceof Error ? err.message : err)
   }
@@ -140,9 +153,22 @@ export function getCommissionBps(): number {
   return Math.round(cache.commissionRatePct * 100)
 }
 
-/** Wallet that receives brokerage commissions. Empty string when unset (commission disabled). */
+/** EVM wallet that receives brokerage commissions. Empty string when unset. */
 export function getCommissionWallet(): string {
   return cache.commissionWallet
+}
+
+/** Solana wallet that receives brokerage commissions. Empty string when unset. */
+export function getCommissionWalletSolana(): string {
+  return cache.commissionWalletSolana
+}
+
+/**
+ * Commission-receiving wallet for a given chain: the Solana address on Solana, the EVM
+ * address on every EVM chain. Empty string disables commission on that chain.
+ */
+export function getCommissionWalletForChain(chain: string): string {
+  return chain === SOLANA_MAINNET ? cache.commissionWalletSolana : cache.commissionWallet
 }
 
 export interface AppSettingsSnapshot {
@@ -167,8 +193,9 @@ export function getAppSettings(): AppSettingsSnapshot {
 }
 
 export interface AdminAppSettingsSnapshot extends AppSettingsSnapshot {
-  /** Commission-receiving wallet — admin-only (never exposed on the public config). */
+  /** Commission-receiving wallets — admin-only (never exposed on the public config). */
   commissionWallet: string
+  commissionWalletSolana: string
 }
 
 export function getAdminAppSettings(): AdminAppSettingsSnapshot {
@@ -177,26 +204,29 @@ export function getAdminAppSettings(): AdminAppSettingsSnapshot {
     previousActiveChain: cache.previousActiveChain,
     activeChainChangedAt: cache.activeChainChangedAt,
     supportedChains: SUPPORTED_ACTIVE_CHAINS,
-    // Admin sees the raw configured rate (for editing), plus the receiving wallet.
+    // Admin sees the raw configured rate (for editing), plus the receiving wallets.
     commissionRatePct: cache.commissionRatePct,
     commissionWallet: cache.commissionWallet,
+    commissionWalletSolana: cache.commissionWalletSolana,
   }
 }
 
 /**
- * Update the brokerage commission rate and receiving wallet. An empty/invalid wallet
- * disables commission collection. Rate is clamped to [0, MAX_COMMISSION_PCT].
+ * Update the brokerage commission rate and receiving wallets (per chain family). An
+ * empty/invalid wallet disables commission on that family. Rate clamped to [0, MAX].
  */
 export async function setCommissionSettings(
-  opts: { ratePct: number; wallet: string },
+  opts: { ratePct: number; wallet: string; walletSolana?: string },
   updatedBy?: string | null,
 ): Promise<AdminAppSettingsSnapshot> {
   const ratePct = clampCommissionPct(opts.ratePct)
   const wallet = normalizeWallet(opts.wallet)
+  const walletSolana = normalizeSolanaWallet(opts.walletSolana)
   await writeSetting(COMMISSION_RATE_KEY, String(ratePct), updatedBy)
   await writeSetting(COMMISSION_WALLET_KEY, wallet, updatedBy)
-  cache = { ...cache, commissionRatePct: ratePct, commissionWallet: wallet }
-  console.log(`[settings] Commission set to ${ratePct}%${wallet ? ` → ${wallet}` : ' (disabled)'} by ${updatedBy ?? 'unknown'}`)
+  await writeSetting(COMMISSION_WALLET_SOLANA_KEY, walletSolana, updatedBy)
+  cache = { ...cache, commissionRatePct: ratePct, commissionWallet: wallet, commissionWalletSolana: walletSolana }
+  console.log(`[settings] Commission set to ${ratePct}% → EVM ${wallet || '(none)'} · SOL ${walletSolana || '(none)'} by ${updatedBy ?? 'unknown'}`)
   return getAdminAppSettings()
 }
 
@@ -216,7 +246,7 @@ export async function setActiveChain(chain: string, updatedBy?: string | null): 
   await writeSetting(ACTIVE_CHAIN_KEY, chain, updatedBy)
   await writeSetting(PREVIOUS_ACTIVE_CHAIN_KEY, previous, updatedBy)
   await writeSetting(ACTIVE_CHAIN_CHANGED_AT_KEY, changedAt, updatedBy)
-  cache = { activeChain: chain, previousActiveChain: previous, activeChainChangedAt: changedAt }
+  cache = { ...cache, activeChain: chain, previousActiveChain: previous, activeChainChangedAt: changedAt }
   console.log(`[settings] Active chain changed ${previous} → ${chain} by ${updatedBy ?? 'unknown'}`)
   return getAppSettings()
 }

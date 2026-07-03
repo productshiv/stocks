@@ -16,19 +16,10 @@ import {
   isPcsXSwapQuote,
 } from './pancakeswapX.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { sendBuyCommission } from './commission.js'
-import { recordActivity } from './activity.js'
+import { collectBuyCommission, type SwapCommission } from './commission.js'
 
 export { formatMpcSignError as formatPortalError } from './mpcSign.js'
-
-/** Brokerage commission to collect after a buy settles (USDC transfer to the house wallet). */
-export interface SwapCommission {
-  toAddress: string
-  /** USDC amount to transfer (human string). */
-  usdcAmount: string
-  /** Ticker of the asset the commission was charged on (for the activity ledger). */
-  symbol?: string | null
-}
+export type { SwapCommission } from './commission.js'
 
 async function runPancakeSwapXJob(opts: {
   jobId: string
@@ -47,6 +38,7 @@ async function runPancakeSwapXJob(opts: {
     amount: string
     walletAddress: string
   }
+  commission?: SwapCommission | null
   tatumGet?: (path: string) => Promise<unknown>
 }): Promise<void> {
   if (!opts.quoteRefresh || !opts.tatumGet) {
@@ -95,6 +87,23 @@ async function runPancakeSwapXJob(opts: {
     sellAmountRaw: quote.sellAmountRaw,
   })
   completeSwapJob(opts.jobId, hash)
+
+  // PancakeSwapX swaps are off-chain signed orders (not a wallet userOp), and the Permit2
+  // approval already settled — so the commission transfer can fire immediately with no
+  // nonce collision. Best-effort; never fails the completed buy.
+  if (opts.commission) {
+    await collectBuyCommission({
+      sdk: opts.sdk,
+      record: opts.record,
+      walletChain: opts.walletChain,
+      chain: opts.chain,
+      share: opts.share,
+      apiKey: opts.apiKey,
+      walletAddress: opts.walletAddress,
+      jobId: opts.jobId,
+      commission: opts.commission,
+    })
+  }
 }
 
 function toRouteUpdate(quote: SwapQuoteResult): SwapRouteUpdate {
@@ -240,29 +249,19 @@ export async function runSwapSignInBackground(opts: {
     // After the buy settles, collect the brokerage commission as a follow-on USDC
     // transfer. Best-effort: runMpcSignJob swallows onSuccess errors so a failed fee
     // collection never fails the user's trade (they already received their asset).
+    // After the buy receipt confirms (runMpcSignJob defers onSuccess until then so the
+    // second AA userOp doesn't collide on the account nonce), collect the commission.
     onSuccess: commission ? async () => {
-      const hash = await sendBuyCommission({
+      await collectBuyCommission({
         sdk: opts.sdk,
         record: opts.record,
         walletChain: opts.walletChain,
         chain: opts.chain,
         share: opts.share,
         apiKey: opts.apiKey,
-        toAddress: commission.toAddress,
-        usdcAmount: commission.usdcAmount,
-      })
-      console.log(`[swap] job ${opts.jobId.slice(0, 8)} commission ${commission.usdcAmount} USDC → ${commission.toAddress.slice(0, 10)}… ${hash.slice(0, 12)}…`)
-      // Ledger entry for the collected fee (powers the admin Activity/commissions view).
-      void recordActivity({
         walletAddress: opts.walletAddress,
-        chain: opts.chain,
-        type: 'commission',
-        status: 'confirmed',
-        symbol: commission.symbol ?? 'USDC',
-        amount: commission.usdcAmount,
-        usdValue: commission.usdcAmount,
-        txHash: hash,
-        meta: { recipient: commission.toAddress },
+        jobId: opts.jobId,
+        commission,
       })
     } : undefined,
   })

@@ -164,6 +164,8 @@ export interface AppSettingsResponse {
   commissionRatePct: number
   /** Admin-only — present on /api/admin/settings, omitted from the public /api/config. */
   commissionWallet?: string
+  /** Admin-only Solana commission-receiving wallet (base58). */
+  commissionWalletSolana?: string
 }
 
 export function fetchAppSettings() {
@@ -177,10 +179,10 @@ export function setAppActiveChain(chain: string) {
   })
 }
 
-export function setAppCommission(ratePct: number, wallet: string) {
+export function setAppCommission(ratePct: number, wallet: string, walletSolana = '') {
   return adminFetch<AppSettingsResponse>('/api/admin/settings/commission', {
     method: 'POST',
-    body: JSON.stringify({ ratePct, wallet }),
+    body: JSON.stringify({ ratePct, wallet, walletSolana }),
   })
 }
 

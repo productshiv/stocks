@@ -347,11 +347,13 @@ function AppChainConfig() {
 }
 
 const EVM_ADDR_RE = /^0x[a-fA-F0-9]{40}$/
+const SOL_ADDR_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 
 function CommissionConfig() {
   const [settings, setSettings] = useState<AppSettingsResponse | null>(null)
   const [rate, setRate] = useState('')
   const [wallet, setWallet] = useState('')
+  const [walletSol, setWalletSol] = useState('')
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
@@ -362,6 +364,7 @@ function CommissionConfig() {
       setSettings(data)
       setRate(String(data.commissionRatePct ?? 0))
       setWallet(data.commissionWallet ?? '')
+      setWalletSol(data.commissionWalletSolana ?? '')
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not load commission settings')
     }
@@ -372,22 +375,26 @@ function CommissionConfig() {
   const rateNum = parseFloat(rate)
   const rateValid = Number.isFinite(rateNum) && rateNum >= 0 && rateNum <= 10
   const walletValid = wallet.trim() === '' || EVM_ADDR_RE.test(wallet.trim())
+  const walletSolValid = walletSol.trim() === '' || SOL_ADDR_RE.test(walletSol.trim())
   const dirty = settings != null
-    && (rateNum !== settings.commissionRatePct || wallet.trim() !== (settings.commissionWallet ?? ''))
-  const canSave = rateValid && walletValid && dirty && !saving
+    && (rateNum !== settings.commissionRatePct
+      || wallet.trim() !== (settings.commissionWallet ?? '')
+      || walletSol.trim() !== (settings.commissionWalletSolana ?? ''))
+  const canSave = rateValid && walletValid && walletSolValid && dirty && !saving
 
   async function save() {
     setSaving(true)
     setErr('')
     setMsg('')
     try {
-      const updated = await setAppCommission(rateNum, wallet.trim())
+      const updated = await setAppCommission(rateNum, wallet.trim(), walletSol.trim())
       setSettings(updated)
       setRate(String(updated.commissionRatePct ?? 0))
       setWallet(updated.commissionWallet ?? '')
+      setWalletSol(updated.commissionWalletSolana ?? '')
       setMsg(
-        updated.commissionWallet
-          ? `Commission set to ${updated.commissionRatePct}% → ${updated.commissionWallet}. Applies to every buy immediately.`
+        updated.commissionWallet || updated.commissionWalletSolana
+          ? `Commission set to ${updated.commissionRatePct}%. Applies to every buy immediately.`
           : 'Commission disabled (no receiving wallet set).',
       )
     } catch (e) {
@@ -402,9 +409,10 @@ function CommissionConfig() {
       <div>
         <h2 className="text-lg font-semibold">Brokerage commission</h2>
         <p className="text-ink-muted text-sm mt-1">
-          Charged on every buy as a percentage of the USDC amount. It's inclusive — the total
-          the user pays equals what they enter; the fee is transferred to your wallet after the
-          trade settles. Clear the wallet to disable commissions. Applies to all users instantly.
+          Charged on every buy as a percentage of the USDC amount, on all chains. It's inclusive —
+          the total the user pays equals what they enter; the fee is transferred to your wallet
+          after the trade settles. Set the wallet for the chain family you collect on (EVM covers
+          Ethereum &amp; BSC; Solana is separate). Clear a wallet to disable commission on it.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
@@ -421,16 +429,29 @@ function CommissionConfig() {
           />
           {!rateValid && <p className="text-loss text-[11px] mt-1">Enter 0–10%.</p>}
         </div>
-        <div>
-          <label className="text-ink-muted text-xs font-medium block mb-1">Receiving wallet (EVM address)</label>
-          <input
-            type="text"
-            value={wallet}
-            onChange={e => setWallet(e.target.value)}
-            placeholder="0x… (leave empty to disable)"
-            className="input-elegant w-full font-mono text-sm"
-          />
-          {!walletValid && <p className="text-loss text-[11px] mt-1">Must be a valid 0x address or empty.</p>}
+        <div className="space-y-3">
+          <div>
+            <label className="text-ink-muted text-xs font-medium block mb-1">EVM wallet (Ethereum &amp; BSC)</label>
+            <input
+              type="text"
+              value={wallet}
+              onChange={e => setWallet(e.target.value)}
+              placeholder="0x… (leave empty to disable on EVM)"
+              className="input-elegant w-full font-mono text-sm"
+            />
+            {!walletValid && <p className="text-loss text-[11px] mt-1">Must be a valid 0x address or empty.</p>}
+          </div>
+          <div>
+            <label className="text-ink-muted text-xs font-medium block mb-1">Solana wallet</label>
+            <input
+              type="text"
+              value={walletSol}
+              onChange={e => setWalletSol(e.target.value)}
+              placeholder="Base58 address (leave empty to disable on Solana)"
+              className="input-elegant w-full font-mono text-sm"
+            />
+            {!walletSolValid && <p className="text-loss text-[11px] mt-1">Must be a valid Solana address or empty.</p>}
+          </div>
         </div>
       </div>
       <div className="flex items-center gap-3">
@@ -444,8 +465,8 @@ function CommissionConfig() {
         </button>
         {settings && (
           <span className="text-ink-muted text-[11px]">
-            Currently {settings.commissionRatePct}%
-            {settings.commissionWallet ? ` → ${settings.commissionWallet.slice(0, 8)}…` : ' (disabled)'}
+            Currently {settings.commissionRatePct}% · EVM {settings.commissionWallet ? `${settings.commissionWallet.slice(0, 8)}…` : 'off'}
+            {` · SOL ${settings.commissionWalletSolana ? `${settings.commissionWalletSolana.slice(0, 6)}…` : 'off'}`}
           </span>
         )}
       </div>

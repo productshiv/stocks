@@ -4,6 +4,7 @@ import { type ClientRecord } from './walletStore.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { solanaLamportsBalance, tatumSolanaRpcUrl } from './solanaRpc.js'
+import { collectBuyCommission, type SwapCommission } from './commission.js'
 
 const MIN_SOL_LAMPORTS = 5_000_000n // ~0.005 SOL
 
@@ -68,6 +69,7 @@ export async function runSolanaSwapSignInBackground(opts: {
   apiKey: string
   swapTransactionBase64: string
   refreshQuote?: () => Promise<string>
+  commission?: SwapCommission | null
 }): Promise<void> {
   const jobShort = opts.jobId.slice(0, 8)
   let tx = opts.swapTransactionBase64
@@ -89,6 +91,23 @@ export async function runSolanaSwapSignInBackground(opts: {
     })
     completeSwapJob(opts.jobId, signature)
     console.log(`[sol-swap] job ${jobShort} ok ${signature.slice(0, 16)}…`)
+
+    // Collect the brokerage commission as a follow-on SPL USDC transfer. Solana uses a
+    // recent-blockhash model (no sequential nonce), so this can fire right after the swap.
+    // Best-effort — a failed fee never affects the completed buy.
+    if (opts.commission) {
+      await collectBuyCommission({
+        sdk: opts.sdk,
+        record: opts.record,
+        walletChain: WalletChain.SOLANA_MAINNET,
+        chain: 'solana-mainnet',
+        share: opts.share,
+        apiKey: opts.apiKey,
+        walletAddress: opts.walletAddress,
+        jobId: opts.jobId,
+        commission: opts.commission,
+      })
+    }
   } catch (err) {
     const message = formatSolanaSignError(err)
     failSwapJob(opts.jobId, message)

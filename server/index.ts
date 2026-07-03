@@ -898,6 +898,13 @@ app.post('/api/swap/quote', async (req, res) => {
       res.status(400).json({ error: 'Invalid Solana wallet address' }); return
     }
     try {
+      // Inclusive commission (same as EVM): quote against the net so "you receive" reflects
+      // what's actually swapped, but echo the gross fromAmount for client-side quote matching.
+      const grossAmount = parsed.data.amount
+      if (parsed.data.side === 'buy') {
+        const commission = computeBuyCommission(chain, parsed.data.amount)
+        if (commission) parsed.data.amount = commission.netAmount
+      }
       const quote = await fetchSolanaSwapQuote({
         ...parsed.data,
         tokenMint: parsed.data.tokenContract,
@@ -905,7 +912,9 @@ app.post('/api/swap/quote', async (req, res) => {
       if (!quote?.solanaTransaction) {
         res.status(404).json({ error: 'No market found for this trade right now' }); return
       }
-      res.json(publicSolanaSwapQuotePayload(quote))
+      const payload = publicSolanaSwapQuotePayload(quote)
+      payload.fromAmount = grossAmount
+      res.json(payload)
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Quote failed' })
     }
@@ -1089,6 +1098,24 @@ app.post('/api/swap/execute', async (req, res) => {
     res.status(404).json({ error: 'Wallet not found — check clientId or contact support' }); return
   }
 
+  // Brokerage commission (inclusive) — collected from buys on every chain (EVM + Solana).
+  // Deduct it from the amount so the swap uses the net, then transfer the commission to the
+  // house wallet after the trade settles. Computed up-front (before the Solana branch) so the
+  // gross amount is preserved for the activity ledger and the net drives every swap path.
+  const grossAmount = parsed.data.amount
+  let commissionToCollect: { toAddress: string; usdcAmount: string; symbol?: string | null } | null = null
+  if (parsed.data.side === 'buy' && parsed.data.amount) {
+    const commission = computeBuyCommission(parsed.data.chain, parsed.data.amount)
+    if (commission) {
+      parsed.data.amount = commission.netAmount
+      commissionToCollect = {
+        toAddress: commission.wallet,
+        usdcAmount: commission.commissionAmount,
+        symbol: parsed.data.tokenContract ? symbolForContract(parsed.data.tokenContract) : null,
+      }
+    }
+  }
+
   // Record a durable pending activity entry so the trade survives beyond the in-memory job
   // TTL. It's updated to confirmed/failed when the job finishes (see swapJobs.ts). Amounts
   // are captured pre-commission (gross USDC for buys, share count for sells).
@@ -1103,8 +1130,8 @@ app.post('/api/swap/execute', async (req, res) => {
       status: 'pending',
       symbol: activitySymbol,
       tokenContract: parsed.data.tokenContract ?? null,
-      amount: isBuy ? null : (parsed.data.amount ?? null),
-      usdValue: isBuy ? (parsed.data.amount ?? null) : null,
+      amount: isBuy ? null : (grossAmount ?? null),
+      usdValue: isBuy ? (grossAmount ?? null) : null,
     })
   }
 
@@ -1136,6 +1163,13 @@ app.post('/api/swap/execute', async (req, res) => {
       return swapTx
     } : undefined
 
+    // A commission deduction changes the net amount; the client's pre-built solanaTransaction
+    // was for the gross amount, so require a refresh to rebuild the Jupiter tx for the net.
+    if (commissionToCollect && !refreshQuote) {
+      failSwapJob(job.id, 'Commission requires a fresh quote — try again.')
+      return
+    }
+
     void runSolanaSwapSignInBackground({
       jobId: job.id,
       sdk: tatumWallets,
@@ -1145,6 +1179,7 @@ app.post('/api/swap/execute', async (req, res) => {
       apiKey: TATUM_API_KEY,
       swapTransactionBase64: swapTx,
       refreshQuote,
+      commission: commissionToCollect,
     })
     return
   }
@@ -1166,21 +1201,6 @@ app.post('/api/swap/execute', async (req, res) => {
   let sellToken = parsed.data.sellToken
   let sellAmountRaw = parsed.data.sellAmountRaw
   let quoteProvider: SwapProviderId | undefined = parsed.data.quoteProvider as SwapProviderId | undefined
-
-  // Brokerage commission (inclusive) — collected from buys only. Deduct from the amount so
-  // the swap uses the net, then transfer the commission to the house wallet after it settles.
-  let commissionToCollect: { toAddress: string; usdcAmount: string; symbol?: string | null } | null = null
-  if (parsed.data.side === 'buy' && parsed.data.amount) {
-    const commission = computeBuyCommission(parsed.data.chain, parsed.data.amount)
-    if (commission) {
-      parsed.data.amount = commission.netAmount
-      commissionToCollect = {
-        toAddress: commission.wallet,
-        usdcAmount: commission.commissionAmount,
-        symbol: parsed.data.tokenContract ? symbolForContract(parsed.data.tokenContract) : null,
-      }
-    }
-  }
 
   if (
     parsed.data.side
@@ -1962,8 +1982,9 @@ app.post('/api/admin/settings/commission', async (req, res) => {
   if (!await requireAdmin(req, res)) return
   const schema = z.object({
     ratePct: z.number().min(0).max(MAX_COMMISSION_PCT),
-    // Empty string clears the wallet (disables commission); otherwise must be an EVM address.
+    // Empty string clears the wallet (disables commission on that family).
     wallet: z.string().regex(/^(0x[a-fA-F0-9]{40})?$/, 'wallet must be a valid 0x address or empty'),
+    walletSolana: z.string().regex(/^([1-9A-HJ-NP-Za-km-z]{32,44})?$/, 'Solana wallet must be a valid base58 address or empty').optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {

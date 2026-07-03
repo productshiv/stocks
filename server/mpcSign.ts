@@ -375,7 +375,9 @@ export async function runMpcSignJob(opts: {
     }
 
     completeSwapJob(jobId, transactionHash)
-    if (opts.onSuccess) {
+
+    const fireOnSuccess = async () => {
+      if (!opts.onSuccess) return
       try {
         await opts.onSuccess(transactionHash)
       } catch (err) {
@@ -384,9 +386,17 @@ export async function runMpcSignJob(opts: {
     }
 
     if (opts.releaseJobOnSubmit) {
-      void waitForReceipt(chain, apiKey, transactionHash, opts.receiptTimeoutMs ?? 180_000).catch(err => {
-        console.warn(`[${prefix}] job ${jobId.slice(0, 8)} receipt wait:`, err instanceof Error ? err.message : err)
-      })
+      // The tx was only submitted (not mined). Defer follow-on actions (e.g. brokerage
+      // commission, another AA userOp from the same wallet) until the receipt confirms —
+      // otherwise the second userOp collides on the account nonce and the bundler rejects
+      // it, silently dropping the commission while the buy still succeeds.
+      void waitForReceipt(chain, apiKey, transactionHash, opts.receiptTimeoutMs ?? 180_000)
+        .catch(err => {
+          console.warn(`[${prefix}] job ${jobId.slice(0, 8)} receipt wait:`, err instanceof Error ? err.message : err)
+        })
+        .finally(() => { void fireOnSuccess() })
+    } else {
+      await fireOnSuccess()
     }
 
     console.log(`[${prefix}] job ${jobShort} ok ${transactionHash.slice(0, 12)}… in ${Date.now() - t0}ms`)

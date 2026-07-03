@@ -145,6 +145,8 @@ export async function initDb(): Promise<boolean> {
     await initMarketCacheTables()
     const { initAppSettingsTable, loadAppSettings } = await import('./appSettings.js')
     await initAppSettingsTable()
+    const { initActivityTable } = await import('./activity.js')
+    await initActivityTable()
     ready = true
     await loadAppSettings()
     const { ensureBootstrapAdmin } = await import('./admins.js')

@@ -5,7 +5,7 @@ import { useAdmin } from '../hooks/useAdmin'
 import ExportKeyModal from '../components/ExportKeyModal'
 import { fetchDriveBackup, fetchDriveBackupById, listDriveBackups, type DriveBackupFile } from '../lib/drive'
 import { fetchPortfolioAllChains, fetchDepositActions, formatBalance, formatUsd } from '../lib/api'
-import { chainLabel, LEGACY_DEPOSIT_SOURCE_CHAINS } from '../lib/chains'
+import { chainLabel, explorerTxUrl, LEGACY_DEPOSIT_SOURCE_CHAINS } from '../lib/chains'
 import { getEvmAddress } from '../lib/wallets'
 import type { PortfolioItem, DepositAction } from '../types'
 import {
@@ -17,9 +17,11 @@ import {
   grantAdminUser,
   importDriveBackup,
   revokeAdminUser,
+  fetchAdminActivity,
   setAppActiveChain,
   setAppCommission,
   snapshotDbToVault,
+  type AdminActivityResponse,
   type AdminUserRow,
   type AppSettingsResponse,
   type TatumClientRow,
@@ -453,8 +455,135 @@ function CommissionConfig() {
   )
 }
 
+const ACTIVITY_FILTERS: { key: string; label: string }[] = [
+  { key: '', label: 'All' },
+  { key: 'commission', label: 'Commissions' },
+  { key: 'buy', label: 'Buys' },
+  { key: 'sell', label: 'Sells' },
+]
+
+function shortAddress(addr: string): string {
+  return addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr
+}
+
+function AdminActivity() {
+  const [data, setData] = useState<AdminActivityResponse | null>(null)
+  const [filter, setFilter] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
+
+  const load = useCallback(async (type: string) => {
+    setLoading(true)
+    setErr('')
+    try {
+      setData(await fetchAdminActivity(type || undefined))
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not load activity')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { void load(filter) }, [load, filter])
+
+  const totalCommission = (data?.commissionSummary ?? [])
+    .reduce((sum, r) => sum + parseFloat(r.totalUsd || '0'), 0)
+
+  return (
+    <div className="space-y-5">
+      <section className="grid gap-3 sm:grid-cols-3">
+        <div className="stat-card">
+          <p className="text-ink-muted text-xs">Total commission collected</p>
+          <p className="text-ink-primary text-2xl font-semibold mt-1">${totalCommission.toFixed(2)}</p>
+        </div>
+        {(data?.commissionSummary ?? []).slice(0, 2).map(r => (
+          <div key={r.chain} className="stat-card">
+            <p className="text-ink-muted text-xs">{chainLabel(r.chain)} · {r.count} fee(s)</p>
+            <p className="text-ink-primary text-2xl font-semibold mt-1">${parseFloat(r.totalUsd || '0').toFixed(2)}</p>
+          </div>
+        ))}
+      </section>
+
+      <div className="flex items-center gap-2 flex-wrap">
+        {ACTIVITY_FILTERS.map(f => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setFilter(f.key)}
+            className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${
+              filter === f.key
+                ? 'border-primary bg-primary-muted/40 text-primary'
+                : 'border-hairline text-ink-muted hover:text-ink-primary'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => { void load(filter) }}
+          className="text-sm px-3 py-1.5 rounded-lg border border-hairline text-ink-muted hover:text-ink-primary ml-auto"
+        >
+          Refresh
+        </button>
+      </div>
+
+      {err && <p className="text-loss text-sm">{err}</p>}
+
+      <div className="card overflow-hidden">
+        {loading ? (
+          <div className="px-4 py-10 text-center text-ink-muted text-sm">Loading…</div>
+        ) : (data?.events.length ?? 0) === 0 ? (
+          <div className="px-4 py-10 text-center text-ink-muted text-sm">No activity recorded yet.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-ink-muted text-left border-b border-hairline">
+                  <th className="px-3 py-2 font-medium">When</th>
+                  <th className="px-3 py-2 font-medium">Type</th>
+                  <th className="px-3 py-2 font-medium">Asset</th>
+                  <th className="px-3 py-2 font-medium">Wallet</th>
+                  <th className="px-3 py-2 font-medium">Chain</th>
+                  <th className="px-3 py-2 font-medium text-right">USD</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
+                  <th className="px-3 py-2 font-medium">Tx</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data!.events.map(e => (
+                  <tr key={e.id} className="border-b border-hairline last:border-0">
+                    <td className="px-3 py-2 text-ink-muted whitespace-nowrap">{e.createdAt.slice(0, 16).replace('T', ' ')}</td>
+                    <td className="px-3 py-2 capitalize">{e.type}</td>
+                    <td className="px-3 py-2">{e.symbol ?? '—'}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{shortAddress(e.walletAddress)}</td>
+                    <td className="px-3 py-2 text-ink-muted">{chainLabel(e.chain)}</td>
+                    <td className="px-3 py-2 text-right">{e.usdValue ? `$${parseFloat(e.usdValue).toFixed(2)}` : '—'}</td>
+                    <td className="px-3 py-2">
+                      <span className={
+                        e.status === 'confirmed' ? 'text-gain'
+                          : e.status === 'failed' ? 'text-loss' : 'text-warning'
+                      }>{e.status}</span>
+                    </td>
+                    <td className="px-3 py-2">
+                      {e.txHash && e.txHash.startsWith('0x')
+                        ? <a href={explorerTxUrl(e.chain, e.txHash)} target="_blank" rel="noopener noreferrer" className="text-primary font-mono text-xs hover:underline">{e.txHash.slice(0, 8)}…</a>
+                        : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function AdminVaultPage() {
   const { user, googleAccessToken, storeGoogleAccessToken, walletBackup, wallets } = useAuth()
+  const [tab, setTab] = useState<'overview' | 'activity'>('overview')
   const { isAdmin, loading: adminLoading } = useAdmin()
   const [accessToken, setAccessToken] = useState<string | null>(googleAccessToken)
   const [exportOpen, setExportOpen] = useState(false)
@@ -689,6 +818,27 @@ export default function AdminVaultPage() {
         </button>
       </div>
 
+      <div className="flex items-center gap-1 border-b border-hairline">
+        {(['overview', 'activity'] as const).map(t => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={`px-4 py-2 text-sm font-medium capitalize border-b-2 -mb-px transition-colors ${
+              tab === t
+                ? 'border-primary text-ink-primary'
+                : 'border-transparent text-ink-muted hover:text-ink-primary'
+            }`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'activity' && <AdminActivity />}
+
+      {tab === 'overview' && (
+      <>
       <AppChainConfig />
 
       <CommissionConfig />
@@ -875,6 +1025,8 @@ export default function AdminVaultPage() {
           tags: [w.isAccountAbstracted ? 'AA' : 'legacy', `${w.walletCount} wallet(s)`],
         }))} />
       </section>
+      </>
+      )}
 
       {exportOpen && (
         <ExportKeyModal onClose={() => setExportOpen(false)} />

@@ -62,6 +62,7 @@ import {
   MAX_COMMISSION_PCT,
 } from './appSettings.js'
 import { computeBuyCommission } from './commission.js'
+import { recordActivity, fetchActivityByWallet, fetchAllActivity, fetchCommissionSummary } from './activity.js'
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
 import { alternateVenuesForContract, venueForContract } from './venues.js'
@@ -961,6 +962,14 @@ app.post('/api/swap/quote', async (req, res) => {
   }
 })
 
+/** Resolve a display ticker for a token contract (for the activity ledger). */
+function symbolForContract(contract: string): string | null {
+  const venue = venueForContract(contract)
+  if (venue?.symbol) return venue.symbol
+  const stock = STOCKS.find(s => s.contract.toLowerCase() === contract.toLowerCase())
+  return stock?.symbol ?? null
+}
+
 // POST /api/swap/execute — queue MPC sign (responds before Cloudflare/proxy timeout)
 app.post('/api/swap/execute', async (req, res) => {
   if (!tatumWallets) {
@@ -999,7 +1008,26 @@ app.post('/api/swap/execute', async (req, res) => {
     res.status(404).json({ error: 'Wallet not found — check clientId or contact support' }); return
   }
 
-  const job = createSwapJob()
+  // Record a durable pending activity entry so the trade survives beyond the in-memory job
+  // TTL. It's updated to confirmed/failed when the job finishes (see swapJobs.ts). Amounts
+  // are captured pre-commission (gross USDC for buys, share count for sells).
+  let activityId: number | null = null
+  if (parsed.data.side) {
+    const isBuy = parsed.data.side === 'buy'
+    const activitySymbol = parsed.data.tokenContract ? symbolForContract(parsed.data.tokenContract) : null
+    activityId = await recordActivity({
+      walletAddress: parsed.data.walletAddress,
+      chain: parsed.data.chain,
+      type: isBuy ? 'buy' : 'sell',
+      status: 'pending',
+      symbol: activitySymbol,
+      tokenContract: parsed.data.tokenContract ?? null,
+      amount: isBuy ? null : (parsed.data.amount ?? null),
+      usdValue: isBuy ? (parsed.data.amount ?? null) : null,
+    })
+  }
+
+  const job = createSwapJob(activityId)
   res.status(202).json({ jobId: job.id, status: 'pending' })
 
   if (parsed.data.chain === SOLANA_MAINNET) {
@@ -1060,12 +1088,16 @@ app.post('/api/swap/execute', async (req, res) => {
 
   // Brokerage commission (inclusive) — collected from buys only. Deduct from the amount so
   // the swap uses the net, then transfer the commission to the house wallet after it settles.
-  let commissionToCollect: { toAddress: string; usdcAmount: string } | null = null
+  let commissionToCollect: { toAddress: string; usdcAmount: string; symbol?: string | null } | null = null
   if (parsed.data.side === 'buy' && parsed.data.amount) {
     const commission = computeBuyCommission(parsed.data.chain, parsed.data.amount)
     if (commission) {
       parsed.data.amount = commission.netAmount
-      commissionToCollect = { toAddress: commission.wallet, usdcAmount: commission.commissionAmount }
+      commissionToCollect = {
+        toAddress: commission.wallet,
+        usdcAmount: commission.commissionAmount,
+        symbol: parsed.data.tokenContract ? symbolForContract(parsed.data.tokenContract) : null,
+      }
     }
   }
 
@@ -1142,6 +1174,20 @@ app.get('/api/swap/jobs/:jobId', (req, res) => {
     transactionHash: job.transactionHash,
     error: job.error,
   })
+})
+
+// GET /api/activity?address=0x… — durable trade/commission history for a wallet
+app.get('/api/activity', async (req, res) => {
+  const address = String(req.query.address ?? '').trim()
+  if (!address) {
+    res.status(400).json({ error: 'address is required' }); return
+  }
+  try {
+    const events = await fetchActivityByWallet(address, 50)
+    res.json({ events })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load activity' })
+  }
 })
 
 function userIdFromHeader(req: express.Request): string | null {
@@ -1798,6 +1844,22 @@ app.get('/api/config', (_req, res) => {
 app.get('/api/admin/settings', async (req, res) => {
   if (!await requireAdmin(req, res)) return
   res.json(getAdminAppSettings())
+})
+
+// GET /api/admin/activity — recent activity across all users + commission summary (admin)
+app.get('/api/admin/activity', async (req, res) => {
+  if (!await requireAdmin(req, res)) return
+  const type = typeof req.query.type === 'string' ? req.query.type : undefined
+  const allowed = ['buy', 'sell', 'commission', 'deposit', 'withdraw']
+  try {
+    const [events, commissionSummary] = await Promise.all([
+      fetchAllActivity({ type: allowed.includes(type ?? '') ? type as never : undefined, limit: 100 }),
+      fetchCommissionSummary(),
+    ])
+    res.json({ events, commissionSummary })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load activity' })
+  }
 })
 
 // POST /api/admin/settings/commission — set brokerage commission rate + receiving wallet (admin)

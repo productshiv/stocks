@@ -183,3 +183,35 @@ export function setAppCommission(ratePct: number, wallet: string) {
     body: JSON.stringify({ ratePct, wallet }),
   })
 }
+
+export interface AdminActivityEvent {
+  id: number
+  walletAddress: string
+  userId: string | null
+  chain: string
+  type: 'buy' | 'sell' | 'commission' | 'deposit' | 'withdraw'
+  status: 'pending' | 'confirmed' | 'failed'
+  symbol: string | null
+  tokenContract: string | null
+  amount: string | null
+  usdValue: string | null
+  txHash: string | null
+  meta: Record<string, unknown> | null
+  createdAt: string
+}
+
+export interface CommissionSummaryRow {
+  chain: string
+  count: number
+  totalUsd: string
+}
+
+export interface AdminActivityResponse {
+  events: AdminActivityEvent[]
+  commissionSummary: CommissionSummaryRow[]
+}
+
+export function fetchAdminActivity(type?: string) {
+  const qs = type ? `?type=${encodeURIComponent(type)}` : ''
+  return adminFetch<AdminActivityResponse>(`/api/admin/activity${qs}`)
+}

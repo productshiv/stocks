@@ -42,7 +42,26 @@ export interface StocksResponse {
   updatedAt?: string | null
 }
 
-export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock' | 'admin'
+export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock' | 'admin' | 'activity'
+
+export type ActivityType = 'buy' | 'sell' | 'commission' | 'deposit' | 'withdraw'
+export type ActivityStatus = 'pending' | 'confirmed' | 'failed'
+
+export interface ActivityEvent {
+  id: number
+  walletAddress: string
+  userId: string | null
+  chain: string
+  type: ActivityType
+  status: ActivityStatus
+  symbol: string | null
+  tokenContract: string | null
+  amount: string | null
+  usdValue: string | null
+  txHash: string | null
+  meta: Record<string, unknown> | null
+  createdAt: string
+}
 
 export type NotificationKind = 'deposit' | 'withdrawal' | 'activity'
 

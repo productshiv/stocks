@@ -17,6 +17,7 @@ import WatchlistPage from './pages/WatchlistPage'
 import WalletPage from './pages/WalletPage'
 import StockDetailPage from './pages/StockDetailPage'
 import AdminVaultPage from './pages/AdminVaultPage'
+import ActivityPage from './pages/ActivityPage'
 import { useNotifications } from './hooks/useNotifications'
 import { useUI } from './contexts/UIContext'
 import { pageForNav, NAV_TO_PAGE, type NavKey } from './lib/nav'
@@ -192,6 +193,7 @@ function AppInner() {
                     onBridge={setBridgeAction}
                   />
                 )}
+                {page === 'activity'  && <ActivityPage />}
                 {page === 'admin'     && <AdminVaultPage />}
               </>
             )}

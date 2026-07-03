@@ -17,6 +17,7 @@ import {
 } from './pancakeswapX.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
 import { sendBuyCommission } from './commission.js'
+import { recordActivity } from './activity.js'
 
 export { formatMpcSignError as formatPortalError } from './mpcSign.js'
 
@@ -25,6 +26,8 @@ export interface SwapCommission {
   toAddress: string
   /** USDC amount to transfer (human string). */
   usdcAmount: string
+  /** Ticker of the asset the commission was charged on (for the activity ledger). */
+  symbol?: string | null
 }
 
 async function runPancakeSwapXJob(opts: {
@@ -249,6 +252,18 @@ export async function runSwapSignInBackground(opts: {
         usdcAmount: commission.usdcAmount,
       })
       console.log(`[swap] job ${opts.jobId.slice(0, 8)} commission ${commission.usdcAmount} USDC → ${commission.toAddress.slice(0, 10)}… ${hash.slice(0, 12)}…`)
+      // Ledger entry for the collected fee (powers the admin Activity/commissions view).
+      void recordActivity({
+        walletAddress: opts.walletAddress,
+        chain: opts.chain,
+        type: 'commission',
+        status: 'confirmed',
+        symbol: commission.symbol ?? 'USDC',
+        amount: commission.usdcAmount,
+        usdValue: commission.usdcAmount,
+        txHash: hash,
+        meta: { recipient: commission.toAddress },
+      })
     } : undefined,
   })
 }

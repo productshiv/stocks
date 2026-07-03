@@ -1,4 +1,5 @@
 import AssetCard from '../components/AssetCard'
+import CryptoBoard from '../components/CryptoBoard'
 import { useStocks } from '../hooks/useStocks'
 import { useUI } from '../contexts/UIContext'
 import { formatChange } from '../lib/assets'
@@ -88,6 +89,8 @@ export default function MarketsPage({ nav }: MarketsPageProps) {
           <p className="text-3xl mb-2">🔍</p>
           <p>No assets match your search</p>
         </div>
+      ) : categoryFilter === 'crypto' ? (
+        <CryptoBoard stocks={filtered} onSelect={openStock} />
       ) : (
         <div className="space-y-10">
           {sections.map(section => (

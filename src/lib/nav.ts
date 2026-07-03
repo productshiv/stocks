@@ -18,7 +18,7 @@ export const NAV_TO_PAGE: Record<NavKey, Page | null> = {
   home: 'markets',
   watchlist: 'watchlist',
   portfolio: 'wallet',
-  activity: null,
+  activity: 'activity',
   admin: 'admin',
   stocks: 'markets',
   etfs: 'markets',

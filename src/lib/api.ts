@@ -1,4 +1,4 @@
-import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse, StockDetail, SwapQuoteResponse, SwapExecuteResponse, SwapExecuteStartResponse, SwapJobResponse, BridgeQuoteResponse } from '../types'
+import type { PortfolioResponse, StocksResponse, NotificationsResponse, AppNotification, AllChainsPortfolioResponse, DepositActionsResponse, StockDetail, SwapQuoteResponse, SwapExecuteResponse, SwapExecuteStartResponse, SwapJobResponse, BridgeQuoteResponse, ActivityEvent } from '../types'
 
 async function apiFetch<T>(path: string): Promise<T> {
   const res = await fetch(path)
@@ -52,6 +52,10 @@ export async function fetchPortfolio(addresses: string, chain = 'ethereum-mainne
 
 export async function checkHealth(): Promise<{ ok: boolean; apiKeySet: boolean }> {
   return apiFetch('/api/health')
+}
+
+export async function fetchActivity(address: string): Promise<{ events: ActivityEvent[] }> {
+  return apiFetch<{ events: ActivityEvent[] }>(`/api/activity?address=${encodeURIComponent(address)}`)
 }
 
 export interface ChartResponse {

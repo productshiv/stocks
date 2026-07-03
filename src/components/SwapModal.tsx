@@ -259,7 +259,9 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
 
   const poorRouteWarning = (() => {
     if (!quote || !quoteMatchesAmount || side !== 'buy' || !isTokenizedStock(stock)) return null
-    const inputUsd = parseFloat(amount)
+    // Compare the route output against the amount actually swapped (net of the inclusive
+    // commission) so the fee itself never counts as "poor route" pricing.
+    const inputUsd = parseFloat(amount) * (1 - (commissionRatePct || 0) / 100)
     const outputUsd = quote.toAmountUsd ? parseFloat(quote.toAmountUsd) : null
     if (!outputUsd || !inputUsd || outputUsd >= inputUsd * 0.95) return null
     const pct = outputUsd / inputUsd < 0.01

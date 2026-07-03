@@ -915,7 +915,10 @@ app.post('/api/swap/quote', async (req, res) => {
   }
   try {
     // Brokerage commission is inclusive: for buys, quote against the net (post-commission)
-    // USDC so the "you receive" the user sees reflects what actually gets swapped.
+    // USDC so the "you receive" the user sees reflects what actually gets swapped. We still
+    // echo the ORIGINAL (gross) amount back as fromAmount so the client — which knows only
+    // the gross the user typed — matches the quote and renders the "you receive" line.
+    const grossAmount = parsed.data.amount
     if (parsed.data.side === 'buy') {
       const commission = computeBuyCommission(chain, parsed.data.amount)
       if (commission) parsed.data.amount = commission.netAmount
@@ -944,7 +947,11 @@ app.post('/api/swap/quote', async (req, res) => {
         : 'No market found for this trade right now'
       res.status(404).json({ error: hint }); return
     }
-    res.json(publicSwapQuotePayload(quote))
+    const payload = publicSwapQuotePayload(quote)
+    // Report the gross amount the user entered (fromAmount is only used client-side for
+    // display + quote-match; the swap itself already used the net amount).
+    payload.fromAmount = grossAmount
+    res.json(payload)
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Quote failed'
     const isClientError = /Amount too small|No fair route|No trustworthy route|only delivers|try a larger amount|No market|inconsistent/i.test(message)

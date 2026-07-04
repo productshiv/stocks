@@ -174,29 +174,16 @@ export async function enrichPortfolioToken(
     }
 
     if (xstock) {
-      if (chain === 'bsc-mainnet') {
-        return {
-          ...t,
-          chain,
-          symbol,
-          priceUsd: stockPriceUsd,
-          valueUsd: tokenBalance * stockPriceUsd,
-          balance: String(tokenBalance),
-          balanceUnit: 'shares',
-        }
-      }
-      const { shareBalance, valueUsd } = await enrichXStockHolding({
-        tokenBalance,
-        stockPriceUsd,
-        tokenAddress,
-      })
+      // Price and quantity from Tatum's contract rate (same as swap output math).
+      // DexScreener pool prices diverge for xStock micro-units and under-report balances.
+      const valueUsd = stockPriceUsd > 0 ? tokenBalance * stockPriceUsd : null
       return {
         ...t,
         chain,
         symbol,
         priceUsd: stockPriceUsd,
         valueUsd,
-        balance: String(shareBalance),
+        balance: String(tokenBalance),
         balanceUnit: 'shares',
         onChainTokenBalance: String(tokenBalance),
       }

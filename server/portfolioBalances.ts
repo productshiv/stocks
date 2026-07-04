@@ -84,9 +84,29 @@ export interface RpcPortfolioItem {
   tokenSymbol?: string | null
 }
 
+function balanceFromTatumItem(
+  items: unknown[],
+  tokenAddress: string,
+): { human: number; raw: bigint; decimals: number } | null {
+  for (const item of items) {
+    const t = item as Record<string, unknown>
+    if (t.type !== 'fungible' || !t.tokenAddress) continue
+    if (String(t.tokenAddress).toLowerCase() !== tokenAddress.toLowerCase()) continue
+    const human = parseFloat(String(t.balance ?? '0'))
+    const decimals = typeof t.decimals === 'number' ? t.decimals : 18
+    let raw = 0n
+    try {
+      raw = BigInt(String(t.denominatedBalance ?? '0'))
+    } catch { /* fall through */ }
+    if (human > 0 || raw > 0n) return { human, raw, decimals }
+  }
+  return null
+}
+
 /**
- * Discover token contracts via Tatum, then read all balances from chain RPC.
- * Tatum's human balance field is unreliable for some tokens (e.g. xStocks).
+ * Discover token contracts via Tatum, then read balances from chain RPC.
+ * Prefer Tatum's human balance when present (matches their portfolio API); RPC
+ * supplies discovery and a fallback when Tatum omits a held token.
  */
 export async function fetchPortfolioWithRpcBalances(opts: {
   chain: string
@@ -145,15 +165,16 @@ export async function fetchPortfolioWithRpcBalances(opts: {
           : erc20Decimals(opts.chain, opts.apiKey, tokenAddress),
       ])
       if (raw === 0n) return
-      const human = rawToHuman(raw, decimals)
+      const tatumBal = balanceFromTatumItem(opts.tatumItems, tokenAddress)
+      const human = tatumBal?.human ?? rawToHuman(raw, decimals)
       if (human <= 0) return
       items.push({
         chain: opts.chain,
         type: 'fungible',
         address: wallet,
         balance: String(human),
-        denominatedBalance: raw.toString(),
-        decimals,
+        denominatedBalance: (tatumBal?.raw ?? raw).toString(),
+        decimals: tatumBal?.decimals ?? decimals,
         tokenAddress,
         tokenSymbol: tatumSymbols.get(tokenAddress) ?? null,
       })

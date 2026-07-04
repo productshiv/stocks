@@ -70,8 +70,11 @@ import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormaliz
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
 import { runSolanaSwapSignInBackground } from './solanaSign.js'
 import { ensureGasSponsorship, chainUsesSponsorGas } from './gasSponsorship.js'
-import { enrichPortfolioToken, mergeStockHoldingRows } from './xstockPortfolio.js'
-import { fetchPortfolioWithRpcBalances } from './portfolioBalances.js'
+import {
+  buildAllChainsPortfolioRows,
+  buildPortfolioRows,
+  fetchTatumWalletPortfolio,
+} from './portfolioBalances.js'
 import { resolvePortfolioSymbol } from './portfolioSymbols.js'
 import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
@@ -189,31 +192,6 @@ async function getNativePrice(symbol: string): Promise<number> {
   const value = parseFloat(data?.value ?? '0')
   priceCache.set(key, { value, ts: Date.now() })
   return value
-}
-
-// Tatum discovers which tokens a wallet holds; balances are read from chain RPC.
-async function fetchWalletPortfolio(chain: string, addresses: string): Promise<unknown[]> {
-  const fetchType = async (tokenTypes: string) => {
-    const data = await tatum(
-      `/v4/data/wallet/portfolio?chain=${chain}&addresses=${addresses}&tokenTypes=${tokenTypes}`
-    ) as { result?: unknown[] }
-    return Array.isArray(data?.result) ? data.result : []
-  }
-
-  const [nativeItems, fungibleItems] = await Promise.all([
-    fetchType('native'),
-    fetchType('fungible'),
-  ])
-  const tatumItems = [...nativeItems, ...fungibleItems]
-
-  if (!TATUM_API_KEY) return tatumItems
-
-  return fetchPortfolioWithRpcBalances({
-    chain,
-    addresses,
-    apiKey: TATUM_API_KEY,
-    tatumItems,
-  })
 }
 
 function resolvePortfolioSymbolForItem(
@@ -1451,26 +1429,13 @@ app.get('/api/portfolio', async (req, res) => {
     res.status(400).json({ error: 'addresses query param is required' }); return
   }
   try {
-    const items = await fetchWalletPortfolio(chain, addresses)
-
-    // Enrich each token with a USD price where we can
-    const enriched = (await Promise.all(
-      items.map(async (item: unknown) => {
-        const t = item as Record<string, unknown>
-        const symbol = resolvePortfolioSymbolForItem(chain, t)
-        if (!symbol) return null
-        const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
-        return enrichPortfolioToken(t, {
-          chain,
-          symbol,
-          tokenAddress,
-          getNativePrice,
-          getContractPrice,
-        })
-      }),
-    )).filter((row): row is Record<string, unknown> => row != null)
-
-    const portfolio = mergeStockHoldingRows(enriched)
+    const items = await fetchTatumWalletPortfolio(tatum, chain, addresses)
+    const portfolio = await buildPortfolioRows({
+      chain,
+      items,
+      tatumPost: tatumPost,
+      resolveSymbol: resolvePortfolioSymbolForItem,
+    })
     const totalUsd = portfolio.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
     res.json({ portfolio, totalUsd, chain, addresses })
   } catch (err) {
@@ -1490,31 +1455,18 @@ app.get('/api/portfolio/all-chains', async (req, res) => {
     const byChain = await Promise.all(
       SUPPORTED_CHAINS.map(async (chain) => {
         try {
-          const items = await fetchWalletPortfolio(chain, addresses)
+          const items = await fetchTatumWalletPortfolio(tatum, chain, addresses)
           return { chain, items }
         } catch {
-          return { chain, items: [] }
+          return { chain, items: [] as Record<string, unknown>[] }
         }
-      })
+      }),
     )
-    const allItems = (await Promise.all(
-        byChain.flatMap(({ chain, items }) =>
-          items.map(async (item) => {
-            const t = item as Record<string, unknown>
-            const symbol = resolvePortfolioSymbolForItem(chain, t)
-            if (!symbol) return null
-            const tokenAddress = t.tokenAddress ? String(t.tokenAddress) : null
-            return enrichPortfolioToken(t, {
-              chain,
-              symbol,
-              tokenAddress,
-              getNativePrice,
-              getContractPrice,
-            })
-          }),
-        ),
-    )).filter((row): row is Record<string, unknown> => row != null)
-    const portfolio = mergeStockHoldingRows(allItems)
+    const portfolio = await buildAllChainsPortfolioRows({
+      byChain,
+      tatumPost: tatumPost,
+      resolveSymbol: resolvePortfolioSymbolForItem,
+    })
     const totalUsd = portfolio.reduce((sum, t) => sum + (typeof t.valueUsd === 'number' ? t.valueUsd : 0), 0)
     res.json({ portfolio, chains: SUPPORTED_CHAINS, totalUsd })
   } catch (err) {

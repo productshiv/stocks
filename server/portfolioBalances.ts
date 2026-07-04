@@ -1,187 +1,154 @@
-import { STOCKS } from './stocks.js'
-import { USDC_BY_CHAIN, USDT_BY_CHAIN, WETH_BY_CHAIN } from './chains.js'
-import { ondoContractsForChain, venueForContract } from './venues.js'
-import {
-  erc20BalanceRaw,
-  erc20Decimals,
-  nativeBalanceWei,
-  rawToHuman,
-} from './evmRpc.js'
+import { fetchContractRatesBatch, fetchSymbolRatesBatch, type TatumPost } from './tatumRates.js'
+import { nativeSymbolForChain } from './portfolioSymbols.js'
+import { enrichPortfolioToken, mergeStockHoldingRows } from './xstockPortfolio.js'
 
-const NATIVE_PLACEHOLDER = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+export type TatumPortfolioItem = Record<string, unknown>
 
-/** Stables + WETH we always check on-chain. xStocks are discovered via Tatum + held contracts. */
-function coreContractsForChain(chain: string): string[] {
-  const stables: string[] = []
-  const usdc = USDC_BY_CHAIN[chain]
-  const usdt = USDT_BY_CHAIN[chain]
-  const weth = WETH_BY_CHAIN[chain]
-  if (usdc) stables.push(usdc.toLowerCase())
-  if (usdt) stables.push(usdt.toLowerCase())
-  if (weth) stables.push(weth.toLowerCase())
-  return stables
+function hasPositiveBalance(item: TatumPortfolioItem): boolean {
+  const balance = parseFloat(String(item.balance ?? '0'))
+  return Number.isFinite(balance) && balance > 0
 }
 
-const XSTOCK_CONTRACTS_BY_CHAIN = new Map<string, string[]>()
-for (const s of STOCKS) {
-  if (s.isNative || s.contract.toLowerCase() === NATIVE_PLACEHOLDER) continue
-  const key = s.chain
-  const list = XSTOCK_CONTRACTS_BY_CHAIN.get(key) ?? []
-  list.push(s.contract.toLowerCase())
-  XSTOCK_CONTRACTS_BY_CHAIN.set(key, list)
-}
-
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  if (items.length === 0) return []
-  const results = new Array<R>(items.length)
-  let next = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const idx = next++
-      results[idx] = await fn(items[idx])
-    }
-  })
-  await Promise.all(workers)
-  return results
-}
-
-function metadataFromTatumItems(items: unknown[]): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const item of items) {
-    const t = item as Record<string, unknown>
-    if (t.type !== 'fungible' || !t.tokenAddress) continue
-    const addr = String(t.tokenAddress).toLowerCase()
-    const meta = t.tokenMetadata as { symbol?: string } | undefined
-    const symbol = meta?.symbol ?? (typeof t.symbol === 'string' ? t.symbol : null)
-    if (symbol) out.set(addr, String(symbol).trim())
+/** Balances from Tatum wallet portfolio (native + fungible). */
+export async function fetchTatumWalletPortfolio(
+  tatumGet: (path: string) => Promise<unknown>,
+  chain: string,
+  addresses: string,
+): Promise<TatumPortfolioItem[]> {
+  const fetchType = async (tokenTypes: string) => {
+    const data = await tatumGet(
+      `/v4/data/wallet/portfolio?chain=${encodeURIComponent(chain)}`
+      + `&addresses=${encodeURIComponent(addresses)}&tokenTypes=${tokenTypes}`,
+    ) as { result?: unknown[] }
+    return Array.isArray(data?.result) ? data.result : []
   }
-  return out
+
+  const [nativeItems, fungibleItems] = await Promise.all([
+    fetchType('native'),
+    fetchType('fungible'),
+  ])
+
+  return [...nativeItems, ...fungibleItems]
+    .map(item => ({ ...(item as object), chain }))
+    .filter(hasPositiveBalance)
 }
 
-/** Token contract addresses from Tatum portfolio — balance fields are ignored. */
-function contractsFromTatumItems(items: unknown[]): string[] {
-  const out = new Set<string>()
-  for (const item of items) {
-    const t = item as Record<string, unknown>
-    if (t.type !== 'fungible' || !t.tokenAddress) continue
-    out.add(String(t.tokenAddress).toLowerCase())
-  }
-  return [...out]
+export function contractPriceBatchId(chain: string, contract: string): string {
+  return `${chain}:${contract.toLowerCase()}`
 }
 
-export interface RpcPortfolioItem {
-  chain: string
-  type: 'native' | 'fungible'
-  address: string
-  balance: string
-  denominatedBalance: string
-  decimals: number
-  tokenAddress: string | null
-  tokenSymbol?: string | null
+export function nativePriceBatchId(chain: string): string {
+  return `native:${chain}`
 }
 
-function balanceFromTatumItem(
-  items: unknown[],
-  tokenAddress: string,
-): { human: number; raw: bigint; decimals: number } | null {
-  for (const item of items) {
-    const t = item as Record<string, unknown>
-    if (t.type !== 'fungible' || !t.tokenAddress) continue
-    if (String(t.tokenAddress).toLowerCase() !== tokenAddress.toLowerCase()) continue
-    const human = parseFloat(String(t.balance ?? '0'))
-    const decimals = typeof t.decimals === 'number' ? t.decimals : 18
-    let raw = 0n
-    try {
-      raw = BigInt(String(t.denominatedBalance ?? '0'))
-    } catch { /* fall through */ }
-    if (human > 0 || raw > 0n) return { human, raw, decimals }
-  }
-  return null
+function nativeRateSymbol(chain: string): string {
+  return chain === 'polygon-mainnet' ? 'POL' : nativeSymbolForChain(chain)
 }
 
-/**
- * Discover token contracts via Tatum, then read balances from chain RPC.
- * Prefer Tatum's human balance when present (matches their portfolio API); RPC
- * supplies discovery and a fallback when Tatum omits a held token.
- */
-export async function fetchPortfolioWithRpcBalances(opts: {
-  chain: string
-  addresses: string
-  apiKey: string
-  tatumItems: unknown[]
-}): Promise<RpcPortfolioItem[]> {
-  const wallet = opts.addresses.split(',')[0]?.trim()
-  if (!wallet) return []
+/** USD prices for portfolio rows via Tatum batch contract + symbol rate APIs. */
+export async function fetchPortfolioPrices(
+  tatumPost: TatumPost,
+  rows: Array<{ chain: string; tokenAddress: string | null }>,
+): Promise<{ contract: Map<string, number>; native: Map<string, number> }> {
+  const contractBatch = new Map<string, { chain: string; contractAddress: string; batchId: string }>()
+  const symbolBatch = new Map<string, { symbol: string; batchId: string }>()
 
-  const discovered = contractsFromTatumItems(opts.tatumItems)
-  const xstockCatalog = XSTOCK_CONTRACTS_BY_CHAIN.get(opts.chain) ?? []
-  // All Ondo tokenized stocks — treated equally to xStocks (scanned in full).
-  const ondoCatalog = ondoContractsForChain(opts.chain)
-  // Tatum-discovered + core stables first; then scan xStock + Ondo catalogs (rate-limited RPC).
-  const contracts = [
-    ...new Set([
-      ...discovered,
-      ...coreContractsForChain(opts.chain),
-      ...xstockCatalog,
-      ...ondoCatalog,
-    ]),
-  ]
-  const tatumSymbols = metadataFromTatumItems(opts.tatumItems)
-
-  const items: RpcPortfolioItem[] = []
-
-  try {
-    const nativeWei = await nativeBalanceWei(opts.chain, opts.apiKey, wallet)
-    const nativeHuman = rawToHuman(nativeWei, 18)
-    if (nativeHuman > 0) {
-      items.push({
-        chain: opts.chain,
-        type: 'native',
-        address: wallet,
-        balance: String(nativeHuman),
-        denominatedBalance: nativeWei.toString(),
-        decimals: 18,
-        tokenAddress: null,
+  for (const row of rows) {
+    if (row.tokenAddress) {
+      const batchId = contractPriceBatchId(row.chain, row.tokenAddress)
+      if (!contractBatch.has(batchId)) {
+        contractBatch.set(batchId, {
+          chain: row.chain,
+          contractAddress: row.tokenAddress,
+          batchId,
+        })
+      }
+    } else if (!symbolBatch.has(nativePriceBatchId(row.chain))) {
+      symbolBatch.set(nativePriceBatchId(row.chain), {
+        symbol: nativeRateSymbol(row.chain),
+        batchId: nativePriceBatchId(row.chain),
       })
     }
-  } catch (err) {
-    console.warn(`[portfolio] native RPC balance failed on ${opts.chain}:`, err instanceof Error ? err.message : err)
   }
 
-  await mapWithConcurrency(contracts, 12, async (tokenAddress) => {
-    try {
-      // Tokenized-stock tokens (xStock / Ondo) have authoritative decimals in our catalog.
-      // Prefer those over the on-chain decimals() call — Ondo beacon proxies can return
-      // empty/0x0, which would otherwise leave balances un-scaled (raw wei).
-      const knownDecimals = venueForContract(tokenAddress)?.decimals
-      const [raw, decimals] = await Promise.all([
-        erc20BalanceRaw(opts.chain, opts.apiKey, tokenAddress, wallet),
-        knownDecimals != null
-          ? Promise.resolve(knownDecimals)
-          : erc20Decimals(opts.chain, opts.apiKey, tokenAddress),
-      ])
-      if (raw === 0n) return
-      const tatumBal = balanceFromTatumItem(opts.tatumItems, tokenAddress)
-      const human = tatumBal?.human ?? rawToHuman(raw, decimals)
-      if (human <= 0) return
-      items.push({
-        chain: opts.chain,
-        type: 'fungible',
-        address: wallet,
-        balance: String(human),
-        denominatedBalance: (tatumBal?.raw ?? raw).toString(),
-        decimals: tatumBal?.decimals ?? decimals,
-        tokenAddress,
-        tokenSymbol: tatumSymbols.get(tokenAddress) ?? null,
-      })
-    } catch (err) {
-      console.warn(`[portfolio] ERC-20 RPC balance failed ${tokenAddress}:`, err instanceof Error ? err.message : err)
-    }
+  const [contract, native] = await Promise.all([
+    fetchContractRatesBatch(tatumPost, [...contractBatch.values()]),
+    fetchSymbolRatesBatch(tatumPost, [...symbolBatch.values()]),
+  ])
+  return { contract, native }
+}
+
+export async function buildPortfolioRows(opts: {
+  chain: string
+  items: TatumPortfolioItem[]
+  tatumPost: TatumPost
+  resolveSymbol: (chain: string, item: TatumPortfolioItem) => string | null
+}): Promise<Record<string, unknown>[]> {
+  const resolved = opts.items
+    .map(item => {
+      const symbol = opts.resolveSymbol(opts.chain, item)
+      if (!symbol) return null
+      const tokenAddress = item.tokenAddress ? String(item.tokenAddress) : null
+      return { item, symbol, tokenAddress }
+    })
+    .filter((row): row is { item: TatumPortfolioItem; symbol: string; tokenAddress: string | null } => row != null)
+
+  const prices = await fetchPortfolioPrices(
+    opts.tatumPost,
+    resolved.map(r => ({ chain: opts.chain, tokenAddress: r.tokenAddress })),
+  )
+
+  const enriched = resolved.map(({ item, symbol, tokenAddress }) => {
+    const priceUsd = tokenAddress
+      ? (prices.contract.get(contractPriceBatchId(opts.chain, tokenAddress)) ?? null)
+      : (prices.native.get(nativePriceBatchId(opts.chain)) ?? null)
+    return enrichPortfolioToken(item, {
+      chain: opts.chain,
+      symbol,
+      tokenAddress,
+      priceUsd,
+    })
   })
 
-  return items
+  return mergeStockHoldingRows(enriched)
+}
+
+export async function buildAllChainsPortfolioRows(opts: {
+  byChain: Array<{ chain: string; items: TatumPortfolioItem[] }>
+  tatumPost: TatumPost
+  resolveSymbol: (chain: string, item: TatumPortfolioItem) => string | null
+}): Promise<Record<string, unknown>[]> {
+  const resolved: Array<{
+    chain: string
+    item: TatumPortfolioItem
+    symbol: string
+    tokenAddress: string | null
+  }> = []
+
+  for (const { chain, items } of opts.byChain) {
+    for (const item of items) {
+      const symbol = opts.resolveSymbol(chain, item)
+      if (!symbol) continue
+      resolved.push({
+        chain,
+        item,
+        symbol,
+        tokenAddress: item.tokenAddress ? String(item.tokenAddress) : null,
+      })
+    }
+  }
+
+  const prices = await fetchPortfolioPrices(
+    opts.tatumPost,
+    resolved.map(r => ({ chain: r.chain, tokenAddress: r.tokenAddress })),
+  )
+
+  const enriched = resolved.map(({ chain, item, symbol, tokenAddress }) => {
+    const priceUsd = tokenAddress
+      ? (prices.contract.get(contractPriceBatchId(chain, tokenAddress)) ?? null)
+      : (prices.native.get(nativePriceBatchId(chain)) ?? null)
+    return enrichPortfolioToken(item, { chain, symbol, tokenAddress, priceUsd })
+  })
+
+  return mergeStockHoldingRows(enriched)
 }

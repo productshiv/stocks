@@ -120,23 +120,21 @@ export function mergeStockHoldingRows(
   return merged
 }
 
-export async function enrichPortfolioToken(
+export function enrichPortfolioToken(
   t: Record<string, unknown>,
   opts: {
     chain: string
     symbol: string | null
     tokenAddress: string | null
-    getNativePrice: (symbol: string) => Promise<number>
-    getContractPrice: (chain: string, contract: string) => Promise<number>
+    priceUsd: number | null
   },
-): Promise<Record<string, unknown>> {
-  const { chain, symbol, tokenAddress } = opts
+): Record<string, unknown> {
+  const { chain, symbol, tokenAddress, priceUsd: stockPriceUsd } = opts
   try {
-    let stockPriceUsd = 0
     if (!tokenAddress) {
-      stockPriceUsd = await opts.getNativePrice(chain === 'polygon-mainnet' ? 'POL' : 'ETH')
       const balance = parseFloat(String(t.balance ?? '0'))
-      return { ...t, chain, symbol, priceUsd: stockPriceUsd, valueUsd: balance * stockPriceUsd, balanceUnit: 'tokens' }
+      const price = stockPriceUsd ?? 0
+      return { ...t, chain, symbol, priceUsd: price || null, valueUsd: price > 0 ? balance * price : null, balanceUnit: 'tokens' }
     }
 
     const isJunkToken = symbol?.startsWith('TOKEN-')
@@ -153,8 +151,8 @@ export async function enrichPortfolioToken(
       }
     }
 
-    stockPriceUsd = await opts.getContractPrice(chain, tokenAddress)
     const tokenBalance = parseFloat(String(t.balance ?? '0'))
+    const price = stockPriceUsd ?? 0
     const xstock = xstockForContract(tokenAddress)
     const venue = venueForContract(tokenAddress)
 
@@ -164,8 +162,8 @@ export async function enrichPortfolioToken(
         ...t,
         chain,
         symbol,
-        priceUsd: stockPriceUsd,
-        valueUsd: tokenBalance * stockPriceUsd,
+        priceUsd: price || null,
+        valueUsd: price > 0 ? tokenBalance * price : null,
         balance: String(tokenBalance),
         balanceUnit: 'shares',
         venue: 'ondo',
@@ -174,15 +172,12 @@ export async function enrichPortfolioToken(
     }
 
     if (xstock) {
-      // Price and quantity from Tatum's contract rate (same as swap output math).
-      // DexScreener pool prices diverge for xStock micro-units and under-report balances.
-      const valueUsd = stockPriceUsd > 0 ? tokenBalance * stockPriceUsd : null
       return {
         ...t,
         chain,
         symbol,
-        priceUsd: stockPriceUsd,
-        valueUsd,
+        priceUsd: price || null,
+        valueUsd: price > 0 ? tokenBalance * price : null,
         balance: String(tokenBalance),
         balanceUnit: 'shares',
         onChainTokenBalance: String(tokenBalance),
@@ -193,8 +188,8 @@ export async function enrichPortfolioToken(
       ...t,
       chain,
       symbol,
-      priceUsd: stockPriceUsd,
-      valueUsd: tokenBalance * stockPriceUsd,
+      priceUsd: price || null,
+      valueUsd: price > 0 ? tokenBalance * price : null,
       balanceUnit: 'tokens',
     }
   } catch (err) {

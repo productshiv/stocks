@@ -5,6 +5,7 @@ import { type NormalizedSwapTx, type SwapRouteUpdate, toPortalEthSignParams, for
 import { USDC_BY_CHAIN, usdcDecimals, explorerName, chainById } from './chains.js'
 import { withTimeout } from './timeout.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
+import { recordCommissionEvent, type SwapCommission } from './commission.js'
 import { erc20Allowance, erc20ApproveCalldata, erc20BalanceRaw, waitForReceipt, waitForPredicate, portalSignRpcUrl, simulateTransaction } from './evmRpc.js'
 import { ensureGasSponsorship, formatGasSponsorshipHint, GasSponsorshipNotReadyError, chainUsesSponsorGas } from './gasSponsorship.js'
 import { tryBridgeRecovery, bridgeRecoveryMessage } from './bridgeRecovery.js'
@@ -203,6 +204,8 @@ export async function runMpcSignJob(opts: {
   onFailure?: () => Promise<void>
   /** Re-fetch route calldata and approval fields before sign (swaps). */
   beforeMainTx?: (intent: 'refresh' | 'alternate') => Promise<SwapRouteUpdate | null | void>
+  /** Commission collected inside the swap tx (0x swapFee) — recorded on complete. */
+  embeddedCommission?: SwapCommission | null
 }): Promise<void> {
   const {
     jobId, sdk, record, walletChain, walletAddress, share, apiKey, chain,
@@ -375,6 +378,17 @@ export async function runMpcSignJob(opts: {
     }
 
     completeSwapJob(jobId, transactionHash)
+
+    if (opts.embeddedCommission) {
+      recordCommissionEvent({
+        walletAddress,
+        chain,
+        commission: opts.embeddedCommission,
+        txHash: transactionHash,
+        status: 'confirmed',
+        bundled: true,
+      })
+    }
 
     const fireOnSuccess = async () => {
       if (!opts.onSuccess) return

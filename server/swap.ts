@@ -71,6 +71,26 @@ export interface SwapQuoteResult {
   tokenDecimals?: number
   /** Which tokenized-stock venue won: 'xstock' | 'ondo' (undefined for non-stock swaps). */
   venue?: 'xstock' | 'ondo'
+  /** Commission collected inside this swap tx (0x swapFee) — no follow-on transfer needed. */
+  commissionEmbedded?: boolean
+}
+
+/** Gross buy amount + fee params for providers that embed commission in the swap (0x). */
+export interface BuyCommissionGross {
+  wallet: string
+  bps: number
+  grossAmount: string
+}
+
+export type SwapQuoteOpts = {
+  side: 'buy' | 'sell'
+  chain: string
+  tokenContract: string
+  tokenDecimals?: number
+  amount: string
+  walletAddress: string
+  slippageBps?: number
+  buyCommissionGross?: BuyCommissionGross | null
 }
 
 interface TatumSwapRate {
@@ -375,12 +395,37 @@ function dropSellOutliers(quotes: SwapQuoteResult[]): SwapQuoteResult[] {
 
 async function fetchParallelSwapQuotes(
   tatumGet: (path: string) => Promise<unknown>,
-  execOpts: Parameters<typeof fetchTatumSwapQuotes>[1],
+  execOpts: SwapQuoteOpts,
   isXstock: boolean,
 ): Promise<SwapQuoteResult[]> {
+  const dexReq = {
+    side: execOpts.side,
+    chain: execOpts.chain,
+    tokenContract: execOpts.tokenContract,
+    tokenDecimals: execOpts.tokenDecimals,
+    amount: execOpts.amount,
+    walletAddress: execOpts.walletAddress,
+    slippageBps: execOpts.slippageBps,
+    buyCommission: execOpts.buyCommissionGross ?? null,
+  }
+
+  // Commission buys must bundle fee + swap in one tx (0x swapFee). A follow-on USDC
+  // transfer costs extra gas and can fail if the user swapped their entire balance.
+  if (execOpts.side === 'buy' && execOpts.buyCommissionGross) {
+    const zerox = await withTimeout(QUOTE_SOURCE_TIMEOUT_MS, '0x quote', () =>
+      refreshDexQuoteByProvider('zerox', dexReq),
+    )
+    if (!zerox?.transactionRequest || !zerox.commissionEmbedded) {
+      throw new Error(
+        'No route with bundled commission right now — try again or use a slightly larger amount.',
+      )
+    }
+    return [zerox]
+  }
+
   const [tatumSettled, dexSettled, lifiSettled] = await Promise.allSettled([
     withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
-    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quotes', () => fetchAllDexQuotes(execOpts)),
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quotes', () => fetchAllDexQuotes(dexReq)),
     withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
       ...execOpts,
       maxPriceImpact: isXstock ? XSTOCK_LIFI_MAX_PRICE_IMPACT : undefined,
@@ -598,14 +643,7 @@ async function fetchLifiSwapQuote(opts: {
 
 export async function fetchSwapQuote(
   tatumGet: (path: string) => Promise<unknown>,
-  opts: {
-    side: 'buy' | 'sell'
-    chain: string
-    tokenContract: string
-    tokenDecimals?: number
-    amount: string
-    walletAddress: string
-  },
+  opts: SwapQuoteOpts,
 ): Promise<SwapQuoteResult | null> {
   const isBuy = opts.side === 'buy'
   const buyDecimals = isBuy ? (opts.tokenDecimals ?? 18) : usdcDecimals(opts.chain)
@@ -777,7 +815,16 @@ export async function refreshSwapQuoteByProvider(
     case 'openocean':
     case 'paraswap':
     case 'zerox':
-      return refreshDexQuoteByProvider(provider, execOpts)
+      return refreshDexQuoteByProvider(provider, {
+        side: execOpts.side,
+        chain: execOpts.chain,
+        tokenContract: execOpts.tokenContract,
+        tokenDecimals: execOpts.tokenDecimals,
+        amount: execOpts.amount,
+        walletAddress: execOpts.walletAddress,
+        slippageBps: execOpts.slippageBps,
+        buyCommission: execOpts.buyCommissionGross ?? null,
+      })
     case 'lifi': {
       const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null
       return fetchLifiSwapQuote({
@@ -796,13 +843,7 @@ export async function refreshSwapQuoteByProvider(
 
 export async function resolveSwapExecuteQuote(
   tatumGet: (path: string) => Promise<unknown>,
-  opts: {
-    side: 'buy' | 'sell'
-    chain: string
-    tokenContract: string
-    amount: string
-    walletAddress: string
-  },
+  opts: SwapQuoteOpts,
 ): Promise<SwapQuoteResult> {
   const quote = await fetchSwapQuote(tatumGet, opts)
   if (!quote) {

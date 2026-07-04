@@ -83,14 +83,18 @@ export function buildDexQuote(opts: {
   sellToken?: string
   sellAmountRaw?: string
   quote?: unknown
+  commissionEmbedded?: boolean
 }): DexSwapQuote | null {
   const tx = normalizeSwapTransaction(opts.tx ?? undefined, opts.tx?.chainId)
   if (!tx) return null
   const tokens = resolveTradeTokens(opts.req)
   if (!tokens) return null
+  const fromAmount = opts.commissionEmbedded && opts.req.buyCommission
+    ? opts.req.buyCommission.grossAmount
+    : opts.req.amount
   return {
     provider: opts.provider,
-    fromAmount: opts.req.amount,
+    fromAmount,
     toAmount: opts.toAmount,
     toAmountHuman: '',
     toAmountUsd: opts.toAmountUsd ?? null,
@@ -103,6 +107,7 @@ export function buildDexQuote(opts: {
     sellToken: opts.sellToken ?? tokens.sellToken,
     sellAmountRaw: opts.sellAmountRaw ?? tokens.sellAmountRaw,
     quote: opts.quote ?? null,
+    commissionEmbedded: opts.commissionEmbedded,
   }
 }
 

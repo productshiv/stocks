@@ -16,7 +16,7 @@ import {
   isPcsXSwapQuote,
 } from './pancakeswapX.js'
 import { completeSwapJob, failSwapJob } from './swapJobs.js'
-import { collectBuyCommission, type SwapCommission } from './commission.js'
+import { collectBuyCommission, recordCommissionEvent, type SwapCommission } from './commission.js'
 
 export { formatMpcSignError as formatPortalError } from './mpcSign.js'
 export type { SwapCommission } from './commission.js'
@@ -136,8 +136,10 @@ export async function runSwapSignInBackground(opts: {
     tokenContract: string
     amount: string
     walletAddress: string
+    buyCommissionGross?: import('./swap.js').BuyCommissionGross | null
   }
   commission?: SwapCommission | null
+  embeddedCommission?: SwapCommission | null
   tatumGet?: (path: string) => Promise<unknown>
 }): Promise<void> {
   let tx = opts.tx
@@ -147,6 +149,9 @@ export async function runSwapSignInBackground(opts: {
   let altQuotes: SwapQuoteResult[] | null = null
   let altIndex = 0
   let activeProvider: SwapQuoteResult['provider'] | null = opts.quoteProvider ?? null
+  if (opts.embeddedCommission || opts.quoteRefresh?.buyCommissionGross) {
+    activeProvider = 'zerox'
+  }
 
   async function loadAltQuotes(): Promise<SwapQuoteResult[]> {
     if (!opts.quoteRefresh || !opts.tatumGet) return []
@@ -181,6 +186,22 @@ export async function runSwapSignInBackground(opts: {
   async function pullFreshRoute(intent: 'refresh' | 'alternate'): Promise<SwapRouteUpdate> {
     if (!opts.quoteRefresh || !opts.tatumGet) {
       return { tx, approvalAddress, sellToken, sellAmountRaw }
+    }
+
+    // Commission is embedded in the 0x swap — never switch to another provider mid-flight.
+    if (opts.quoteRefresh.buyCommissionGross) {
+      activeProvider = 'zerox'
+      const fresh = await refreshSwapQuoteByProvider(opts.tatumGet, 'zerox', opts.quoteRefresh)
+      if (!fresh?.transactionRequest || !fresh.commissionEmbedded) {
+        throw new Error('Bundled commission route expired — try again.')
+      }
+      await validateRouteQuote(fresh)
+      const route = toRouteUpdate(fresh)
+      tx = route.tx
+      approvalAddress = route.approvalAddress
+      sellToken = route.sellToken
+      sellAmountRaw = route.sellAmountRaw
+      return route
     }
 
     const pool = await loadAltQuotes()
@@ -230,6 +251,7 @@ export async function runSwapSignInBackground(opts: {
   }
 
   const commission = opts.commission
+  const embeddedCommission = opts.embeddedCommission
   await runMpcSignJob({
     jobId: opts.jobId,
     sdk: opts.sdk,
@@ -244,13 +266,13 @@ export async function runSwapSignInBackground(opts: {
     sellToken,
     sellAmountRaw,
     logPrefix: 'swap',
-    releaseJobOnSubmit: true,
+    // Block until receipt (+ follow-on commission) when a separate fee transfer is needed.
+    // Embedded-fee swaps (0x) finish in one tx — no follow-on work.
+    releaseJobOnSubmit: !commission,
+    embeddedCommission,
     beforeMainTx: opts.quoteRefresh && opts.tatumGet ? pullFreshRoute : undefined,
-    // After the buy settles, collect the brokerage commission as a follow-on USDC
-    // transfer. Best-effort: runMpcSignJob swallows onSuccess errors so a failed fee
-    // collection never fails the user's trade (they already received their asset).
-    // After the buy receipt confirms (runMpcSignJob defers onSuccess until then so the
-    // second AA userOp doesn't collide on the account nonce), collect the commission.
+    // Follow-on commission for providers that don't embed the fee (non-0x). Runs after receipt
+    // when releaseJobOnSubmit is false so the AA nonce has advanced.
     onSuccess: commission ? async () => {
       await collectBuyCommission({
         sdk: opts.sdk,

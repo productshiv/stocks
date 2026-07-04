@@ -63,6 +63,21 @@ export function computeBuyCommission(chain: string, amountHuman: string): BuyCom
   }
 }
 
+/** Params for providers that embed commission in the swap tx (0x swapFee). */
+export function buildBuyCommissionGross(chain: string, grossAmount: string): {
+  wallet: string
+  bps: number
+  grossAmount: string
+} | null {
+  const commission = computeBuyCommission(chain, grossAmount)
+  if (!commission) return null
+  return {
+    wallet: commission.wallet,
+    bps: getCommissionBps(),
+    grossAmount,
+  }
+}
+
 /**
  * Transfer the collected commission (USDC, human amount) to the commission wallet via the
  * SDK's chain-agnostic `sendAssets` (build + sign + broadcast). EVM uses gas sponsorship;
@@ -105,6 +120,35 @@ export async function sendBuyCommission(opts: {
 }
 
 /**
+ * Record a commission event in the activity ledger (confirmed or failed).
+ */
+export function recordCommissionEvent(opts: {
+  walletAddress: string
+  chain: string
+  commission: SwapCommission
+  txHash?: string | null
+  status: 'confirmed' | 'failed'
+  error?: string
+  bundled?: boolean
+}): void {
+  void recordActivity({
+    walletAddress: opts.walletAddress,
+    chain: opts.chain,
+    type: 'commission',
+    status: opts.status,
+    symbol: opts.commission.symbol ?? 'USDC',
+    amount: opts.commission.usdcAmount,
+    usdValue: opts.commission.usdcAmount,
+    txHash: opts.txHash ?? null,
+    meta: {
+      recipient: opts.commission.toAddress,
+      ...(opts.bundled ? { bundled: true } : {}),
+      ...(opts.error ? { error: opts.error } : {}),
+    },
+  })
+}
+
+/**
  * Collect a brokerage commission after a buy settles and record the outcome in the activity
  * ledger. Never throws — a failed fee collection must not affect the user's completed trade,
  * but it IS recorded as a `failed` commission event so it's visible in the admin Activity tab
@@ -135,29 +179,22 @@ export async function collectBuyCommission(opts: {
       usdcAmount: commission.usdcAmount,
     })
     console.log(`[swap] job ${jobShort} commission ${commission.usdcAmount} USDC → ${commission.toAddress.slice(0, 10)}… ${hash.slice(0, 12)}…`)
-    void recordActivity({
+    recordCommissionEvent({
       walletAddress: opts.walletAddress,
       chain: opts.chain,
-      type: 'commission',
-      status: 'confirmed',
-      symbol: commission.symbol ?? 'USDC',
-      amount: commission.usdcAmount,
-      usdValue: commission.usdcAmount,
+      commission,
       txHash: hash,
-      meta: { recipient: commission.toAddress },
+      status: 'confirmed',
     })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     console.warn(`[swap] job ${jobShort} commission transfer failed:`, message)
-    void recordActivity({
+    recordCommissionEvent({
       walletAddress: opts.walletAddress,
       chain: opts.chain,
-      type: 'commission',
+      commission,
       status: 'failed',
-      symbol: commission.symbol ?? 'USDC',
-      amount: commission.usdcAmount,
-      usdValue: commission.usdcAmount,
-      meta: { recipient: commission.toAddress, error: message },
+      error: message,
     })
   }
 }

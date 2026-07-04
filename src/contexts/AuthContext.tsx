@@ -316,14 +316,15 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   // prior session (before this flag existed) without requiring another manual backup.
   const verifiedBackupRef = useRef<Set<string>>(new Set())
   useEffect(() => {
-    if (!walletBackup || walletIsBackedUp || !googleAccessToken) return
-    const key = `${walletBackup.clientId}:${googleAccessToken.slice(-8)}`
+    const driveToken = accessToken ?? googleAccessToken
+    if (!walletBackup || walletIsBackedUp || !driveToken) return
+    const key = `${walletBackup.clientId}:${driveToken.slice(-8)}`
     if (verifiedBackupRef.current.has(key)) return
     verifiedBackupRef.current.add(key)
     let cancelled = false
     void (async () => {
       try {
-        const json = await fetchDriveBackup(googleAccessToken)
+        const json = await fetchDriveBackup(driveToken)
         if (cancelled || !json) return
         const parsed = JSON.parse(json) as DriveBackup
         if (parsed.clientId === walletBackup.clientId) markBackedUp(walletBackup.clientId)
@@ -332,7 +333,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       }
     })()
     return () => { cancelled = true }
-  }, [walletBackup, walletIsBackedUp, googleAccessToken, markBackedUp])
+  }, [walletBackup, walletIsBackedUp, accessToken, googleAccessToken, markBackedUp])
 
   // Repair the persisted wallet cache once on mount (older backups missed chains).
   useEffect(() => {
@@ -476,6 +477,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
           return
         }
         setPendingBackup(backup)
+        // Drive already holds this wallet — remember so the portfolio banner stays hidden
+        // across reloads even when the OAuth token later expires.
+        const localRef = loadWalletBackup()
+        if (localRef?.clientId === backup.clientId) {
+          markBackedUp(backup.clientId)
+        }
         setWalletStatus('needs-restore')
       } else {
         setWalletStatus('needs-create')
@@ -486,7 +493,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false)
     }
-  }, [storeGoogleAccessToken])
+  }, [storeGoogleAccessToken, markBackedUp])
 
   const googleLogin = useGoogleLogin({
     onSuccess: handleGoogleSuccess,
@@ -778,6 +785,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       setWalletBackup(backupRef)
       setWalletError('')
       setStaleWalletActive(false)
+      // Restored from a Drive backup — treat as backed up (don't wait on a separate verify pass).
+      markBackedUp(pendingBackup.clientId)
 
       // If the user picked an archived backup, promote it to the current Drive file so
       // every device converges on this wallet from now on (older current is archived).
@@ -790,8 +799,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         }
         setPromoteAfterRestore(false)
       }
-      // For a normal restore (auto-selected current backup), the verification effect
-      // confirms this wallet matches the current Drive file and hides the backup prompt.
+      // Normal restore already marked backed up above; promote path re-confirms after rewrite.
 
       // Mark this wallet active server-side so other devices on a stale cached wallet
       // get flagged and can reconnect to it.

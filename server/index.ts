@@ -122,6 +122,9 @@ const tatumWallets = TATUM_API_KEY ? new TatumWalletsSdk({ apiKey: TATUM_API_KEY
 if (!TATUM_API_KEY) {
   console.warn('[server] ⚠️  TATUM_API_KEY not set — copy .env.example to .env.local and add your key')
 }
+if (!process.env.ZEROX_API_KEY) {
+  console.warn('[server] ⚠️  ZEROX_API_KEY not set — EVM swap quotes (incl. bundled commission) will fail')
+}
 
 // ── Tatum fetch helper ─────────────────────────────────────────────────────
 async function tatum(path: string): Promise<unknown> {
@@ -901,6 +904,9 @@ app.post('/api/swap/quote', async (req, res) => {
   if (!EVM_ADDRESS_RE.test(walletAddress)) {
     res.status(400).json({ error: 'Invalid EVM wallet address' }); return
   }
+  const quoteT0 = Date.now()
+  const tokenShort = parsed.data.tokenContract?.slice(0, 10) ?? '?'
+  console.log(`[swap] quote start ${parsed.data.side} ${tokenShort} amount=${parsed.data.amount}`)
   try {
     // Brokerage commission is inclusive: for buys, quote against the net (post-commission)
     // USDC so the "you receive" the user sees reflects what actually gets swapped. We still
@@ -943,9 +949,11 @@ app.post('/api/swap/quote', async (req, res) => {
     // Report the gross amount the user entered (fromAmount is only used client-side for
     // display + quote-match; the swap itself already used the net amount).
     payload.fromAmount = grossAmount
+    console.log(`[swap] quote ok ${Date.now() - quoteT0}ms provider=${quote.provider}`)
     res.json(payload)
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Quote failed'
+    console.warn(`[swap] quote failed ${Date.now() - quoteT0}ms:`, message)
     const isClientError = /Amount too small|No fair route|No trustworthy route|only delivers|try a larger amount|No market|inconsistent/i.test(message)
     const isTimeout = /timed out/i.test(message)
     const status = isClientError ? 404 : isTimeout ? 504 : 502

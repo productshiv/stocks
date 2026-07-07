@@ -9,7 +9,7 @@ import { fetchAllDexQuotes, refreshDexQuoteByProvider, type DexProviderId } from
 import { normalizeSwapTransaction, enrichQuoteDisplay, extractLifiSourceTransaction, formatRawAmount } from './swapNormalize.js'
 import { STOCKS } from './stocks.js'
 import { withTimeout } from './timeout.js'
-import { getXStockTokenUnitPriceUsd, xstockForContract, xstockSharesToTokenAmount } from './xstockPortfolio.js'
+import { getXStockTokenUnitPriceUsd, xstockForContract, sharesToTokenHuman } from './xstockPortfolio.js'
 import { venueForContract, alternateVenuesForContract, type StockVenue } from './venues.js'
 
 /** xStock OR Ondo token on the traded chain — both track a stock 1:1 and get fair-value scoring. */
@@ -421,14 +421,22 @@ async function fetchParallelSwapQuotes(
     return [zerox]
   }
 
-  const [tatumSettled, dexSettled, lifiSettled] = await Promise.allSettled([
-    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
-    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quotes', () => fetchAllDexQuotes(dexReq)),
-    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
-      ...execOpts,
-      maxPriceImpact: isXstock ? XSTOCK_LIFI_MAX_PRICE_IMPACT : undefined,
-    })),
-  ])
+  const [tatumSettled, dexSettled, lifiSettled] = await Promise.allSettled(
+    isXstock
+      ? [
+        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
+        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, '0x quote', () => refreshDexQuoteByProvider('zerox', dexReq)),
+        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
+          ...execOpts,
+          maxPriceImpact: XSTOCK_LIFI_MAX_PRICE_IMPACT,
+        })),
+      ]
+      : [
+        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
+        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quotes', () => fetchAllDexQuotes(dexReq)),
+        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({ ...execOpts })),
+      ],
+  )
 
   const tatumQuotes = tatumSettled.status === 'fulfilled' ? tatumSettled.value : []
   const dexQuotes = dexSettled.status === 'fulfilled' ? dexSettled.value : []
@@ -461,18 +469,18 @@ async function resolveSwapExecOpts(
   const xstock = xstockForContract(opts.tokenContract)
 
   if (!isBuy && xstock && opts.chain !== 'bsc-mainnet') {
-    const stockPrice = await getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)
-    if (!stockPrice) return null
+    const [stockPrice, unitPrice] = await Promise.all([
+      getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract),
+      getXStockTokenUnitPriceUsd(opts.tokenContract),
+    ])
+    if (!stockPrice || unitPrice == null) return null
 
-    const converted = await xstockSharesToTokenAmount({
-      shareAmount: opts.amount,
-      tokenAddress: opts.tokenContract,
-      stockPriceUsd: stockPrice,
-    })
-    if (!converted) return null
+    const shares = parseFloat(opts.amount)
+    const tokenHuman = sharesToTokenHuman(shares, stockPrice, unitPrice)
+    if (tokenHuman == null) return null
 
-    if (converted.tokenHuman < MIN_XSTOCK_TOKEN_SELL) {
-      const minShares = MIN_XSTOCK_TOKEN_SELL * converted.tokenUnitPriceUsd / stockPrice
+    if (tokenHuman < MIN_XSTOCK_TOKEN_SELL) {
+      const minShares = MIN_XSTOCK_TOKEN_SELL * unitPrice / stockPrice
       throw new Error(
         `Amount too small to sell — try at least ${minShares.toFixed(6)} shares `
         + `(~$${(minShares * stockPrice).toFixed(2)} of ${xstock.symbol})`,
@@ -481,7 +489,7 @@ async function resolveSwapExecOpts(
 
     return {
       ...opts,
-      amount: tokenHumanToAmountString(converted.tokenHuman),
+      amount: tokenHumanToAmountString(tokenHuman),
       tokenDecimals: 18,
     }
   }
@@ -646,11 +654,34 @@ export async function fetchSwapQuote(
   const isBuy = opts.side === 'buy'
   const buyDecimals = isBuy ? (opts.tokenDecimals ?? 18) : usdcDecimals(opts.chain)
   const displayAmount = opts.amount
+  const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null
+
+  // Fast path: bundled-commission buys need only a single 0x quote (no viability re-score).
+  if (isBuy && opts.buyCommissionGross) {
+    const execOpts = await resolveSwapExecOpts(tatumGet, opts)
+    if (!execOpts) return null
+    const ranked = await fetchParallelSwapQuotes(tatumGet, execOpts, isXstock)
+    const best = ranked[0]
+    if (!best?.transactionRequest) return null
+    const sector = isXstock
+      ? 'xStocks'
+      : (STOCKS.find(s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase())?.sector ?? null)
+    const enriched = enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
+    if (isXstock) {
+      enriched.toAmountHuman = formatRawAmount(best.toAmount, buyDecimals).replace(/\.?0+$/, '') || undefined
+    }
+    const venue = tokenizedStockVenue(opts.tokenContract, opts.chain)
+    return {
+      ...enriched,
+      tokenContract: opts.tokenContract,
+      tokenDecimals: opts.tokenDecimals ?? (venue?.decimals ?? undefined),
+      venue: venue?.venue,
+    }
+  }
 
   const execOpts = await resolveSwapExecOpts(tatumGet, opts)
   if (!execOpts) return null
 
-  const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null
   // Tokenized stocks (xStock + Ondo) use the fair-value / share display path.
   const sector = isXstock
     ? 'xStocks'
@@ -677,9 +708,13 @@ export async function fetchSwapQuote(
         + 'try $10+ USDC.',
       )
     }
-    candidates = await filterViableXStockBuyQuotes(
-      quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,
-    )
+    if (quotePool.length === 1 && quotePool[0].commissionEmbedded) {
+      candidates = quotePool
+    } else {
+      candidates = await filterViableXStockBuyQuotes(
+        quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,
+      )
+    }
     if (candidates.length === 0) {
       const scored = await scoreXStockBuyQuotes(
         quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,

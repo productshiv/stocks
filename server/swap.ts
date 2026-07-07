@@ -34,8 +34,8 @@ const TATUM_CHAIN: Record<string, string> = {
   'polygon-mainnet': 'polygon-mainnet',
 }
 
-const QUOTE_SOURCE_TIMEOUT_MS = 10_000
-const SWAP_QUOTE_DEADLINE_MS = 20_000
+const QUOTE_SOURCE_TIMEOUT_MS = 15_000
+const SWAP_QUOTE_DEADLINE_MS = 45_000
 /** Reject Li.Fi routes with extreme price impact on xStocks. */
 const XSTOCK_LIFI_MAX_PRICE_IMPACT = 0.15
 /** Minimum fraction of USDC input we must receive back (by DEX token-unit price). */
@@ -412,9 +412,7 @@ async function fetchParallelSwapQuotes(
   // Commission buys must bundle fee + swap in one tx (0x swapFee). A follow-on USDC
   // transfer costs extra gas and can fail if the user swapped their entire balance.
   if (execOpts.side === 'buy' && execOpts.buyCommissionGross) {
-    const zerox = await withTimeout(QUOTE_SOURCE_TIMEOUT_MS, '0x quote', () =>
-      refreshDexQuoteByProvider('zerox', dexReq),
-    )
+    const zerox = await refreshDexQuoteByProvider('zerox', dexReq)
     if (!zerox?.transactionRequest || !zerox.commissionEmbedded) {
       throw new Error(
         'No route with bundled commission right now — try again or use a slightly larger amount.',
@@ -658,16 +656,12 @@ export async function fetchSwapQuote(
     ? 'xStocks'
     : (STOCKS.find(s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase())?.sector ?? null)
 
-  const unitPricePromise = isXstock && isBuy
-    ? getXStockTokenUnitPriceUsd(opts.tokenContract)
-    : Promise.resolve(null)
   const stockPricePromise = isXstock && isBuy
     ? getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract)
     : Promise.resolve(null)
 
-  const [ranked, unitPrice, stockPrice] = await Promise.all([
+  const [ranked, stockPrice] = await Promise.all([
     fetchParallelSwapQuotes(tatumGet, execOpts, isXstock),
-    unitPricePromise,
     stockPricePromise,
   ])
 
@@ -684,11 +678,11 @@ export async function fetchSwapQuote(
       )
     }
     candidates = await filterViableXStockBuyQuotes(
-      quotePool, opts.tokenContract, fromUsd, buyDecimals, unitPrice, stockPrice,
+      quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,
     )
     if (candidates.length === 0) {
       const scored = await scoreXStockBuyQuotes(
-        quotePool, opts.tokenContract, fromUsd, buyDecimals, unitPrice, stockPrice,
+        quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,
       )
       throw new Error(formatNoViableXStockRouteError(
         tokenizedStockSymbol(opts.tokenContract),
@@ -747,6 +741,12 @@ export async function fetchBestVenueSwapQuote(
   opts: Parameters<typeof fetchSwapQuote>[1],
   heldContracts?: string[],
 ): Promise<SwapQuoteResult | null> {
+  // Bundled-commission buys route through 0x on the requested contract only — quoting
+  // alternate venues (e.g. Ondo) doubles latency for no benefit.
+  if (opts.buyCommissionGross) {
+    return fetchSwapQuote(tatumGet, opts)
+  }
+
   const venues = alternateVenuesForContract(opts.tokenContract, opts.chain)
   if (venues.length <= 1) {
     return fetchSwapQuote(tatumGet, opts)

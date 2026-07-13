@@ -106,6 +106,11 @@ export function mergeStockHoldingRows(
 
     const shares = parseFloat(String(existing.balance ?? '0')) + parseFloat(String(row.balance ?? '0'))
     existing.balance = String(shares)
+    const existingOnChain = parseFloat(String(existing.onChainTokenBalance ?? existing.balance ?? '0'))
+    const rowOnChain = parseFloat(String(row.onChainTokenBalance ?? row.balance ?? '0'))
+    if (Number.isFinite(existingOnChain) && Number.isFinite(rowOnChain)) {
+      existing.onChainTokenBalance = String(existingOnChain + rowOnChain)
+    }
     const existingUsd = typeof existing.valueUsd === 'number' ? existing.valueUsd : 0
     const rowUsd = typeof row.valueUsd === 'number' ? row.valueUsd : 0
     existing.valueUsd = existingUsd + rowUsd

@@ -302,10 +302,15 @@ function HoldingRow({
   const qtyLabel = isShares
     ? `${formatBalance(balance, 6)} shares`
     : `${formatBalance(balance, qtyDecimals)} ${symbol}`
-  const onChainNote = isShares && onChainTokenBalance
-    && parseFloat(onChainTokenBalance) > 0
-    && parseFloat(onChainTokenBalance) < 0.01
-    ? ` · ${formatBalance(onChainTokenBalance, 8)} on-chain`
+  // Only show a separate on-chain figure when it meaningfully differs from the share
+  // count (legacy micro-unit conversion). Merged xStock+Ondo rows keep them equal.
+  const bal = parseFloat(String(balance))
+  const onChain = onChainTokenBalance != null ? parseFloat(onChainTokenBalance) : NaN
+  const onChainNote = isShares
+    && Number.isFinite(bal) && Number.isFinite(onChain)
+    && onChain > 0
+    && Math.abs(bal - onChain) / Math.max(bal, onChain) > 0.02
+    ? ` · ${formatBalance(onChainTokenBalance!, 8)} on-chain`
     : null
 
   return (

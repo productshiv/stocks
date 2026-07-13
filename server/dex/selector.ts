@@ -8,7 +8,7 @@ import { sushiswapProvider } from './providers/sushiswap.js'
 import { zeroxProvider } from './providers/zerox.js'
 import type { DexProviderId, DexQuoteRequest, DexQuoteProvider, DexSwapQuote } from './types.js'
 
-export const DEX_QUOTE_TIMEOUT_MS = 15_000
+export const DEX_QUOTE_TIMEOUT_MS = 8_000
 
 /** PancakeSwap X first, then AMM fallbacks. */
 export const TOP_DEX_PROVIDERS: DexQuoteProvider[] = [

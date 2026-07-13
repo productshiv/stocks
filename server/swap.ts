@@ -34,8 +34,8 @@ const TATUM_CHAIN: Record<string, string> = {
   'polygon-mainnet': 'polygon-mainnet',
 }
 
-const QUOTE_SOURCE_TIMEOUT_MS = 15_000
-const SWAP_QUOTE_DEADLINE_MS = 45_000
+const QUOTE_SOURCE_TIMEOUT_MS = 8_000
+const SWAP_QUOTE_DEADLINE_MS = 20_000
 /** Reject Li.Fi routes with extreme price impact on xStocks. */
 const XSTOCK_LIFI_MAX_PRICE_IMPACT = 0.15
 /** Minimum fraction of USDC input we must receive back (by DEX token-unit price). */

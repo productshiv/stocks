@@ -54,7 +54,7 @@ export function resolveTradeTokens(req: DexQuoteRequest): {
 export async function dexJsonFetch<T>(
   url: string,
   init?: RequestInit,
-  timeoutMs = 15_000,
+  timeoutMs = 8_000,
 ): Promise<T | null> {
   try {
     const res = await fetch(url, {

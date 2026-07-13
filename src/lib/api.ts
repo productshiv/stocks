@@ -204,7 +204,29 @@ export async function fetchSwapQuote(opts: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(opts),
   })
-  return readJsonResponse<SwapQuoteResponse>(res, 'Swap quote')
+  const started = await readJsonResponse<SwapQuoteResponse | { jobId: string; status: 'pending' }>(
+    res,
+    'Swap quote',
+  )
+
+  // Sync path (Solana) returns the quote directly.
+  if (!('jobId' in started)) return started
+
+  // Async EVM path — poll until Coolify can't kill the long aggregator work.
+  const deadline = Date.now() + 45_000
+  while (Date.now() < deadline) {
+    await sleep(500)
+    const statusRes = await fetch(`/api/swap/quote/jobs/${encodeURIComponent(started.jobId)}`)
+    const job = await readJsonResponse<{
+      jobId: string
+      status: 'pending' | 'done' | 'failed'
+      quote?: SwapQuoteResponse
+      error?: string | null
+    }>(statusRes, 'Swap quote')
+    if (job.status === 'done' && job.quote) return job.quote
+    if (job.status === 'failed') throw new Error(job.error ?? 'Could not get a price')
+  }
+  throw new Error('Getting a price took too long — try again')
 }
 
 export async function warmWalletSession(clientId: string): Promise<void> {

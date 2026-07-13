@@ -77,6 +77,7 @@ import {
 } from './portfolioBalances.js'
 import { resolvePortfolioSymbol } from './portfolioSymbols.js'
 import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
+import { createQuoteJob, getQuoteJob, completeQuoteJob, failQuoteJob } from './quoteJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
@@ -904,61 +905,86 @@ app.post('/api/swap/quote', async (req, res) => {
   if (!EVM_ADDRESS_RE.test(walletAddress)) {
     res.status(400).json({ error: 'Invalid EVM wallet address' }); return
   }
+
+  // Return immediately and finish quoting in the background so Coolify/Traefik
+  // cannot HTML-502 the long aggregator round-trip (same pattern as /swap/execute).
+  const job = createQuoteJob()
+  res.status(202).json({ jobId: job.id, status: 'pending' })
+
   const quoteT0 = Date.now()
   const tokenShort = parsed.data.tokenContract?.slice(0, 10) ?? '?'
-  console.log(`[swap] quote start ${parsed.data.side} ${tokenShort} amount=${parsed.data.amount}`)
-  try {
-    // Brokerage commission is inclusive: for buys, quote against the net (post-commission)
-    // USDC so the "you receive" the user sees reflects what actually gets swapped. We still
-    // echo the ORIGINAL (gross) amount back as fromAmount so the client — which knows only
-    // the gross the user typed — matches the quote and renders the "you receive" line.
-    const grossAmount = parsed.data.amount
-    let buyCommissionGross: BuyCommissionGross | null = null
-    if (parsed.data.side === 'buy') {
-      const commission = computeBuyCommission(chain, parsed.data.amount)
-      if (commission) {
-        buyCommissionGross = buildBuyCommissionGross(chain, grossAmount)
-        parsed.data.amount = commission.netAmount
+  console.log(`[swap] quote job ${job.id.slice(0, 8)} start ${parsed.data.side} ${tokenShort} amount=${parsed.data.amount}`)
+
+  void (async () => {
+    try {
+      // Brokerage commission is inclusive: for buys, quote against the net (post-commission)
+      // USDC so the "you receive" the user sees reflects what actually gets swapped. We still
+      // echo the ORIGINAL (gross) amount back as fromAmount so the client — which knows only
+      // the gross the user typed — matches the quote and renders the "you receive" line.
+      const grossAmount = parsed.data.amount
+      let buyCommissionGross: BuyCommissionGross | null = null
+      if (parsed.data.side === 'buy') {
+        const commission = computeBuyCommission(chain, parsed.data.amount)
+        if (commission) {
+          buyCommissionGross = buildBuyCommissionGross(chain, grossAmount)
+          parsed.data.amount = commission.netAmount
+        }
       }
-    }
-    // For sells across venues (xStock vs Ondo), only route through tokens the user actually holds.
-    let heldContracts: string[] | undefined
-    if (parsed.data.side === 'sell') {
-      const venues = alternateVenuesForContract(parsed.data.tokenContract, chain)
-      if (venues.length > 1) {
-        const balances = await Promise.allSettled(
-          venues.map(v => erc20BalanceRaw(chain, TATUM_API_KEY, v.contract, walletAddress)),
-        )
-        heldContracts = venues
-          .filter((_, i) => balances[i].status === 'fulfilled' && (balances[i] as PromiseFulfilledResult<bigint>).value > 0n)
-          .map(v => v.contract)
+      // For sells across venues (xStock vs Ondo), only route through tokens the user actually holds.
+      let heldContracts: string[] | undefined
+      if (parsed.data.side === 'sell') {
+        const venues = alternateVenuesForContract(parsed.data.tokenContract, chain)
+        if (venues.length > 1) {
+          const balances = await Promise.allSettled(
+            venues.map(v => erc20BalanceRaw(chain, TATUM_API_KEY, v.contract, walletAddress)),
+          )
+          heldContracts = venues
+            .filter((_, i) => balances[i].status === 'fulfilled' && (balances[i] as PromiseFulfilledResult<bigint>).value > 0n)
+            .map(v => v.contract)
+        }
       }
+      const quote = await fetchBestVenueSwapQuoteWithDeadline(tatum, { ...parsed.data, buyCommissionGross }, heldContracts)
+      if (!quote?.transactionRequest && quote?.executionModel !== 'pcsx-dutch') {
+        const venue = venueForContract(parsed.data.tokenContract)
+        const stock = venue
+          ? tradableStockBySymbol(venue.symbol)
+          : STOCKS.find(s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase())
+        const hint = stock
+          ? `No market for ${stock.symbol} at this size right now — try a different amount.`
+          : 'No market found for this trade right now'
+        failQuoteJob(job.id, hint)
+        console.warn(`[swap] quote job ${job.id.slice(0, 8)} failed ${Date.now() - quoteT0}ms:`, hint)
+        return
+      }
+      const payload = publicSwapQuotePayload(quote)
+      // Report the gross amount the user entered (fromAmount is only used client-side for
+      // display + quote-match; the swap itself already used the net amount).
+      payload.fromAmount = grossAmount
+      completeQuoteJob(job.id, payload as unknown as Record<string, unknown>)
+      console.log(`[swap] quote job ${job.id.slice(0, 8)} ok ${Date.now() - quoteT0}ms provider=${quote.provider}`)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Quote failed'
+      console.warn(`[swap] quote job ${job.id.slice(0, 8)} failed ${Date.now() - quoteT0}ms:`, message)
+      failQuoteJob(job.id, message)
     }
-    const quote = await fetchBestVenueSwapQuoteWithDeadline(tatum, { ...parsed.data, buyCommissionGross }, heldContracts)
-    if (!quote?.transactionRequest && quote?.executionModel !== 'pcsx-dutch') {
-      const venue = venueForContract(parsed.data.tokenContract)
-      const stock = venue
-        ? tradableStockBySymbol(venue.symbol)
-        : STOCKS.find(s => s.contract.toLowerCase() === parsed.data.tokenContract.toLowerCase())
-      const hint = stock
-        ? `No market for ${stock.symbol} at this size right now — try a different amount.`
-        : 'No market found for this trade right now'
-      res.status(404).json({ error: hint }); return
-    }
-    const payload = publicSwapQuotePayload(quote)
-    // Report the gross amount the user entered (fromAmount is only used client-side for
-    // display + quote-match; the swap itself already used the net amount).
-    payload.fromAmount = grossAmount
-    console.log(`[swap] quote ok ${Date.now() - quoteT0}ms provider=${quote.provider}`)
-    res.json(payload)
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Quote failed'
-    console.warn(`[swap] quote failed ${Date.now() - quoteT0}ms:`, message)
-    const isClientError = /Amount too small|No fair route|No trustworthy route|only delivers|try a larger amount|No market|inconsistent/i.test(message)
-    const isTimeout = /timed out/i.test(message)
-    const status = isClientError ? 404 : isTimeout ? 504 : 502
-    res.status(status).json({ error: message })
+  })()
+})
+
+// GET /api/swap/quote/jobs/:jobId — poll async quote result
+app.get('/api/swap/quote/jobs/:jobId', (req, res) => {
+  const job = getQuoteJob(req.params.jobId)
+  if (!job) {
+    res.status(404).json({ error: 'Quote job not found or expired' }); return
   }
+  if (job.status === 'done' && job.quote) {
+    res.json({ jobId: job.id, status: job.status, quote: job.quote })
+    return
+  }
+  res.json({
+    jobId: job.id,
+    status: job.status,
+    error: job.error,
+  })
 })
 
 /** Resolve a display ticker for a token contract (for the activity ledger). */

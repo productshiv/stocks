@@ -412,10 +412,15 @@ async function fetchParallelSwapQuotes(
   // Commission buys must bundle fee + swap in one tx (0x swapFee). A follow-on USDC
   // transfer costs extra gas and can fail if the user swapped their entire balance.
   if (execOpts.side === 'buy' && execOpts.buyCommissionGross) {
+    if (!process.env.ZEROX_API_KEY) {
+      throw new Error(
+        'Bundled commission requires ZEROX_API_KEY — add it in Coolify env and redeploy.',
+      )
+    }
     const zerox = await refreshDexQuoteByProvider('zerox', dexReq)
     if (!zerox?.transactionRequest || !zerox.commissionEmbedded) {
       throw new Error(
-        'No route with bundled commission right now — try again or use a slightly larger amount.',
+        'No 0x route with bundled commission right now — try again or a slightly larger amount.',
       )
     }
     return [zerox]

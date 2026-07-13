@@ -60,6 +60,8 @@ export default function AssetIcon({
       alt={symbol}
       width={size}
       height={size}
+      loading="lazy"
+      decoding="async"
       className={`flex-shrink-0 ${
         useTransparent
           ? 'object-contain bg-transparent'

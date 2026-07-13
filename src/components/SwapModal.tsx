@@ -40,6 +40,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const isEthereumTokenizedStock = isTokenizedStock(stock) && stock.chain === TARGET_TRADE_CHAIN
   const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
   const [maxShares, setMaxShares] = useState<string | null>(null)
+  const [multiVenueSell, setMultiVenueSell] = useState(false)
   const [password, setPassword] = useState('')
   const [step, setStep] = useState<'form' | 'done'>('form')
   const [loading, setLoading] = useState(false)
@@ -52,7 +53,16 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const quoteGen = useRef(0)
 
   const quoteMatchesAmount = quote != null && quote.fromAmount === amount
-  const progressMessages = side === 'buy' ? BUY_PROGRESS : SELL_PROGRESS
+  const progressMessages = side === 'buy'
+    ? BUY_PROGRESS
+    : multiVenueSell
+      ? [
+          'Verifying your password…',
+          'Selling across both venues…',
+          'Second order in progress…',
+          'Almost there…',
+        ]
+      : SELL_PROGRESS
   const purchasing = loading
   const progressMessage = purchasing ? progressMessages[progressIdx] : null
   const canBuy = quoteMatchesAmount && password.length > 0 && !quoteLoading && !purchasing
@@ -61,6 +71,8 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     if (!q) return false
     if (isSolana) return Boolean(q.solanaTransaction)
     if (q.executionModel === 'pcsx-dutch') return true
+    // Multi-venue sells re-quote each leg on the server; the preview tx is illustrative.
+    if (q.multiVenue) return true
     if (!q.transactionRequest) return false
     if (q.expiresAt != null && q.expiresAt * 1000 < Date.now() + 10_000) return false
     return true
@@ -102,6 +114,8 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
       const exact = /e/i.test(raw)
         ? Number(raw).toFixed(18).replace(/\.?0+$/, '')
         : raw
+      const venues = Array.isArray(holding?.venues) ? holding.venues as string[] : []
+      setMultiVenueSell(venues.length > 1)
       if (parseFloat(exact) > 0) {
         setMaxShares(exact)
         setAmount(exact)
@@ -295,6 +309,11 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
             <p className="text-ink-primary font-semibold">
               {side === 'buy' ? `You bought ${label}` : `You sold ${label}`}
             </p>
+            {side === 'sell' && (quote?.multiVenue || multiVenueSell) && (
+              <p className="text-ink-muted text-xs">
+                Sold across both venues — check Activity for each order.
+              </p>
+            )}
             {txHash && (
               <a
                 href={explorerTxUrl(stock.chain, txHash)}
@@ -339,6 +358,11 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   </button>
                 )}
               </div>
+              {side === 'sell' && multiVenueSell && isTokenizedStock(stock) && (
+                <p className="text-ink-muted text-[11px] mt-1.5 leading-snug">
+                  You hold this stock on two venues. Max sells both in two background orders.
+                </p>
+              )}
               {side === 'buy' && isEthereumTokenizedStock && (
                 <p className="text-ink-muted text-[11px] mt-1.5 leading-snug">
                   $10+ USDC recommended — smaller amounts often fail liquidity checks or get poor pool pricing.

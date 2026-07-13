@@ -68,9 +68,18 @@ export interface ChartResponse {
   change24h: number | null
 }
 
+const chartInflight = new Map<string, Promise<ChartResponse>>()
+
 export async function fetchChart(symbol: string, sector: string, candles = 30): Promise<ChartResponse> {
+  const key = `${symbol}|${sector}|${candles}`
+  const inflight = chartInflight.get(key)
+  if (inflight) return inflight
   const params = new URLSearchParams({ symbol, sector, candles: String(candles) })
-  return apiFetch<ChartResponse>(`/api/chart?${params}`)
+  const promise = apiFetch<ChartResponse>(`/api/chart?${params}`).finally(() => {
+    chartInflight.delete(key)
+  })
+  chartInflight.set(key, promise)
+  return promise
 }
 
 export async function fetchPortfolioAllChains(addresses: string): Promise<AllChainsPortfolioResponse> {

@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useState, lazy, Suspense } from 'react'
 import AssetIcon from './AssetIcon'
 import Sparkline from './Sparkline'
-import SwapModal from './SwapModal'
 import { formatUsd } from '../lib/api'
 import { getAssetLabel } from '../lib/logos'
 import { tokenColor, formatChange, sectorLabel } from '../lib/assets'
 import { useWatchlist } from '../contexts/WatchlistContext'
 import type { Stock } from '../types'
+
+const SwapModal = lazy(() => import('./SwapModal'))
 
 interface AssetCardProps {
   stock: Stock
@@ -120,7 +121,9 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
       </button>
 
       {swapSide && (
-        <SwapModal stock={stock} side={swapSide} onClose={() => setSwapSide(null)} />
+        <Suspense fallback={null}>
+          <SwapModal stock={stock} side={swapSide} onClose={() => setSwapSide(null)} />
+        </Suspense>
       )}
     </>
   )

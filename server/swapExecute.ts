@@ -138,6 +138,8 @@ export async function runSwapSignInBackground(opts: {
     walletAddress: string
   }
   commission?: SwapCommission | null
+  /** When true, always wait for the swap receipt before resolving (multi-leg sells). */
+  awaitReceipt?: boolean
   tatumGet?: (path: string) => Promise<unknown>
 }): Promise<void> {
   let tx = opts.tx
@@ -244,8 +246,8 @@ export async function runSwapSignInBackground(opts: {
     sellToken,
     sellAmountRaw,
     logPrefix: 'swap',
-    // Wait for receipt before follow-on commission so the AA nonce has advanced.
-    releaseJobOnSubmit: !commission,
+    // Wait for receipt before follow-on commission (or when a multi-leg sell needs the nonce).
+    releaseJobOnSubmit: opts.awaitReceipt ? false : !commission,
     beforeMainTx: opts.quoteRefresh && opts.tatumGet ? pullFreshRoute : undefined,
     onSuccess: commission ? async () => {
       await collectBuyCommission({

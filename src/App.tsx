@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { UIProvider } from './contexts/UIContext'
@@ -7,17 +7,9 @@ import { WatchlistProvider } from './contexts/WatchlistContext'
 import Sidebar from './components/Sidebar'
 import BottomNav from './components/BottomNav'
 import TopBar from './components/TopBar'
-import DepositModal from './components/DepositModal'
-import SetupModal from './components/SetupModal'
-import BridgeModal from './components/BridgeModal'
 import NotificationToasts from './components/NotificationToasts'
 import LandingPage from './pages/LandingPage'
 import MarketsPage from './pages/MarketsPage'
-import WatchlistPage from './pages/WatchlistPage'
-import WalletPage from './pages/WalletPage'
-import StockDetailPage from './pages/StockDetailPage'
-import AdminVaultPage from './pages/AdminVaultPage'
-import ActivityPage from './pages/ActivityPage'
 import { useNotifications } from './hooks/useNotifications'
 import { useUI } from './contexts/UIContext'
 import { pageForNav, NAV_TO_PAGE, type NavKey } from './lib/nav'
@@ -27,6 +19,23 @@ import { useDepositActions } from './hooks/useDepositActions'
 import { useAutoBridge, dismissAutoBridge } from './hooks/useAutoBridge'
 import { dispatchDepositRefresh, dispatchBridgeProgressRefresh } from './lib/depositEvents'
 import type { DepositAction } from './types'
+
+const WatchlistPage = lazy(() => import('./pages/WatchlistPage'))
+const WalletPage = lazy(() => import('./pages/WalletPage'))
+const StockDetailPage = lazy(() => import('./pages/StockDetailPage'))
+const AdminVaultPage = lazy(() => import('./pages/AdminVaultPage'))
+const ActivityPage = lazy(() => import('./pages/ActivityPage'))
+const DepositModal = lazy(() => import('./components/DepositModal'))
+const SetupModal = lazy(() => import('./components/SetupModal'))
+const BridgeModal = lazy(() => import('./components/BridgeModal'))
+
+function PageFallback() {
+  return (
+    <div className="flex items-center justify-center min-h-[40vh] text-ink-muted text-sm">
+      Loading…
+    </div>
+  )
+}
 
 function bridgeDismissKey(actionId: number): string {
   return `bridge-dismissed-${actionId}`
@@ -180,83 +189,91 @@ function AppInner() {
           )}
 
           <main className="pb-20 lg:pb-0">
-            {selectedStock ? (
-              <StockDetailPage stock={selectedStock} />
-            ) : (
-              <>
-                {page === 'markets'   && <MarketsPage nav={nav} />}
-                {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => handleNavigate('home')} />}
-                {page === 'wallet'    && (
-                  <WalletPage
-                    onDeposit={() => setDepositOpen(true)}
-                    pendingDeposits={bridgeableDeposits.filter(a => isBridgeDismissed(a.id) || a.status === 'failed')}
-                    onBridge={setBridgeAction}
-                  />
-                )}
-                {page === 'activity'  && <ActivityPage />}
-                {page === 'admin'     && <AdminVaultPage />}
-              </>
-            )}
+            <Suspense fallback={<PageFallback />}>
+              {selectedStock ? (
+                <StockDetailPage stock={selectedStock} />
+              ) : (
+                <>
+                  {page === 'markets'   && <MarketsPage nav={nav} />}
+                  {page === 'watchlist' && <WatchlistPage onBrowseMarkets={() => handleNavigate('home')} />}
+                  {page === 'wallet'    && (
+                    <WalletPage
+                      onDeposit={() => setDepositOpen(true)}
+                      pendingDeposits={bridgeableDeposits.filter(a => isBridgeDismissed(a.id) || a.status === 'failed')}
+                      onBridge={setBridgeAction}
+                    />
+                  )}
+                  {page === 'activity'  && <ActivityPage />}
+                  {page === 'admin'     && <AdminVaultPage />}
+                </>
+              )}
+            </Suspense>
           </main>
         </div>
       </div>
 
       {setupActive && (
-        <SetupModal
-          mode={
-            walletStatus === 'needs-restore' || walletStatus === 'restoring'
-              ? 'restore'
-              : walletStatus === 'needs-recreate'
-                ? 'recreate'
-                : 'create'
-          }
-          userName={user.name}
-          walletStatus={walletStatus}
-          error={walletError}
-          onSubmit={password => {
-            setWalletError('')
-            if (
-              walletStatus === 'needs-create'
-              || walletStatus === 'needs-recreate'
-              || walletStatus === 'provisioning'
-            ) {
-              void createWallet(password)
-            } else {
-              void restoreWallet(password)
+        <Suspense fallback={null}>
+          <SetupModal
+            mode={
+              walletStatus === 'needs-restore' || walletStatus === 'restoring'
+                ? 'restore'
+                : walletStatus === 'needs-recreate'
+                  ? 'recreate'
+                  : 'create'
             }
-          }}
-          onComplete={completeSetup}
-          onDeferUpgrade={walletStatus === 'needs-recreate' ? () => {
-            deferWalletUpgrade()
-            completeSetup()
-          } : undefined}
-        />
+            userName={user.name}
+            walletStatus={walletStatus}
+            error={walletError}
+            onSubmit={password => {
+              setWalletError('')
+              if (
+                walletStatus === 'needs-create'
+                || walletStatus === 'needs-recreate'
+                || walletStatus === 'provisioning'
+              ) {
+                void createWallet(password)
+              } else {
+                void restoreWallet(password)
+              }
+            }}
+            onComplete={completeSetup}
+            onDeferUpgrade={walletStatus === 'needs-recreate' ? () => {
+              deferWalletUpgrade()
+              completeSetup()
+            } : undefined}
+          />
+        </Suspense>
       )}
 
       {depositOpen && walletReady && (
-        <DepositModal
-          onClose={() => setDepositOpen(false)}
-          trackingEnabled={subscribed}
-          onEnableTracking={() => { void subscribe() }}
-        />
+        <Suspense fallback={null}>
+          <DepositModal
+            onClose={() => setDepositOpen(false)}
+            trackingEnabled={subscribed}
+            onEnableTracking={() => { void subscribe() }}
+          />
+        </Suspense>
       )}
 
       {bridgeAction && (
-        <BridgeModal
-          action={bridgeAction}
-          onClose={() => closeBridgeModal(true)}
-          onSuccess={() => {
-            sessionStorage.removeItem(bridgeDismissKey(bridgeAction.id))
-            if (bridgeAction.id === 0) {
-              dismissAutoBridge(autoBridgeChangedAt, bridgeAction.sourceChain)
-              clearAutoBridge()
-            }
-            void refreshDeposits()
-            dispatchDepositRefresh()
-            dispatchBridgeProgressRefresh()
-            closeBridgeModal(false)
-          }}
-        />
+        <Suspense fallback={null}>
+          <BridgeModal
+            action={bridgeAction}
+            onClose={() => closeBridgeModal(true)}
+            onSuccess={() => {
+              sessionStorage.removeItem(bridgeDismissKey(bridgeAction.id))
+              if (bridgeAction.id === 0) {
+                dismissAutoBridge(autoBridgeChangedAt, bridgeAction.sourceChain)
+                clearAutoBridge()
+              }
+              void refreshDeposits()
+              dispatchDepositRefresh()
+              dispatchBridgeProgressRefresh()
+              closeBridgeModal(false)
+            }}
+          />
+        </Suspense>
       )}
 
       <BottomNav

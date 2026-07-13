@@ -1,12 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { useNavigate } from '../contexts/UIContext'
 import AssetIcon from '../components/AssetIcon'
 import PriceChart from '../components/PriceChart'
-import SwapModal from '../components/SwapModal'
 import { fetchStockDetail, formatUsd } from '../lib/api'
 import { getAssetLabel } from '../lib/logos'
 import { tokenColor, formatChange, chainLabel } from '../lib/assets'
 import type { Stock, StockDetail } from '../types'
+
+const SwapModal = lazy(() => import('../components/SwapModal'))
 
 interface StockDetailPageProps {
   stock: Stock
@@ -191,7 +192,11 @@ export default function StockDetailPage({ stock }: StockDetailPageProps) {
         </aside>
       </div>
 
-      {swap && <SwapModal stock={stock} side={swap} onClose={() => setSwap(null)} />}
+      {swap && (
+        <Suspense fallback={null}>
+          <SwapModal stock={stock} side={swap} onClose={() => setSwap(null)} />
+        </Suspense>
+      )}
     </div>
   )
 }

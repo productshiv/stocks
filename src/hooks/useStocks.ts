@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { fetchStocks } from '../lib/api'
 import type { Stock } from '../types'
 
-export function useStocks(pollMs = 15_000) {
+export function useStocks(pollMs = 45_000) {
   const [stocks, setStocks] = useState<Stock[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -48,8 +48,36 @@ export function useStocks(pollMs = 15_000) {
 
   useEffect(() => { void load(false) }, [load])
   useEffect(() => {
-    const id = setInterval(() => { void load(true) }, pollMs)
-    return () => clearInterval(id)
+    let id: ReturnType<typeof setInterval> | null = null
+
+    const start = () => {
+      if (id != null) return
+      id = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return
+        void load(true)
+      }, pollMs)
+    }
+    const stop = () => {
+      if (id == null) return
+      clearInterval(id)
+      id = null
+    }
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop()
+      } else {
+        void load(true)
+        start()
+      }
+    }
+
+    start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [load, pollMs])
 
   return { stocks, loading, error, lastRefresh, flashMap, reload: () => load(false) }

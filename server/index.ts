@@ -66,7 +66,7 @@ import { recordActivity, fetchActivityByWallet, fetchAllActivity, fetchCommissio
 import { fetchStockProfile } from './yahooProfile.js'
 import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
 import { alternateVenuesForContract, venueForContract } from './venues.js'
-import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
+import { publicSwapQuotePayload, normalizeSwapTransaction, formatRawAmount } from './swapNormalize.js'
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
 import { runSolanaSwapSignInBackground } from './solanaSign.js'
 import { ensureGasSponsorship, chainUsesSponsorGas } from './gasSponsorship.js'
@@ -79,6 +79,7 @@ import { resolvePortfolioSymbol } from './portfolioSymbols.js'
 import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { createQuoteJob, getQuoteJob, completeQuoteJob, failQuoteJob } from './quoteJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
+import { planSellLegs, runMultiVenueSellInBackground } from './multiVenueSell.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
 import { estimateEvmGasFee, erc20BalanceRaw } from './evmRpc.js'
@@ -923,6 +924,75 @@ app.post('/api/swap/quote', async (req, res) => {
         const commission = computeBuyCommission(chain, parsed.data.amount)
         if (commission) parsed.data.amount = commission.netAmount
       }
+
+      // Multi-venue max sell: quote each venue leg and sum USDC out for display.
+      if (parsed.data.side === 'sell') {
+        try {
+          const legs = await planSellLegs({
+            chain,
+            tokenContract: parsed.data.tokenContract,
+            amount: parsed.data.amount,
+            walletAddress,
+            apiKey: TATUM_API_KEY,
+          })
+          if (legs.length > 1) {
+            const legQuotes = await Promise.all(
+              legs.map(leg => fetchBestVenueSwapQuoteWithDeadline(tatum, {
+                side: 'sell',
+                chain,
+                tokenContract: leg.tokenContract,
+                amount: leg.amount,
+                walletAddress,
+              }, [leg.tokenContract])),
+            )
+            const ok = legQuotes.filter((q): q is NonNullable<typeof q> =>
+              q != null && (Boolean(q.transactionRequest) || q.executionModel === 'pcsx-dutch'),
+            )
+            if (ok.length !== legs.length) {
+              failQuoteJob(job.id, 'No market for this size across both venues — try again.')
+              console.warn(`[swap] quote job ${job.id.slice(0, 8)} multi-venue incomplete ${Date.now() - quoteT0}ms`)
+              return
+            }
+            let toRaw = 0n
+            let toUsd = 0
+            let expiresAt: number | null = null
+            for (const q of ok) {
+              try { toRaw += BigInt(q.toAmount) } catch { /* skip */ }
+              const usd = q.toAmountUsd != null ? parseFloat(q.toAmountUsd) : NaN
+              if (Number.isFinite(usd)) toUsd += usd
+              if (q.expiresAt != null) {
+                expiresAt = expiresAt == null ? q.expiresAt : Math.min(expiresAt, q.expiresAt)
+              }
+            }
+            const primary = ok[0]
+            const usdcDec = 6
+            const payload = {
+              ...publicSwapQuotePayload({
+                ...primary,
+                toAmount: toRaw.toString(),
+                toAmountHuman: formatRawAmount(toRaw.toString(), usdcDec).replace(/\.?0+$/, '') || '0',
+                toAmountUsd: toUsd > 0 ? toUsd.toFixed(4) : primary.toAmountUsd,
+                expiresAt,
+              }),
+              fromAmount: grossAmount,
+              multiVenue: true,
+              legs: legs.length,
+            }
+            completeQuoteJob(job.id, payload as unknown as Record<string, unknown>)
+            console.log(
+              `[swap] quote job ${job.id.slice(0, 8)} ok ${Date.now() - quoteT0}ms multi-venue legs=${legs.length}`,
+            )
+            return
+          }
+          if (legs.length === 1) {
+            parsed.data.tokenContract = legs[0].tokenContract
+            parsed.data.amount = legs[0].amount
+          }
+        } catch (err) {
+          console.warn('[swap] planSellLegs (quote) failed:', err instanceof Error ? err.message : err)
+        }
+      }
+
       // For sells across venues (xStock vs Ondo), only route through tokens the user actually holds.
       let heldContracts: string[] | undefined
       if (parsed.data.side === 'sell') {
@@ -1125,11 +1195,36 @@ app.post('/api/swap/execute', async (req, res) => {
     }
   }
 
+  // Multi-venue max sell: when the user sells more than any single venue holds (xStock + Ondo),
+  // split into sequential background txs before we record a single-leg activity.
+  let sellLegs: Awaited<ReturnType<typeof planSellLegs>> | null = null
+  if (
+    parsed.data.side === 'sell'
+    && parsed.data.tokenContract
+    && parsed.data.amount
+    && parsed.data.chain !== SOLANA_MAINNET
+  ) {
+    try {
+      sellLegs = await planSellLegs({
+        chain: parsed.data.chain,
+        tokenContract: parsed.data.tokenContract,
+        amount: parsed.data.amount,
+        walletAddress: parsed.data.walletAddress,
+        apiKey: TATUM_API_KEY,
+      })
+    } catch (err) {
+      console.warn('[swap] planSellLegs failed:', err instanceof Error ? err.message : err)
+      sellLegs = null
+    }
+  }
+  const multiVenueSell = sellLegs != null && sellLegs.length > 1
+
   // Record a durable pending activity entry so the trade survives beyond the in-memory job
   // TTL. It's updated to confirmed/failed when the job finishes (see swapJobs.ts). Amounts
   // are captured pre-commission (gross USDC for buys, share count for sells).
+  // Multi-venue sells record one activity row per leg inside the background runner.
   let activityId: number | null = null
-  if (parsed.data.side) {
+  if (parsed.data.side && !multiVenueSell) {
     const isBuy = parsed.data.side === 'buy'
     const activitySymbol = parsed.data.tokenContract ? symbolForContract(parsed.data.tokenContract) : null
     activityId = await recordActivity({
@@ -1146,6 +1241,38 @@ app.post('/api/swap/execute', async (req, res) => {
 
   const job = createSwapJob(activityId)
   res.status(202).json({ jobId: job.id, status: 'pending' })
+
+  if (multiVenueSell && sellLegs) {
+    if (!EVM_ADDRESS_RE.test(parsed.data.walletAddress)) {
+      failSwapJob(job.id, 'Invalid EVM wallet address')
+      return
+    }
+    const activitySymbol = parsed.data.tokenContract ? symbolForContract(parsed.data.tokenContract) : null
+    console.log(
+      `[swap] multi-venue sell job ${job.id.slice(0, 8)} `
+      + `${sellLegs.length} legs for ${activitySymbol ?? 'token'}`,
+    )
+    void runMultiVenueSellInBackground({
+      jobId: job.id,
+      sdk: tatumWallets,
+      record,
+      walletChain: walletChainForId(parsed.data.chain),
+      chain: parsed.data.chain,
+      walletAddress: parsed.data.walletAddress,
+      share: parsed.data.share,
+      apiKey: TATUM_API_KEY,
+      legs: sellLegs,
+      symbol: activitySymbol,
+      tatumGet: tatum,
+    })
+    return
+  }
+
+  // Single-venue sell: pin the contract that actually holds the balance.
+  if (sellLegs?.length === 1) {
+    parsed.data.tokenContract = sellLegs[0].tokenContract
+    parsed.data.amount = sellLegs[0].amount
+  }
 
   if (parsed.data.chain === SOLANA_MAINNET) {
     if (!SOLANA_ADDRESS_RE.test(parsed.data.walletAddress)) {

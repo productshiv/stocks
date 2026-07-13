@@ -156,6 +156,9 @@ export interface SwapQuoteResponse {
   tokenContract?: string | null
   tokenDecimals?: number | null
   venue?: 'xstock' | 'ondo' | null
+  /** Sell split across xStock + Ondo — execute runs sequential background txs. */
+  multiVenue?: boolean
+  legs?: number
 }
 
 export interface SwapExecuteResponse {

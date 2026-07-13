@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useState, lazy, Suspense } from 'react'
 import AssetIcon from './AssetIcon'
 import Sparkline from './Sparkline'
-import SwapModal from './SwapModal'
 import { formatUsd } from '../lib/api'
 import { getAssetLabel } from '../lib/logos'
 import { tokenColor, formatChange } from '../lib/assets'
 import type { Stock } from '../types'
+
+const SwapModal = lazy(() => import('./SwapModal'))
 
 interface CryptoBoardProps {
   stocks: Stock[]
@@ -58,7 +59,9 @@ export default function CryptoBoard({ stocks, onSelect }: CryptoBoardProps) {
       )}
 
       {swap && (
-        <SwapModal stock={swap.stock} side={swap.side} onClose={() => setSwap(null)} />
+        <Suspense fallback={null}>
+          <SwapModal stock={swap.stock} side={swap.side} onClose={() => setSwap(null)} />
+        </Suspense>
       )}
     </>
   )

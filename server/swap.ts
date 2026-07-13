@@ -71,15 +71,6 @@ export interface SwapQuoteResult {
   tokenDecimals?: number
   /** Which tokenized-stock venue won: 'xstock' | 'ondo' (undefined for non-stock swaps). */
   venue?: 'xstock' | 'ondo'
-  /** Commission collected inside this swap tx (0x swapFee) — no follow-on transfer needed. */
-  commissionEmbedded?: boolean
-}
-
-/** Gross buy amount + fee params for providers that embed commission in the swap (0x). */
-export interface BuyCommissionGross {
-  wallet: string
-  bps: number
-  grossAmount: string
 }
 
 export type SwapQuoteOpts = {
@@ -90,7 +81,6 @@ export type SwapQuoteOpts = {
   amount: string
   walletAddress: string
   slippageBps?: number
-  buyCommissionGross?: BuyCommissionGross | null
 }
 
 interface TatumSwapRate {
@@ -406,24 +396,6 @@ async function fetchParallelSwapQuotes(
     amount: execOpts.amount,
     walletAddress: execOpts.walletAddress,
     slippageBps: execOpts.slippageBps,
-    buyCommission: execOpts.buyCommissionGross ?? null,
-  }
-
-  // Commission buys must bundle fee + swap in one tx (0x swapFee). A follow-on USDC
-  // transfer costs extra gas and can fail if the user swapped their entire balance.
-  if (execOpts.side === 'buy' && execOpts.buyCommissionGross) {
-    if (!process.env.ZEROX_API_KEY) {
-      throw new Error(
-        'Bundled commission requires ZEROX_API_KEY — add it in Coolify env and redeploy.',
-      )
-    }
-    const zerox = await refreshDexQuoteByProvider('zerox', dexReq)
-    if (!zerox?.transactionRequest || !zerox.commissionEmbedded) {
-      throw new Error(
-        'No 0x route with bundled commission right now — try again or a slightly larger amount.',
-      )
-    }
-    return [zerox]
   }
 
   const [tatumSettled, dexSettled, lifiSettled] = await Promise.allSettled(
@@ -661,29 +633,6 @@ export async function fetchSwapQuote(
   const displayAmount = opts.amount
   const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null
 
-  // Fast path: bundled-commission buys need only a single 0x quote (no viability re-score).
-  if (isBuy && opts.buyCommissionGross) {
-    const execOpts = await resolveSwapExecOpts(tatumGet, opts)
-    if (!execOpts) return null
-    const ranked = await fetchParallelSwapQuotes(tatumGet, execOpts, isXstock)
-    const best = ranked[0]
-    if (!best?.transactionRequest) return null
-    const sector = isXstock
-      ? 'xStocks'
-      : (STOCKS.find(s => s.contract.toLowerCase() === opts.tokenContract.toLowerCase())?.sector ?? null)
-    const enriched = enrichQuoteDisplay(best, { amount: displayAmount, side: opts.side, sector }, buyDecimals)
-    if (isXstock) {
-      enriched.toAmountHuman = formatRawAmount(best.toAmount, buyDecimals).replace(/\.?0+$/, '') || undefined
-    }
-    const venue = tokenizedStockVenue(opts.tokenContract, opts.chain)
-    return {
-      ...enriched,
-      tokenContract: opts.tokenContract,
-      tokenDecimals: opts.tokenDecimals ?? (venue?.decimals ?? undefined),
-      venue: venue?.venue,
-    }
-  }
-
   const execOpts = await resolveSwapExecOpts(tatumGet, opts)
   if (!execOpts) return null
 
@@ -713,13 +662,9 @@ export async function fetchSwapQuote(
         + 'try $10+ USDC.',
       )
     }
-    if (quotePool.length === 1 && quotePool[0].commissionEmbedded) {
-      candidates = quotePool
-    } else {
-      candidates = await filterViableXStockBuyQuotes(
-        quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,
-      )
-    }
+    candidates = await filterViableXStockBuyQuotes(
+      quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,
+    )
     if (candidates.length === 0) {
       const scored = await scoreXStockBuyQuotes(
         quotePool, opts.tokenContract, fromUsd, buyDecimals, null, stockPrice,
@@ -781,12 +726,6 @@ export async function fetchBestVenueSwapQuote(
   opts: Parameters<typeof fetchSwapQuote>[1],
   heldContracts?: string[],
 ): Promise<SwapQuoteResult | null> {
-  // Bundled-commission buys route through 0x on the requested contract only — quoting
-  // alternate venues (e.g. Ondo) doubles latency for no benefit.
-  if (opts.buyCommissionGross) {
-    return fetchSwapQuote(tatumGet, opts)
-  }
-
   const venues = alternateVenuesForContract(opts.tokenContract, opts.chain)
   if (venues.length <= 1) {
     return fetchSwapQuote(tatumGet, opts)
@@ -863,7 +802,6 @@ export async function refreshSwapQuoteByProvider(
         amount: execOpts.amount,
         walletAddress: execOpts.walletAddress,
         slippageBps: execOpts.slippageBps,
-        buyCommission: execOpts.buyCommissionGross ?? null,
       })
     case 'lifi': {
       const isXstock = tokenizedStockVenue(opts.tokenContract, opts.chain) != null

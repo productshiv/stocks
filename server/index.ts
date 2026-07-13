@@ -61,10 +61,10 @@ import {
   SUPPORTED_ACTIVE_CHAINS,
   MAX_COMMISSION_PCT,
 } from './appSettings.js'
-import { computeBuyCommission, buildBuyCommissionGross } from './commission.js'
+import { computeBuyCommission } from './commission.js'
 import { recordActivity, fetchActivityByWallet, fetchAllActivity, fetchCommissionSummary, type ActivityEvent } from './activity.js'
 import { fetchStockProfile } from './yahooProfile.js'
-import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId, type BuyCommissionGross } from './swap.js'
+import { fetchBestVenueSwapQuoteWithDeadline, resolveSwapExecuteQuote, type SwapProviderId } from './swap.js'
 import { alternateVenuesForContract, venueForContract } from './venues.js'
 import { publicSwapQuotePayload, normalizeSwapTransaction } from './swapNormalize.js'
 import { fetchSolanaSwapQuote, publicSolanaSwapQuotePayload } from './solanaSwap.js'
@@ -122,9 +122,6 @@ const tatumWallets = TATUM_API_KEY ? new TatumWalletsSdk({ apiKey: TATUM_API_KEY
 
 if (!TATUM_API_KEY) {
   console.warn('[server] ⚠️  TATUM_API_KEY not set — copy .env.example to .env.local and add your key')
-}
-if (!process.env.ZEROX_API_KEY) {
-  console.warn('[server] ⚠️  ZEROX_API_KEY not set — EVM swap quotes (incl. bundled commission) will fail')
 }
 
 // ── Tatum fetch helper ─────────────────────────────────────────────────────
@@ -922,13 +919,9 @@ app.post('/api/swap/quote', async (req, res) => {
       // echo the ORIGINAL (gross) amount back as fromAmount so the client — which knows only
       // the gross the user typed — matches the quote and renders the "you receive" line.
       const grossAmount = parsed.data.amount
-      let buyCommissionGross: BuyCommissionGross | null = null
       if (parsed.data.side === 'buy') {
         const commission = computeBuyCommission(chain, parsed.data.amount)
-        if (commission) {
-          buyCommissionGross = buildBuyCommissionGross(chain, grossAmount)
-          parsed.data.amount = commission.netAmount
-        }
+        if (commission) parsed.data.amount = commission.netAmount
       }
       // For sells across venues (xStock vs Ondo), only route through tokens the user actually holds.
       let heldContracts: string[] | undefined
@@ -943,7 +936,7 @@ app.post('/api/swap/quote', async (req, res) => {
             .map(v => v.contract)
         }
       }
-      const quote = await fetchBestVenueSwapQuoteWithDeadline(tatum, { ...parsed.data, buyCommissionGross }, heldContracts)
+      const quote = await fetchBestVenueSwapQuoteWithDeadline(tatum, parsed.data, heldContracts)
       if (!quote?.transactionRequest && quote?.executionModel !== 'pcsx-dutch') {
         const venue = venueForContract(parsed.data.tokenContract)
         const stock = venue
@@ -1119,13 +1112,10 @@ app.post('/api/swap/execute', async (req, res) => {
   // house wallet after the trade settles. Computed up-front (before the Solana branch) so the
   // gross amount is preserved for the activity ledger and the net drives every swap path.
   const grossAmount = parsed.data.amount
-  let buyCommissionGross: BuyCommissionGross | null = null
   let commissionToCollect: { toAddress: string; usdcAmount: string; symbol?: string | null } | null = null
-  let embeddedCommission: { toAddress: string; usdcAmount: string; symbol?: string | null } | null = null
   if (parsed.data.side === 'buy' && parsed.data.amount) {
     const commission = computeBuyCommission(parsed.data.chain, parsed.data.amount)
     if (commission) {
-      buyCommissionGross = buildBuyCommissionGross(parsed.data.chain, grossAmount!)
       parsed.data.amount = commission.netAmount
       commissionToCollect = {
         toAddress: commission.wallet,
@@ -1233,21 +1223,12 @@ app.post('/api/swap/execute', async (req, res) => {
         tokenContract: parsed.data.tokenContract,
         amount: parsed.data.amount,
         walletAddress: parsed.data.walletAddress,
-        buyCommissionGross,
       })
       tx = fresh.transactionRequest ?? tx
       approvalAddress = fresh.approvalAddress
       sellToken = fresh.sellToken
       sellAmountRaw = fresh.sellAmountRaw
       quoteProvider = fresh.provider
-      // 0x embeds commission in the swap tx — no follow-on USDC transfer.
-      if (fresh.commissionEmbedded && commissionToCollect) {
-        embeddedCommission = commissionToCollect
-        commissionToCollect = null
-      } else if (commissionToCollect && buyCommissionGross) {
-        failSwapJob(job.id, 'Could not bundle commission in this swap — try again.')
-        return
-      }
     } catch (err) {
       failSwapJob(job.id, err instanceof Error ? err.message : 'Could not prepare swap transaction')
       return
@@ -1269,7 +1250,6 @@ app.post('/api/swap/execute', async (req, res) => {
     tokenContract: parsed.data.tokenContract,
     amount: parsed.data.amount,
     walletAddress: parsed.data.walletAddress,
-    buyCommissionGross,
   } : undefined
 
   void runSwapSignInBackground({
@@ -1288,7 +1268,6 @@ app.post('/api/swap/execute', async (req, res) => {
     quoteProvider,
     quoteRefresh,
     commission: commissionToCollect,
-    embeddedCommission,
     tatumGet: tatum,
   })
 })

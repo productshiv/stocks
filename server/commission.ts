@@ -63,21 +63,6 @@ export function computeBuyCommission(chain: string, amountHuman: string): BuyCom
   }
 }
 
-/** Params for providers that embed commission in the swap tx (0x swapFee). */
-export function buildBuyCommissionGross(chain: string, grossAmount: string): {
-  wallet: string
-  bps: number
-  grossAmount: string
-} | null {
-  const commission = computeBuyCommission(chain, grossAmount)
-  if (!commission) return null
-  return {
-    wallet: commission.wallet,
-    bps: getCommissionBps(),
-    grossAmount,
-  }
-}
-
 /**
  * Transfer the collected commission (USDC, human amount) to the commission wallet via the
  * SDK's chain-agnostic `sendAssets` (build + sign + broadcast). EVM uses gas sponsorship;

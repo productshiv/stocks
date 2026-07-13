@@ -1,6 +1,5 @@
 import { buildDexQuote, dexJsonFetch, evmChainId, resolveTradeTokens } from '../shared.js'
 import type { DexQuoteProvider, DexQuoteRequest, DexSwapQuote } from '../types.js'
-import { toRawAmount } from '../../swapNormalize.js'
 
 const ZEROX_API_KEY = process.env.ZEROX_API_KEY ?? ''
 
@@ -24,25 +23,16 @@ async function fetchZeroXQuote(req: DexQuoteRequest): Promise<DexSwapQuote | nul
   const tokens = resolveTradeTokens(req)
   if (!chainId || !tokens) return null
 
-  // When commission is configured, quote the GROSS USDC amount and embed the fee in the
-  // same swap tx via 0x swapFee params — atomic bundled commission (no follow-on transfer).
-  const embedFee = tokens.isBuy && req.buyCommission && req.buyCommission.bps > 0
-  const sellAmountHuman = embedFee ? req.buyCommission!.grossAmount : req.amount
-  const sellAmountRaw = toRawAmount(sellAmountHuman, tokens.sellDecimals)
-
+  // Quote net sell amount only — brokerage commission is collected as a follow-on
+  // USDC transfer after the swap (no 0x swapFee / protocol affiliate fee stacking).
   const params = new URLSearchParams({
     chainId: String(chainId),
     sellToken: tokens.sellToken,
     buyToken: tokens.buyToken,
-    sellAmount: sellAmountRaw,
+    sellAmount: tokens.sellAmountRaw,
     taker: req.walletAddress,
     slippagePercentage: String((req.slippageBps ?? 50) / 10_000),
   })
-  if (embedFee) {
-    params.set('swapFeeRecipient', req.buyCommission!.wallet)
-    params.set('swapFeeBps', String(req.buyCommission!.bps))
-    params.set('swapFeeToken', tokens.usdc)
-  }
   const quote = await dexJsonFetch<ZeroXQuoteResponse>(
     `https://api.0x.org/swap/permit2/quote?${params}`,
     {
@@ -71,9 +61,8 @@ async function fetchZeroXQuote(req: DexQuoteRequest): Promise<DexSwapQuote | nul
       chainId,
     },
     approvalAddress: quote.issues?.allowance?.spender ?? tx.to,
-    sellAmountRaw: quote.sellAmount ?? sellAmountRaw,
+    sellAmountRaw: quote.sellAmount ?? tokens.sellAmountRaw,
     quote,
-    commissionEmbedded: embedFee || undefined,
   })
 }
 

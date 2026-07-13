@@ -130,7 +130,8 @@ export async function planSellLegs(opts: {
 
 /**
  * Probe each held venue for a real market quote and return the largest amount that
- * can actually be sold (sum of venues that quote successfully).
+ * can actually be sold (sum of venues that quote successfully), plus a per-venue
+ * breakdown so the UI can explain held vs swappable.
  */
 export async function computeMaxSellable(opts: {
   chain: string
@@ -140,21 +141,59 @@ export async function computeMaxSellable(opts: {
   tatumGet: (path: string) => Promise<unknown>
 }): Promise<{
   amount: string
+  heldAmount: string
   multiVenue: boolean
   legs: number
-  venues: Array<{ venue: 'xstock' | 'ondo'; amount: string }>
+  message: string | null
+  venues: Array<{
+    venue: 'xstock' | 'ondo'
+    label: string
+    heldAmount: string
+    sellableAmount: string
+    status: 'ok' | 'too_small' | 'no_liquidity' | 'error'
+    detail: string | null
+  }>
 }> {
   const held = await heldVenuesForContract(opts)
   if (held.length === 0) {
-    return { amount: '0', multiVenue: false, legs: 0, venues: [] }
+    return {
+      amount: '0',
+      heldAmount: '0',
+      multiVenue: false,
+      legs: 0,
+      message: 'No balance found for this stock on either venue.',
+      venues: [],
+    }
   }
 
-  const sellable: Array<{ venue: 'xstock' | 'ondo'; amount: string; shares: number }> = []
+  const heldTotal = held.reduce((s, h) => s + h.shareBalance, 0)
+  const venueRows: Array<{
+    venue: 'xstock' | 'ondo'
+    label: string
+    heldAmount: string
+    sellableAmount: string
+    status: 'ok' | 'too_small' | 'no_liquidity' | 'error'
+    detail: string | null
+    shares: number
+  }> = []
 
   await Promise.all(held.map(async h => {
+    const label = h.venue.venue === 'ondo' ? 'Ondo' : 'xStock'
+    const heldAmount = formatShareAmount(h.shareBalance)
     // Slightly under full balance to avoid insufficient-balance rejects from float noise.
     const amount = formatShareAmount(h.shareBalance * (1 - 1e-9))
-    if (parseFloat(amount) <= DUST_SHARES) return
+    if (parseFloat(amount) <= DUST_SHARES) {
+      venueRows.push({
+        venue: h.venue.venue,
+        label,
+        heldAmount,
+        sellableAmount: '0',
+        status: 'too_small',
+        detail: 'Dust balance',
+        shares: 0,
+      })
+      return
+    }
     try {
       const quote = await fetchBestVenueSwapQuoteWithDeadline(opts.tatumGet, {
         side: 'sell',
@@ -164,28 +203,79 @@ export async function computeMaxSellable(opts: {
         walletAddress: opts.walletAddress,
       }, [h.venue.contract])
       if (quote?.transactionRequest || quote?.executionModel === 'pcsx-dutch') {
-        sellable.push({
+        venueRows.push({
           venue: h.venue.venue,
-          amount,
+          label,
+          heldAmount,
+          sellableAmount: amount,
+          status: 'ok',
+          detail: null,
           shares: parseFloat(amount),
         })
+        return
       }
-    } catch {
-      // Venue not swappable at this size — skip for Max.
+      venueRows.push({
+        venue: h.venue.venue,
+        label,
+        heldAmount,
+        sellableAmount: '0',
+        status: 'no_liquidity',
+        detail: 'No DEX route at this size',
+        shares: 0,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      const tooSmall = /too small|min|minimum|dust|below/i.test(msg)
+      venueRows.push({
+        venue: h.venue.venue,
+        label,
+        heldAmount,
+        sellableAmount: '0',
+        status: tooSmall ? 'too_small' : 'error',
+        detail: shortenVenueError(msg),
+        shares: 0,
+      })
     }
   }))
 
+  // Stable order: xStock then Ondo for readable UI.
+  venueRows.sort((a, b) => a.venue.localeCompare(b.venue))
+
+  const sellable = venueRows.filter(v => v.status === 'ok' && v.shares > 0)
+  const total = sellable.reduce((s, v) => s + v.shares, 0)
+  const skipped = venueRows.filter(v => v.status !== 'ok')
+
+  let message: string | null = null
   if (sellable.length === 0) {
-    return { amount: '0', multiVenue: false, legs: 0, venues: [] }
+    const reasons = skipped
+      .map(v => `${v.label}: ${v.detail ?? v.status}`)
+      .join(' · ')
+    message = reasons
+      ? `Held ${formatShareAmount(heldTotal)} shares, but nothing is swappable right now — ${reasons}`
+      : `Held ${formatShareAmount(heldTotal)} shares, but nothing is swappable right now.`
+  } else if (skipped.length > 0) {
+    const reasons = skipped
+      .map(v => `${v.label} skipped (${v.detail ?? v.status})`)
+      .join(' · ')
+    message = `Swappable ${formatShareAmount(total)} of ${formatShareAmount(heldTotal)} held — ${reasons}`
+  } else if (sellable.length > 1) {
+    message = `Max sells ${formatShareAmount(total)} across ${sellable.map(v => v.label).join(' + ')} (two orders).`
   }
 
-  const total = sellable.reduce((s, v) => s + v.shares, 0)
   return {
     amount: formatShareAmount(total),
+    heldAmount: formatShareAmount(heldTotal),
     multiVenue: sellable.length > 1,
     legs: sellable.length,
-    venues: sellable.map(v => ({ venue: v.venue, amount: v.amount })),
+    message,
+    venues: venueRows.map(({ shares: _shares, ...row }) => row),
   }
+}
+
+function shortenVenueError(msg: string): string {
+  const trimmed = msg.replace(/\s+/g, ' ').trim()
+  if (trimmed.length <= 120) return trimmed
+  return `${trimmed.slice(0, 117)}…`
 }
 
 function formatShareAmount(n: number): string {

@@ -207,9 +207,18 @@ export async function fetchMaxSell(opts: {
   walletAddress: string
 }): Promise<{
   amount: string
+  heldAmount: string
   multiVenue: boolean
   legs: number
-  venues: Array<{ venue: 'xstock' | 'ondo'; amount: string }>
+  message: string | null
+  venues: Array<{
+    venue: 'xstock' | 'ondo'
+    label: string
+    heldAmount: string
+    sellableAmount: string
+    status: 'ok' | 'too_small' | 'no_liquidity' | 'error'
+    detail: string | null
+  }>
 }> {
   const res = await fetch('/api/swap/max-sell', {
     method: 'POST',

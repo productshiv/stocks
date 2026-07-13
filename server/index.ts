@@ -1068,12 +1068,7 @@ app.post('/api/swap/max-sell', async (req, res) => {
       apiKey: TATUM_API_KEY,
       tatumGet: tatum,
     })
-    if (parseFloat(result.amount) <= 0) {
-      res.status(404).json({
-        error: 'Nothing swappable right now — balance may be too small for market size.',
-      })
-      return
-    }
+    // Always 200 with a breakdown — client shows held vs swappable and skip reasons.
     res.json(result)
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Max sell failed' })

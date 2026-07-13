@@ -40,6 +40,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
   const [multiVenueSell, setMultiVenueSell] = useState(false)
   const [maxLoading, setMaxLoading] = useState(false)
+  const [maxHint, setMaxHint] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [step, setStep] = useState<'form' | 'done'>('form')
   const [loading, setLoading] = useState(false)
@@ -101,6 +102,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     if (!tradeAddress || side !== 'sell' || !isTokenizedStock(stock)) return
     setMaxLoading(true)
     setError('')
+    setMaxHint(null)
     try {
       const max = await fetchMaxSell({
         chain: stock.chain,
@@ -108,7 +110,12 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
         walletAddress: tradeAddress,
       })
       setMultiVenueSell(max.multiVenue)
-      setAmount(max.amount)
+      setMaxHint(max.message)
+      if (parseFloat(max.amount) > 0) {
+        setAmount(max.amount)
+      } else {
+        setError(max.message ?? 'Nothing swappable right now')
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not find max sellable')
     } finally {
@@ -353,9 +360,10 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
               </div>
               {side === 'sell' && isTokenizedStock(stock) && (
                 <p className="text-ink-muted text-[11px] mt-1.5 leading-snug">
-                  {multiVenueSell
-                    ? 'Max finds what can sell across both venues (two background orders).'
-                    : 'Max finds the largest amount that can sell right now.'}
+                  {maxHint
+                    ?? (multiVenueSell
+                      ? 'Max sells what can clear across both venues (separate orders).'
+                      : 'Max probes each venue and fills only what can sell right now.')}
                 </p>
               )}
               {side === 'buy' && isEthereumTokenizedStock && (

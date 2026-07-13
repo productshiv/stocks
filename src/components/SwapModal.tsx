@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useAppConfig } from '../contexts/ConfigContext'
 import { decrypt } from '../lib/crypto'
-import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession, fetchPortfolio } from '../lib/api'
+import { fetchSwapQuote, executeSwap, formatUsd, formatBalance, warmWalletSession, fetchMaxSell } from '../lib/api'
 import type { SwapQuoteResponse } from '../types'
 import { getEvmAddress, getSolanaAddress } from '../lib/wallets'
 import { getAssetLabel } from '../lib/logos'
@@ -36,11 +36,10 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
   const { commissionRatePct } = useAppConfig()
   const isSolana = stock.chain === 'solana-mainnet'
   const tradeAddress = isSolana ? getSolanaAddress(wallets) : getEvmAddress(wallets)
-  const evmAddress = getEvmAddress(wallets)
   const isEthereumTokenizedStock = isTokenizedStock(stock) && stock.chain === TARGET_TRADE_CHAIN
   const [amount, setAmount] = useState(side === 'buy' ? '10' : '')
-  const [maxShares, setMaxShares] = useState<string | null>(null)
   const [multiVenueSell, setMultiVenueSell] = useState(false)
+  const [maxLoading, setMaxLoading] = useState(false)
   const [password, setPassword] = useState('')
   const [step, setStep] = useState<'form' | 'done'>('form')
   const [loading, setLoading] = useState(false)
@@ -98,30 +97,24 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
     return () => clearInterval(id)
   }, [purchasing, progressMessages.length])
 
-  useEffect(() => {
-    if (side !== 'sell' || !isTokenizedStock(stock) || !evmAddress) return
-    void fetchPortfolio(evmAddress, stock.chain).then(data => {
-      const holding = data.portfolio.find(
-        p => p.symbol === stock.symbol
-          && p.chain === stock.chain
-          && p.balanceUnit === 'shares',
-      )
-      // Use the EXACT balance for Max — never round up. toFixed() rounds half-up, which
-      // can produce an amount slightly larger than the true balance (e.g. 0.0033497… →
-      // 0.00335), causing the backend to reject the sell as insufficient. Also normalise
-      // any scientific-notation string (e.g. 1e-7) to a plain decimal the backend accepts.
-      const raw = holding ? String(holding.balance) : '0'
-      const exact = /e/i.test(raw)
-        ? Number(raw).toFixed(18).replace(/\.?0+$/, '')
-        : raw
-      const venues = Array.isArray(holding?.venues) ? holding.venues as string[] : []
-      setMultiVenueSell(venues.length > 1)
-      if (parseFloat(exact) > 0) {
-        setMaxShares(exact)
-        setAmount(exact)
-      }
-    }).catch(() => { /* keep empty amount */ })
-  }, [side, stock.symbol, stock.chain, stock.sector, evmAddress])
+  const applyMaxSell = useCallback(async () => {
+    if (!tradeAddress || side !== 'sell' || !isTokenizedStock(stock)) return
+    setMaxLoading(true)
+    setError('')
+    try {
+      const max = await fetchMaxSell({
+        chain: stock.chain,
+        tokenContract: stock.contract,
+        walletAddress: tradeAddress,
+      })
+      setMultiVenueSell(max.multiVenue)
+      setAmount(max.amount)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not find max sellable')
+    } finally {
+      setMaxLoading(false)
+    }
+  }, [tradeAddress, side, stock])
 
   const loadQuote = useCallback(async (forAmount: string, generation: number) => {
     if (!tradeAddress || !forAmount || parseFloat(forAmount) <= 0) return
@@ -347,20 +340,22 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
                   className="input-elegant w-full text-lg font-mono disabled:opacity-60"
                   placeholder={side === 'sell' && isTokenizedStock(stock) ? '0.000746' : undefined}
                 />
-                {side === 'sell' && maxShares && isTokenizedStock(stock) && (
+                {side === 'sell' && isTokenizedStock(stock) && (
                   <button
                     type="button"
-                    onClick={() => setAmount(maxShares)}
-                    disabled={purchasing}
+                    onClick={() => { void applyMaxSell() }}
+                    disabled={purchasing || maxLoading || !tradeAddress}
                     className="btn-ghost border border-hairline text-xs px-3 shrink-0 disabled:opacity-40"
                   >
-                    Max
+                    {maxLoading ? '…' : 'Max'}
                   </button>
                 )}
               </div>
-              {side === 'sell' && multiVenueSell && isTokenizedStock(stock) && (
+              {side === 'sell' && isTokenizedStock(stock) && (
                 <p className="text-ink-muted text-[11px] mt-1.5 leading-snug">
-                  You hold this stock on two venues. Max sells both in two background orders.
+                  {multiVenueSell
+                    ? 'Max finds what can sell across both venues (two background orders).'
+                    : 'Max finds the largest amount that can sell right now.'}
                 </p>
               )}
               {side === 'buy' && isEthereumTokenizedStock && (

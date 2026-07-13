@@ -79,7 +79,7 @@ import { resolvePortfolioSymbol } from './portfolioSymbols.js'
 import { createSwapJob, getSwapJob, failSwapJob } from './swapJobs.js'
 import { createQuoteJob, getQuoteJob, completeQuoteJob, failQuoteJob } from './quoteJobs.js'
 import { runSwapSignInBackground } from './swapExecute.js'
-import { planSellLegs, runMultiVenueSellInBackground } from './multiVenueSell.js'
+import { planSellLegs, runMultiVenueSellInBackground, computeMaxSellable } from './multiVenueSell.js'
 import { walletChainForId, evmChainId } from './walletChains.js'
 import { runWithdrawInBackground } from './withdraw.js'
 import { estimateEvmGasFee, erc20BalanceRaw } from './evmRpc.js'
@@ -934,9 +934,10 @@ app.post('/api/swap/quote', async (req, res) => {
             amount: parsed.data.amount,
             walletAddress,
             apiKey: TATUM_API_KEY,
+            tatumGet: tatum,
           })
           if (legs.length > 1) {
-            const legQuotes = await Promise.all(
+            const settled = await Promise.allSettled(
               legs.map(leg => fetchBestVenueSwapQuoteWithDeadline(tatum, {
                 side: 'sell',
                 chain,
@@ -945,11 +946,19 @@ app.post('/api/swap/quote', async (req, res) => {
                 walletAddress,
               }, [leg.tokenContract])),
             )
-            const ok = legQuotes.filter((q): q is NonNullable<typeof q> =>
-              q != null && (Boolean(q.transactionRequest) || q.executionModel === 'pcsx-dutch'),
-            )
+            const ok = settled
+              .map(s => (s.status === 'fulfilled' ? s.value : null))
+              .filter((q): q is NonNullable<typeof q> =>
+                q != null && (Boolean(q.transactionRequest) || q.executionModel === 'pcsx-dutch'),
+              )
             if (ok.length !== legs.length) {
-              failQuoteJob(job.id, 'No market for this size across both venues — try again.')
+              const firstReject = settled.find(s => s.status === 'rejected') as PromiseRejectedResult | undefined
+              const detail = firstReject?.reason instanceof Error ? firstReject.reason.message : null
+              failQuoteJob(
+                job.id,
+                detail
+                  ?? 'No market for this size across both venues — tap Max to find what can sell.',
+              )
               console.warn(`[swap] quote job ${job.id.slice(0, 8)} multi-venue incomplete ${Date.now() - quoteT0}ms`)
               return
             }
@@ -1031,6 +1040,44 @@ app.post('/api/swap/quote', async (req, res) => {
       failQuoteJob(job.id, message)
     }
   })()
+})
+
+// POST /api/swap/max-sell — largest share amount that currently quotes across held venues
+app.post('/api/swap/max-sell', async (req, res) => {
+  const schema = z.object({
+    chain: z.string(),
+    tokenContract: z.string(),
+    walletAddress: z.string().min(32).max(66),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid max-sell request' }); return
+  }
+  const { chain, tokenContract, walletAddress } = parsed.data
+  if (chain === SOLANA_MAINNET) {
+    res.status(400).json({ error: 'Max sell probe is EVM-only' }); return
+  }
+  if (!EVM_ADDRESS_RE.test(walletAddress)) {
+    res.status(400).json({ error: 'Invalid EVM wallet address' }); return
+  }
+  try {
+    const result = await computeMaxSellable({
+      chain,
+      tokenContract,
+      walletAddress,
+      apiKey: TATUM_API_KEY,
+      tatumGet: tatum,
+    })
+    if (parseFloat(result.amount) <= 0) {
+      res.status(404).json({
+        error: 'Nothing swappable right now — balance may be too small for market size.',
+      })
+      return
+    }
+    res.json(result)
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Max sell failed' })
+  }
 })
 
 // GET /api/swap/quote/jobs/:jobId — poll async quote result
@@ -1211,6 +1258,7 @@ app.post('/api/swap/execute', async (req, res) => {
         amount: parsed.data.amount,
         walletAddress: parsed.data.walletAddress,
         apiKey: TATUM_API_KEY,
+        tatumGet: tatum,
       })
     } catch (err) {
       console.warn('[swap] planSellLegs failed:', err instanceof Error ? err.message : err)

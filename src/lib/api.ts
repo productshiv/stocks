@@ -201,6 +201,24 @@ export async function fetchStockDetail(symbol: string): Promise<StockDetail> {
   return apiFetch<StockDetail>(`/api/stock/${encodeURIComponent(symbol)}`)
 }
 
+export async function fetchMaxSell(opts: {
+  chain: string
+  tokenContract: string
+  walletAddress: string
+}): Promise<{
+  amount: string
+  multiVenue: boolean
+  legs: number
+  venues: Array<{ venue: 'xstock' | 'ondo'; amount: string }>
+}> {
+  const res = await fetch('/api/swap/max-sell', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  return readJsonResponse(res, 'Max sell')
+}
+
 export async function fetchSwapQuote(opts: {
   side: 'buy' | 'sell'
   chain: string

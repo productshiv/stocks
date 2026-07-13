@@ -398,25 +398,19 @@ async function fetchParallelSwapQuotes(
     slippageBps: execOpts.slippageBps,
   }
 
-  const [tatumSettled, dexSettled, lifiSettled] = await Promise.allSettled(
-    isXstock
-      ? [
-        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
-        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, '0x quote', () => refreshDexQuoteByProvider('zerox', dexReq)),
-        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
-          ...execOpts,
-          maxPriceImpact: XSTOCK_LIFI_MAX_PRICE_IMPACT,
-        })),
-      ]
-      : [
-        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
-        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quotes', () => fetchAllDexQuotes(dexReq)),
-        withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({ ...execOpts })),
-      ],
-  )
+  const [tatumSettled, dexSettled, lifiSettled] = await Promise.allSettled([
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Tatum quote', () => fetchTatumSwapQuotes(tatumGet, execOpts)),
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'DEX quotes', () => fetchAllDexQuotes(dexReq)),
+    withTimeout(QUOTE_SOURCE_TIMEOUT_MS, 'Li.Fi quote', () => fetchLifiSwapQuote({
+      ...execOpts,
+      maxPriceImpact: isXstock ? XSTOCK_LIFI_MAX_PRICE_IMPACT : undefined,
+    })),
+  ])
 
   const tatumQuotes = tatumSettled.status === 'fulfilled' ? tatumSettled.value : []
-  const dexQuotes = dexSettled.status === 'fulfilled' ? dexSettled.value : []
+  const dexQuotes = dexSettled.status === 'fulfilled' && Array.isArray(dexSettled.value)
+    ? dexSettled.value
+    : []
   const lifi = lifiSettled.status === 'fulfilled' ? lifiSettled.value : null
 
   let quotes = [...tatumQuotes, ...dexQuotes, lifi]

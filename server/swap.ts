@@ -440,22 +440,38 @@ async function resolveSwapExecOpts(
   const xstock = xstockForContract(opts.tokenContract)
 
   if (!isBuy && xstock && opts.chain !== 'bsc-mainnet') {
+    // Portfolio + Max treat xStock balances as on-chain token units ("shares" in the UI).
+    // Pass those through directly — do NOT re-convert via DexScreener unit price (that used
+    // to invent phantom share counts, hit the old 1000-unit floor, or return null entirely).
+    const tokenHuman = parseFloat(opts.amount)
+    if (!Number.isFinite(tokenHuman) || tokenHuman <= 0) return null
+
+    // Micro-priced legacy pools only: if DexScreener unit price is << share price, the UI
+    // amount might still be share-denominated — convert. Otherwise amount already is tokens.
     const [stockPrice, unitPrice] = await Promise.all([
       getXStockSharePrice(tatumGet, opts.chain, opts.tokenContract),
       getXStockTokenUnitPriceUsd(opts.tokenContract),
     ])
-    if (!stockPrice || unitPrice == null) return null
-
-    const shares = parseFloat(opts.amount)
-    const tokenHuman = sharesToTokenHuman(shares, stockPrice, unitPrice)
-    if (tokenHuman == null) return null
-
-    if (tokenHuman < MIN_XSTOCK_TOKEN_SELL) {
-      const minShares = MIN_XSTOCK_TOKEN_SELL * unitPrice / stockPrice
-      throw new Error(
-        `Amount too small to sell — try at least ${minShares.toFixed(6)} shares `
-        + `(~$${(minShares * stockPrice).toFixed(2)} of ${xstock.symbol})`,
-      )
+    const looksMicro = Boolean(
+      stockPrice && unitPrice
+      && unitPrice > 0
+      && stockPrice / unitPrice >= 50,
+    )
+    if (looksMicro) {
+      const converted = sharesToTokenHuman(tokenHuman, stockPrice!, unitPrice!)
+      if (converted == null) return null
+      if (converted < MIN_XSTOCK_TOKEN_SELL) {
+        const minShares = MIN_XSTOCK_TOKEN_SELL * unitPrice! / stockPrice!
+        throw new Error(
+          `Amount too small to sell — try at least ${minShares.toFixed(6)} shares `
+          + `(~$${(minShares * stockPrice!).toFixed(2)} of ${xstock.symbol})`,
+        )
+      }
+      return {
+        ...opts,
+        amount: tokenHumanToAmountString(converted),
+        tokenDecimals: 18,
+      }
     }
 
     return {

@@ -5,9 +5,7 @@ import { erc20BalanceRaw, rawToHuman } from './evmRpc.js'
 import {
   resolveSwapExecuteQuote,
   fetchBestVenueSwapQuoteWithDeadline,
-  getXStockSharePrice,
 } from './swap.js'
-import { getXStockTokenUnitPriceUsd } from './xstockPortfolio.js'
 import { runSwapSignInBackground } from './swapExecute.js'
 import { completeSwapJob, failSwapJob, createSwapJob, linkSwapJobActivity } from './swapJobs.js'
 import { recordActivity } from './activity.js'
@@ -31,9 +29,12 @@ interface HeldVenue {
 }
 
 /**
- * On-chain balance → share units for planning.
- * xStock: token units converted via unit price / stock price.
- * Ondo: token units are 1:1 with shares.
+ * On-chain / portfolio balance → share units for planning.
+ *
+ * Portfolio displays both Ondo and xStock token balances as "shares" (1 token ≈ 1 share
+ * for Ondo; xStock enrich path uses the same convention). Max MUST use that same unit —
+ * converting via DexScreener unit price used to silently drop venues when the price API
+ * failed, which produced "No balance found" while Portfolio still showed holdings.
  */
 async function heldVenuesForContract(opts: {
   chain: string
@@ -43,37 +44,72 @@ async function heldVenuesForContract(opts: {
   tatumGet: (path: string) => Promise<unknown>
 }): Promise<HeldVenue[]> {
   const venues = alternateVenuesForContract(opts.tokenContract, opts.chain)
-  const held: HeldVenue[] = []
+  if (venues.length === 0) {
+    console.warn(
+      `[swap] heldVenues: no venues registered for ${opts.tokenContract.slice(0, 10)}… on ${opts.chain}`,
+    )
+    return []
+  }
 
+  // Same source as /api/portfolio — Tatum can surface balances when a direct eth_call flaps.
+  const portfolioBal = new Map<string, number>()
+  try {
+    const { fetchTatumWalletPortfolio } = await import('./portfolioBalances.js')
+    const items = await fetchTatumWalletPortfolio(opts.tatumGet, opts.chain, opts.walletAddress)
+    for (const item of items) {
+      const addr = item.tokenAddress ? String(item.tokenAddress).toLowerCase() : ''
+      if (!addr) continue
+      const bal = parseFloat(String(item.balance ?? '0'))
+      if (Number.isFinite(bal) && bal > DUST_SHARES) portfolioBal.set(addr, bal)
+    }
+  } catch (err) {
+    console.warn('[swap] heldVenues: portfolio lookup failed:', err instanceof Error ? err.message : err)
+  }
+
+  const held: HeldVenue[] = []
   for (const v of venues) {
+    const key = v.contract.toLowerCase()
+    let tokenHuman = portfolioBal.get(key) ?? 0
+    let source: 'rpc' | 'portfolio' | 'none' = tokenHuman > 0 ? 'portfolio' : 'none'
+
     try {
       const raw = await erc20BalanceRaw(opts.chain, opts.apiKey, v.contract, opts.walletAddress)
-      if (raw <= 0n) continue
-      const tokenHuman = rawToHuman(raw, v.decimals)
-      if (tokenHuman <= DUST_SHARES) continue
-
-      let shareBalance = tokenHuman
-      if (v.venue === 'xstock') {
-        const [stockPrice, unitPrice] = await Promise.all([
-          getXStockSharePrice(opts.tatumGet, opts.chain, v.contract),
-          getXStockTokenUnitPriceUsd(v.contract),
-        ])
-        if (!stockPrice || !unitPrice || stockPrice <= 0 || unitPrice <= 0) continue
-        shareBalance = tokenHuman * unitPrice / stockPrice
+      const onChain = rawToHuman(raw, v.decimals)
+      if (onChain > DUST_SHARES) {
+        tokenHuman = onChain
+        source = 'rpc'
+      } else if (tokenHuman > DUST_SHARES) {
+        console.warn(
+          `[swap] heldVenues: ${v.venue} rpc=0 portfolio=${tokenHuman} — using portfolio balance`,
+        )
       }
-
-      if (shareBalance <= DUST_SHARES) continue
-      held.push({
-        venue: v,
-        shareBalance,
-        fullAmount: formatShareAmount(shareBalance),
-      })
-    } catch {
-      // skip venue
+    } catch (err) {
+      console.warn(
+        `[swap] heldVenues: ${v.venue} rpc failed:`,
+        err instanceof Error ? err.message : err,
+      )
     }
+
+    if (tokenHuman <= DUST_SHARES) {
+      console.log(`[swap] heldVenues: ${v.venue} empty (source=${source})`)
+      continue
+    }
+
+    // Match portfolio share units — never drop a real balance because a unit-price API failed.
+    held.push({
+      venue: v,
+      shareBalance: tokenHuman,
+      fullAmount: formatShareAmount(tokenHuman),
+    })
   }
 
   held.sort((a, b) => b.shareBalance - a.shareBalance)
+  console.log(
+    `[swap] heldVenues: ${opts.walletAddress.slice(0, 10)}… `
+    + (held.length
+      ? held.map(h => `${h.venue.venue}=${h.fullAmount}`).join(' ')
+      : 'none'),
+  )
   return held
 }
 

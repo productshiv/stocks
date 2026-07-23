@@ -86,7 +86,9 @@ export default function MarketsPage({ nav }: MarketsPageProps) {
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-20 text-ink-muted">
-          <p className="text-3xl mb-2">🔍</p>
+          <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-surface-muted border border-hairline flex items-center justify-center text-ink-secondary">
+            <SearchIcon />
+          </div>
           <p>No assets match your search</p>
         </div>
       ) : categoryFilter === 'crypto' ? (
@@ -165,6 +167,15 @@ function RefreshIcon({ spin }: { spin: boolean }) {
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className={spin ? 'animate-spin' : ''}>
       <path d="M10.5 6A4.5 4.5 0 1 1 6 1.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
       <path d="M6 1.5L8 3.5M6 1.5L8 0" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function SearchIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden>
+      <circle cx="10" cy="10" r="6.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M15 15l4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   )
 }

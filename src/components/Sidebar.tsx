@@ -53,11 +53,20 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
       {/* Bottom cards */}
       <div className="p-3 space-y-3 shrink-0">
         <MarketStatus />
-        <div className="relative overflow-hidden rounded-xl p-4 bg-neon-violet/90 text-white">
+        <div className="relative overflow-hidden rounded-xl p-4 bg-secondary text-white">
           <span className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/15 blur-2xl" />
           <p className="relative font-semibold text-sm font-display">Invite friends</p>
-          <p className="relative text-white/75 text-xs mt-0.5">Earn rewards</p>
-          <span className="absolute bottom-4 right-4 text-lg opacity-80">→</span>
+          <p className="relative text-white/80 text-xs mt-0.5">Earn rewards</p>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            className="absolute bottom-4 right-4 opacity-90"
+            aria-hidden
+          >
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </div>
       </div>
     </aside>

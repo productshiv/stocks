@@ -15,19 +15,35 @@ const PREVIEW_TICKERS = [
 
 const FEATURES = [
   {
-    icon: '📈',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
+        <path d="M3 14l4-4 3 3 7-7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M13 6h4v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
     title: 'US Stocks & ETFs',
     desc: 'NVIDIA, Apple, Tesla, S&P 500 and more — tokenized and tradable from one dashboard.',
     glow: 'bg-primary/20',
   },
   {
-    icon: '⚡',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
+        <path d="M10 3v8M10 14.5v.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M10 3a7 7 0 0 1 6.1 3.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    ),
     title: 'Instant Setup',
     desc: 'Sign in with Google and start in under a minute. No paperwork, no brokerage forms.',
     glow: 'bg-secondary/20',
   },
   {
-    icon: '🌙',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
+        <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M10 6v4l2.5 1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
     title: 'Trade 24/7',
     desc: 'Markets never sleep here. Buy and sell around the clock, whenever it suits you.',
     glow: 'bg-gain/20',
@@ -108,7 +124,7 @@ export default function LandingPage() {
             {FEATURES.map(f => (
               <div key={f.title} className="card-interactive p-6 space-y-3 relative overflow-hidden">
                 <span className={`pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-3xl ${f.glow}`} />
-                <div className="relative w-11 h-11 rounded-xl bg-panel-2 border border-hairline flex items-center justify-center text-xl">
+                <div className="relative w-11 h-11 rounded-xl bg-panel-2 border border-hairline flex items-center justify-center text-primary">
                   {f.icon}
                 </div>
                 <div className="relative">

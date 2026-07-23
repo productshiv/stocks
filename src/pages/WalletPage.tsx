@@ -241,7 +241,11 @@ export default function WalletPage({
       {isEmpty && (
         <div className="space-y-4">
           <div className="text-center py-6">
-            <div className="text-4xl mb-3">📊</div>
+            <div className="mx-auto mb-3 w-14 h-14 rounded-2xl bg-surface-muted border border-hairline flex items-center justify-center text-ink-secondary">
+              <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden>
+                <path d="M5 20V12M11 20V8M17 20V14M23 20V10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </div>
             <h2 className="text-ink-primary font-bold text-lg">Your portfolio is empty</h2>
             <p className="text-ink-secondary text-sm mt-1 max-w-sm mx-auto">
               Deposit USDC on {chainLabel(activeChain)} to trade stocks — or use another network and bridge in-app.

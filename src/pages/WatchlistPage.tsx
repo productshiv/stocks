@@ -54,7 +54,16 @@ export default function WatchlistPage({ onBrowseMarkets }: WatchlistPageProps) {
         </div>
       ) : watched.length === 0 ? (
         <div className="text-center py-20 text-ink-muted">
-          <p className="text-4xl mb-3">☆</p>
+          <div className="mx-auto mb-3 w-14 h-14 rounded-2xl bg-surface-muted border border-hairline flex items-center justify-center text-ink-secondary">
+            <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden>
+              <path
+                d="M13 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L13 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9L13 3.5z"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
           <p className="text-ink-secondary font-medium">Your watchlist is empty</p>
           <p className="text-sm mt-1 max-w-sm mx-auto">
             Browse Markets and tap the star on any asset to save it here.

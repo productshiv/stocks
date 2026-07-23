@@ -1,3 +1,4 @@
+import { useTheme } from '../contexts/ThemeContext'
 import { BRAND_NAME, LOGO } from '../lib/brand'
 
 interface StonksLogoProps {
@@ -20,6 +21,8 @@ const MARK_SIZE = {
 } as const
 
 export default function StonksLogo({ className = '', variant = 'full', size = 'sm' }: StonksLogoProps) {
+  const { theme } = useTheme()
+
   if (variant === 'compact') {
     return (
       <img
@@ -31,9 +34,12 @@ export default function StonksLogo({ className = '', variant = 'full', size = 's
     )
   }
 
+  // Dark UI → white wordmark; light UI → navy wordmark
+  const src = theme === 'light' ? LOGO.full : LOGO.fullLight
+
   return (
     <img
-      src={LOGO.full}
+      src={src}
       alt={BRAND_NAME}
       className={`${FULL_HEIGHT[size]} w-auto max-w-[160px] object-contain object-left select-none ${className}`}
       draggable={false}

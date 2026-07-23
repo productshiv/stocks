@@ -31,7 +31,7 @@ export default function BottomNav({ nav, onNavigate, onDeposit, showDeposit }: B
 
   return (
     <nav
-      className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-hairline bg-panel/95 backdrop-blur-2xl"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-hairline bg-surface/90 backdrop-blur-xl"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="flex items-stretch justify-around px-1">
@@ -46,7 +46,7 @@ export default function BottomNav({ nav, onNavigate, onDeposit, showDeposit }: B
             className="flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 py-1.5"
             aria-label="Add money"
           >
-            <span className="flex items-center justify-center w-11 h-11 -mt-4 rounded-full bg-neon-cyan text-[#04121A] shadow-glow">
+            <span className="flex items-center justify-center w-11 h-11 -mt-4 rounded-full bg-primary text-[#0a1210] shadow-soft">
               <PlusIcon />
             </span>
             <span className="text-[10px] font-medium text-ink-muted leading-none">Add</span>

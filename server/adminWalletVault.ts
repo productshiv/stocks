@@ -1,4 +1,4 @@
-import { pool, isDbReady } from './db.js'
+import { pool, isDbReady, isMongo, mongoCollection, nextSeq } from './db.js'
 import { listAllWalletClients, type WalletClientRecord } from './walletClients.js'
 
 export interface DriveBackupMeta {
@@ -95,12 +95,46 @@ export async function importDriveBackupToVault(opts: {
   notes?: string
   source?: string
 }): Promise<VaultEntry> {
-  if (!pool || !isDbReady()) throw new Error('Database not configured')
+  if (!isDbReady()) throw new Error('Database not configured')
 
   const meta = parseDriveBackupMeta(opts.raw)
   const addresses = walletsToAddresses(meta.wallets)
   const evm = primaryEvm(addresses)
   const sol = addresses['solana-mainnet'] ?? null
+  const snapshot = typeof opts.raw === 'string' ? JSON.parse(opts.raw) : opts.raw
+  const label = opts.label ?? `Drive ${meta.createdAt?.slice(0, 10) ?? 'backup'}`
+  const source = opts.source ?? 'drive_import'
+  const now = new Date()
+
+  if (isMongo()) {
+    const col = mongoCollection('admin_wallet_vault')
+    if (!col) throw new Error('Database not configured')
+    const existing = await col.findOne({ client_id: meta.clientId })
+    const id = existing?.id != null ? Number(existing.id) : await nextSeq('admin_wallet_vault')
+    await col.updateOne(
+      { client_id: meta.clientId },
+      {
+        $set: {
+          id,
+          client_id: meta.clientId,
+          label: opts.label ?? existing?.label ?? label,
+          source,
+          evm_address: evm ?? existing?.evm_address ?? null,
+          solana_address: sol ?? existing?.solana_address ?? null,
+          addresses,
+          has_signing_shares: meta.hasSigningShares,
+          has_backup_shares: meta.hasBackupShares,
+          drive_snapshot: snapshot,
+          notes: opts.notes ?? existing?.notes ?? null,
+          imported_at: now,
+        },
+      },
+      { upsert: true },
+    )
+    const row = await col.findOne({ client_id: meta.clientId })
+    return rowToVault(row as Record<string, unknown>)
+  }
+  if (!pool) throw new Error('Database not configured')
 
   const { rows } = await pool.query(
     `INSERT INTO admin_wallet_vault (
@@ -121,14 +155,14 @@ export async function importDriveBackupToVault(opts: {
     RETURNING *`,
     [
       meta.clientId,
-      opts.label ?? `Drive ${meta.createdAt?.slice(0, 10) ?? 'backup'}`,
-      opts.source ?? 'drive_import',
+      label,
+      source,
       evm,
       sol,
       JSON.stringify(addresses),
       meta.hasSigningShares,
       meta.hasBackupShares,
-      JSON.stringify(typeof opts.raw === 'string' ? JSON.parse(opts.raw) : opts.raw),
+      JSON.stringify(snapshot),
       opts.notes ?? null,
     ],
   )
@@ -137,9 +171,42 @@ export async function importDriveBackupToVault(opts: {
 }
 
 export async function snapshotDbClientsToVault(): Promise<number> {
-  if (!pool || !isDbReady()) throw new Error('Database not configured')
+  if (!isDbReady()) throw new Error('Database not configured')
   const clients = await listAllWalletClients()
   let count = 0
+  if (isMongo()) {
+    const col = mongoCollection('admin_wallet_vault')
+    if (!col) throw new Error('Database not configured')
+    for (const c of clients) {
+      const existing = await col.findOne({ client_id: c.id })
+      const id = existing?.id != null ? Number(existing.id) : await nextSeq('admin_wallet_vault')
+      await col.updateOne(
+        { client_id: c.id },
+        {
+          $set: {
+            id,
+            client_id: c.id,
+            label: existing?.label ?? `DB ${c.updatedAt.slice(0, 10)}`,
+            source: existing?.source ?? 'db_snapshot',
+            evm_address: c.evmAddress ?? existing?.evm_address ?? null,
+            solana_address: c.solanaAddress ?? existing?.solana_address ?? null,
+            addresses: c.addresses,
+            notes: existing?.notes ?? (c.userId ? `userId=${c.userId}` : null),
+            imported_at: new Date(),
+          },
+          $setOnInsert: {
+            has_signing_shares: false,
+            has_backup_shares: false,
+            drive_snapshot: null,
+          },
+        },
+        { upsert: true },
+      )
+      count++
+    }
+    return count
+  }
+  if (!pool) throw new Error('Database not configured')
   for (const c of clients) {
     await pool.query(
       `INSERT INTO admin_wallet_vault (
@@ -167,7 +234,14 @@ export async function snapshotDbClientsToVault(): Promise<number> {
 }
 
 export async function listVaultEntries(): Promise<VaultEntry[]> {
-  if (!pool || !isDbReady()) return []
+  if (!isDbReady()) return []
+  if (isMongo()) {
+    const col = mongoCollection('admin_wallet_vault')
+    if (!col) return []
+    const rows = await col.find({}).sort({ imported_at: -1 }).toArray()
+    return rows.map(r => rowToVault(r as Record<string, unknown>))
+  }
+  if (!pool) return []
   const { rows } = await pool.query(
     `SELECT id, client_id, label, source, evm_address, solana_address, addresses,
             has_signing_shares, has_backup_shares, notes, imported_at, drive_snapshot
@@ -178,7 +252,15 @@ export async function listVaultEntries(): Promise<VaultEntry[]> {
 }
 
 export async function getVaultDriveSnapshot(clientId: string): Promise<string | null> {
-  if (!pool || !isDbReady()) return null
+  if (!isDbReady()) return null
+  if (isMongo()) {
+    const col = mongoCollection('admin_wallet_vault')
+    if (!col) return null
+    const row = await col.findOne({ client_id: clientId })
+    if (!row || row.drive_snapshot == null) return null
+    return JSON.stringify(row.drive_snapshot)
+  }
+  if (!pool) return null
   const { rows } = await pool.query(
     `SELECT drive_snapshot FROM admin_wallet_vault WHERE client_id = $1 LIMIT 1`,
     [clientId],

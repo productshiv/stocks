@@ -1,4 +1,4 @@
-import { pool, isDbReady } from './db.js'
+import { pool, isDbReady, isMongo, mongoCollection, nextSeq } from './db.js'
 
 /**
  * Persisted activity ledger — a durable record of every trade, commission, and transfer.
@@ -43,6 +43,7 @@ export interface ActivityDraft {
 }
 
 export async function initActivityTable(): Promise<void> {
+  if (isMongo()) return // indexes in db.ts
   if (!pool) return
   await pool.query(`
     CREATE TABLE IF NOT EXISTS activity_events (
@@ -110,8 +111,32 @@ function rowToEvent(row: ActivityRow): ActivityEvent {
  * trade). Returns the new row id, or null when the DB is unavailable or the insert fails.
  */
 export async function recordActivity(draft: ActivityDraft): Promise<number | null> {
-  if (!isDbReady() || !pool) return null
+  if (!isDbReady()) return null
   try {
+    if (isMongo()) {
+      const col = mongoCollection('activity_events')
+      if (!col) return null
+      const id = await nextSeq('activity_events')
+      await col.insertOne({
+        id,
+        wallet_address: draft.walletAddress.toLowerCase().startsWith('0x')
+          ? draft.walletAddress.toLowerCase()
+          : draft.walletAddress,
+        user_id: draft.userId ?? null,
+        chain: draft.chain,
+        type: draft.type,
+        status: draft.status ?? 'confirmed',
+        symbol: draft.symbol ?? null,
+        token_contract: draft.tokenContract ?? null,
+        amount: draft.amount ?? null,
+        usd_value: draft.usdValue ?? null,
+        tx_hash: draft.txHash ?? null,
+        meta: draft.meta ?? null,
+        created_at: new Date(),
+      })
+      return id
+    }
+    if (!pool) return null
     const { rows } = await pool.query<{ id: number }>(
       `INSERT INTO activity_events
         (wallet_address, user_id, chain, type, status, symbol, token_contract, amount, usd_value, tx_hash, meta)
@@ -143,8 +168,21 @@ export async function updateActivity(
   id: number,
   patch: { status?: ActivityStatus; txHash?: string | null; amount?: string | null; usdValue?: string | null },
 ): Promise<void> {
-  if (!isDbReady() || !pool) return
+  if (!isDbReady()) return
   try {
+    if (isMongo()) {
+      const col = mongoCollection('activity_events')
+      if (!col) return
+      const $set: Record<string, unknown> = {}
+      if (patch.status != null) $set.status = patch.status
+      if (patch.txHash !== undefined) $set.tx_hash = patch.txHash
+      if (patch.amount !== undefined) $set.amount = patch.amount
+      if (patch.usdValue !== undefined) $set.usd_value = patch.usdValue
+      if (Object.keys($set).length === 0) return
+      await col.updateOne({ id }, { $set })
+      return
+    }
+    if (!pool) return
     await pool.query(
       `UPDATE activity_events
        SET status = COALESCE($2, status),
@@ -161,7 +199,15 @@ export async function updateActivity(
 
 /** Recent activity for a single wallet (user Activity tab). */
 export async function fetchActivityByWallet(walletAddress: string, limit = 50): Promise<ActivityEvent[]> {
-  if (!isDbReady() || !pool) return []
+  if (!isDbReady()) return []
+  const addr = walletAddress.startsWith('0x') ? walletAddress.toLowerCase() : walletAddress
+  if (isMongo()) {
+    const col = mongoCollection('activity_events')
+    if (!col) return []
+    const rows = await col.find({ wallet_address: addr }).sort({ created_at: -1 }).limit(limit).toArray()
+    return rows.map(r => rowToEvent(r as unknown as ActivityRow))
+  }
+  if (!pool) return []
   const { rows } = await pool.query<ActivityRow>(
     `SELECT * FROM activity_events
      WHERE LOWER(wallet_address) = LOWER($1)
@@ -174,8 +220,16 @@ export async function fetchActivityByWallet(walletAddress: string, limit = 50): 
 
 /** Recent activity across all users, optionally filtered by type (admin Activity tab). */
 export async function fetchAllActivity(opts: { type?: ActivityType; limit?: number } = {}): Promise<ActivityEvent[]> {
-  if (!isDbReady() || !pool) return []
+  if (!isDbReady()) return []
   const limit = opts.limit ?? 100
+  if (isMongo()) {
+    const col = mongoCollection('activity_events')
+    if (!col) return []
+    const filter = opts.type ? { type: opts.type } : {}
+    const rows = await col.find(filter).sort({ created_at: -1 }).limit(limit).toArray()
+    return rows.map(r => rowToEvent(r as unknown as ActivityRow))
+  }
+  if (!pool) return []
   if (opts.type) {
     const { rows } = await pool.query<ActivityRow>(
       `SELECT * FROM activity_events WHERE type = $1 ORDER BY created_at DESC LIMIT $2`,
@@ -192,7 +246,37 @@ export async function fetchAllActivity(opts: { type?: ActivityType; limit?: numb
 
 /** Aggregate commission totals per chain (admin summary). */
 export async function fetchCommissionSummary(): Promise<{ chain: string; count: number; totalUsd: string }[]> {
-  if (!isDbReady() || !pool) return []
+  if (!isDbReady()) return []
+  if (isMongo()) {
+    const col = mongoCollection('activity_events')
+    if (!col) return []
+    const rows = await col.aggregate<{ _id: string; count: number; total_usd: number }>([
+      { $match: { type: 'commission', status: 'confirmed' } },
+      {
+        $group: {
+          _id: '$chain',
+          count: { $sum: 1 },
+          total_usd: {
+            $sum: {
+              $convert: {
+                input: '$usd_value',
+                to: 'double',
+                onError: 0,
+                onNull: 0,
+              },
+            },
+          },
+        },
+      },
+      { $sort: { total_usd: -1 } },
+    ]).toArray()
+    return rows.map(r => ({
+      chain: r._id,
+      count: r.count,
+      totalUsd: String(r.total_usd ?? 0),
+    }))
+  }
+  if (!pool) return []
   const { rows } = await pool.query<{ chain: string; count: string; total_usd: string | null }>(
     `SELECT chain, COUNT(*)::text AS count,
             COALESCE(SUM(NULLIF(usd_value, '')::numeric), 0)::text AS total_usd

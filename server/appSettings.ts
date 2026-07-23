@@ -1,7 +1,7 @@
-import { pool, isDbReady } from './db.js'
+import { pool, isDbReady, isMongo, mongoCollection } from './db.js'
 
 /**
- * App-wide, admin-controlled settings persisted in Postgres and cached in-memory.
+ * App-wide, admin-controlled settings persisted in Postgres/Mongo and cached in-memory.
  * The primary setting is `active_chain` — the chain the whole app trades / withdraws /
  * bridges to. Changing it in Admin propagates to every user (server reads the cache
  * per-request; the frontend fetches it from /api/config on load).
@@ -65,8 +65,9 @@ export function isSupportedActiveChain(chain: string): chain is ActiveChain {
   return (SUPPORTED_ACTIVE_CHAINS as readonly string[]).includes(chain)
 }
 
-/** Create the settings table (called from initDb). */
+/** Create the settings table / indexes (called from initDb). */
 export async function initAppSettingsTable(): Promise<void> {
+  if (isMongo()) return // indexes created in db.ts
   if (!pool) return
   await pool.query(`
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -79,6 +80,12 @@ export async function initAppSettingsTable(): Promise<void> {
 }
 
 async function readSetting(key: string): Promise<string | null> {
+  if (isMongo()) {
+    const col = mongoCollection<{ key: string; value: string }>('app_settings')
+    if (!col) return null
+    const row = await col.findOne({ key })
+    return row?.value ?? null
+  }
   if (!pool) return null
   const { rows } = await pool.query<{ value: string }>(
     'SELECT value FROM app_settings WHERE key = $1',
@@ -88,6 +95,16 @@ async function readSetting(key: string): Promise<string | null> {
 }
 
 async function writeSetting(key: string, value: string, updatedBy?: string | null): Promise<void> {
+  if (isMongo()) {
+    const col = mongoCollection('app_settings')
+    if (!col) return
+    await col.updateOne(
+      { key },
+      { $set: { key, value, updated_by: updatedBy ?? null, updated_at: new Date() } },
+      { upsert: true },
+    )
+    return
+  }
   if (!pool) return
   await pool.query(
     `INSERT INTO app_settings (key, value, updated_by, updated_at)

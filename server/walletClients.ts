@@ -1,4 +1,4 @@
-import { pool, isDbReady } from './db.js'
+import { pool, isDbReady, isMongo, mongoCollection } from './db.js'
 
 export interface WalletClientRecord {
   id: string
@@ -50,12 +50,40 @@ export async function upsertWalletClient(record: {
   addresses?: Record<string, string>
   sharesConfirmed?: boolean
 }): Promise<void> {
-  if (!pool || !isDbReady()) return
+  if (!isDbReady()) return
 
   const addresses = record.addresses ?? {}
   const evm = primaryEvmAddress(addresses)
   const sol = primarySolanaAddress(addresses)
+  const now = new Date()
 
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return
+    const existing = await col.findOne({ client_id: record.id })
+    const mergedAddresses = Object.keys(addresses).length === 0 && existing
+      ? (existing.addresses as Record<string, string> ?? {})
+      : addresses
+    await col.updateOne(
+      { client_id: record.id },
+      {
+        $set: {
+          client_id: record.id,
+          client_api_key: record.clientApiKey ?? existing?.client_api_key ?? null,
+          user_id: record.userId ?? existing?.user_id ?? null,
+          evm_address: evm ?? existing?.evm_address ?? null,
+          solana_address: sol ?? existing?.solana_address ?? null,
+          addresses: mergedAddresses,
+          shares_confirmed: Boolean(existing?.shares_confirmed) || Boolean(record.sharesConfirmed),
+          updated_at: now,
+        },
+        $setOnInsert: { created_at: now, activated_at: null },
+      },
+      { upsert: true },
+    )
+    return
+  }
+  if (!pool) return
   await pool.query(
     `INSERT INTO wallet_clients (
       client_id, client_api_key, user_id, evm_address, solana_address,
@@ -85,7 +113,14 @@ export async function upsertWalletClient(record: {
 }
 
 export async function fetchWalletClient(clientId: string): Promise<WalletClientRecord | null> {
-  if (!pool || !isDbReady()) return null
+  if (!isDbReady()) return null
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return null
+    const row = await col.findOne({ client_id: clientId })
+    return row ? rowToRecord(row as Record<string, unknown>) : null
+  }
+  if (!pool) return null
   const { rows } = await pool.query(
     `SELECT * FROM wallet_clients WHERE client_id = $1 LIMIT 1`,
     [clientId],
@@ -95,7 +130,15 @@ export async function fetchWalletClient(clientId: string): Promise<WalletClientR
 }
 
 export async function fetchWalletClientByEvm(evmAddress: string): Promise<WalletClientRecord | null> {
-  if (!pool || !isDbReady()) return null
+  if (!isDbReady()) return null
+  const addr = evmAddress.toLowerCase()
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return null
+    const row = await col.findOne({ evm_address: addr })
+    return row ? rowToRecord(row as Record<string, unknown>) : null
+  }
+  if (!pool) return null
   const { rows } = await pool.query(
     `SELECT * FROM wallet_clients WHERE LOWER(evm_address) = LOWER($1) LIMIT 1`,
     [evmAddress],
@@ -106,7 +149,19 @@ export async function fetchWalletClientByEvm(evmAddress: string): Promise<Wallet
 
 /** Client IDs we intentionally track (logged-in user or provisioned with API key). */
 export async function listTrackedWalletClientIds(): Promise<string[]> {
-  if (!pool || !isDbReady()) return []
+  if (!isDbReady()) return []
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return []
+    const rows = await col.find({
+      $or: [
+        { user_id: { $exists: true, $nin: [null, ''] } },
+        { client_api_key: { $exists: true, $nin: [null, ''] } },
+      ],
+    }).project({ client_id: 1 }).toArray()
+    return rows.map(r => String(r.client_id))
+  }
+  if (!pool) return []
   const { rows } = await pool.query(
     `SELECT client_id FROM wallet_clients
      WHERE user_id IS NOT NULL OR client_api_key IS NOT NULL`,
@@ -119,7 +174,37 @@ export async function listTrackedWalletClientIds(): Promise<string[]> {
  * Safe — real wallets are re-fetched on demand via Tatum getClient when users sign in.
  */
 export async function pruneInactiveWalletClients(): Promise<number> {
-  if (!pool || !isDbReady()) return 0
+  if (!isDbReady()) return 0
+  if (isMongo()) {
+    const clients = mongoCollection('wallet_clients')
+    const notifs = mongoCollection('wallet_notifications')
+    const deposits = mongoCollection('deposit_actions')
+    if (!clients || !notifs || !deposits) return 0
+    const candidates = await clients.find({
+      $and: [
+        { $or: [{ user_id: null }, { user_id: { $exists: false } }] },
+        { $or: [{ client_api_key: null }, { client_api_key: { $exists: false } }] },
+      ],
+    }).toArray()
+    let deleted = 0
+    for (const wc of candidates) {
+      const evm = wc.evm_address ? String(wc.evm_address).toLowerCase() : ''
+      const sol = wc.solana_address ? String(wc.solana_address) : ''
+      const addrs = [evm, sol].filter(Boolean)
+      if (addrs.length) {
+        const hasNotif = await notifs.findOne({ address: { $in: addrs } })
+        if (hasNotif) continue
+      }
+      if (evm) {
+        const hasDeposit = await deposits.findOne({ evm_address: evm })
+        if (hasDeposit) continue
+      }
+      await clients.deleteOne({ client_id: wc.client_id })
+      deleted++
+    }
+    return deleted
+  }
+  if (!pool) return 0
   const result = await pool.query(`
     DELETE FROM wallet_clients wc
     WHERE wc.user_id IS NULL
@@ -140,7 +225,14 @@ export async function pruneInactiveWalletClients(): Promise<number> {
 }
 
 export async function fetchWalletClientByUser(userId: string): Promise<WalletClientRecord | null> {
-  if (!pool || !isDbReady()) return null
+  if (!isDbReady()) return null
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return null
+    const row = await col.find({ user_id: userId }).sort({ updated_at: -1 }).limit(1).next()
+    return row ? rowToRecord(row as Record<string, unknown>) : null
+  }
+  if (!pool) return null
   const { rows } = await pool.query(
     `SELECT * FROM wallet_clients WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1`,
     [userId],
@@ -155,7 +247,15 @@ export async function fetchWalletClientByUser(userId: string): Promise<WalletCli
  * does not flip-flop when older devices rehydrate.
  */
 export async function markWalletActive(clientId: string): Promise<void> {
-  if (!pool || !isDbReady()) return
+  if (!isDbReady()) return
+  const now = new Date()
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return
+    await col.updateOne({ client_id: clientId }, { $set: { activated_at: now, updated_at: now } })
+    return
+  }
+  if (!pool) return
   await pool.query(
     `UPDATE wallet_clients SET activated_at = NOW(), updated_at = NOW() WHERE client_id = $1`,
     [clientId],
@@ -164,7 +264,17 @@ export async function markWalletActive(clientId: string): Promise<void> {
 
 /** The user's active (most-recently-activated) wallet, ignoring background rehydrate churn. */
 export async function fetchActiveWalletByUser(userId: string): Promise<WalletClientRecord | null> {
-  if (!pool || !isDbReady()) return null
+  if (!isDbReady()) return null
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return null
+    const row = await col.find({
+      user_id: userId,
+      activated_at: { $ne: null },
+    }).sort({ activated_at: -1 }).limit(1).next()
+    return row ? rowToRecord(row as Record<string, unknown>) : null
+  }
+  if (!pool) return null
   const { rows } = await pool.query(
     `SELECT * FROM wallet_clients
      WHERE user_id = $1 AND activated_at IS NOT NULL
@@ -176,13 +286,27 @@ export async function fetchActiveWalletByUser(userId: string): Promise<WalletCli
 }
 
 export async function deleteAllWalletClients(): Promise<number> {
-  if (!pool || !isDbReady()) return 0
+  if (!isDbReady()) return 0
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return 0
+    const result = await col.deleteMany({})
+    return result.deletedCount ?? 0
+  }
+  if (!pool) return 0
   const result = await pool.query(`DELETE FROM wallet_clients`)
   return result.rowCount ?? 0
 }
 
 export async function listAllWalletClients(): Promise<WalletClientRecord[]> {
-  if (!pool || !isDbReady()) return []
+  if (!isDbReady()) return []
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return []
+    const rows = await col.find({}).sort({ updated_at: -1 }).toArray()
+    return rows.map(r => rowToRecord(r as Record<string, unknown>))
+  }
+  if (!pool) return []
   const { rows } = await pool.query(
     `SELECT * FROM wallet_clients ORDER BY updated_at DESC`,
   )
@@ -190,12 +314,23 @@ export async function listAllWalletClients(): Promise<WalletClientRecord[]> {
 }
 
 export async function completeAllDepositActions(): Promise<number> {
-  if (!pool || !isDbReady()) return 0
+  if (!isDbReady()) return 0
+  if (isMongo()) {
+    const col = mongoCollection('deposit_actions')
+    if (!col) return 0
+    const result = await col.updateMany(
+      { status: { $ne: 'completed' } },
+      { $set: { status: 'completed', updated_at: new Date() } },
+    )
+    return result.modifiedCount ?? 0
+  }
+  if (!pool) return 0
   const result = await pool.query(
     `UPDATE deposit_actions SET status = 'completed', updated_at = NOW() WHERE status != 'completed'`,
   )
   return result.rowCount ?? 0
 }
+
 export async function updateWalletClientMeta(
   clientId: string,
   updates: {
@@ -204,12 +339,25 @@ export async function updateWalletClientMeta(
     sharesConfirmed?: boolean
   },
 ): Promise<void> {
-  if (!pool || !isDbReady()) return
+  if (!isDbReady()) return
 
   const addresses = updates.addresses
   const evm = addresses ? primaryEvmAddress(addresses) : null
   const sol = addresses ? primarySolanaAddress(addresses) : null
 
+  if (isMongo()) {
+    const col = mongoCollection('wallet_clients')
+    if (!col) return
+    const $set: Record<string, unknown> = { updated_at: new Date() }
+    if (updates.userId !== undefined) $set.user_id = updates.userId
+    if (evm) $set.evm_address = evm
+    if (sol) $set.solana_address = sol
+    if (addresses) $set.addresses = addresses
+    if (updates.sharesConfirmed !== undefined) $set.shares_confirmed = updates.sharesConfirmed
+    await col.updateOne({ client_id: clientId }, { $set })
+    return
+  }
+  if (!pool) return
   await pool.query(
     `UPDATE wallet_clients SET
       user_id = COALESCE($2, user_id),

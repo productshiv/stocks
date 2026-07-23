@@ -1,4 +1,4 @@
-import { pool, isDbReady } from './db.js'
+import { pool, isDbReady, isMongo, mongoCollection } from './db.js'
 import type { StoredNotification } from './notificationStore.js'
 
 function rowToNotification(row: Record<string, unknown>): StoredNotification {
@@ -19,11 +19,42 @@ function rowToNotification(row: Record<string, unknown>): StoredNotification {
   }
 }
 
+function normalizeAddrs(addresses: string[]): string[] {
+  return addresses.map(a => (a.startsWith('0x') ? a.toLowerCase() : a))
+}
+
 export async function persistNotification(
   n: Omit<StoredNotification, 'id' | 'read' | 'createdAt'> & { id: string; read: boolean; createdAt: string },
 ): Promise<void> {
-  if (!pool || !isDbReady()) return
+  if (!isDbReady()) return
   const addr = n.address.startsWith('0x') ? n.address.toLowerCase() : n.address
+  if (isMongo()) {
+    const col = mongoCollection('wallet_notifications')
+    if (!col) return
+    await col.updateOne(
+      { id: n.id },
+      {
+        $setOnInsert: {
+          id: n.id,
+          address: addr,
+          kind: n.kind,
+          title: n.title,
+          message: n.message,
+          symbol: n.symbol,
+          amount: n.amount,
+          amount_raw: n.amountRaw,
+          tx_id: n.txId,
+          chain: n.chain,
+          contract_address: n.contractAddress,
+          read: n.read,
+          created_at: new Date(n.createdAt),
+        },
+      },
+      { upsert: true },
+    )
+    return
+  }
+  if (!pool) return
   await pool.query(
     `INSERT INTO wallet_notifications (
       id, address, kind, title, message, symbol, amount, amount_raw, tx_id, chain, contract_address, read, created_at
@@ -37,8 +68,17 @@ export async function persistNotification(
 }
 
 export async function listNotifications(addresses: string[], since?: string): Promise<StoredNotification[]> {
-  if (!pool || !isDbReady()) return []
-  const normalized = addresses.map(a => (a.startsWith('0x') ? a.toLowerCase() : a))
+  if (!isDbReady()) return []
+  const normalized = normalizeAddrs(addresses)
+  if (isMongo()) {
+    const col = mongoCollection('wallet_notifications')
+    if (!col) return []
+    const filter: Record<string, unknown> = { address: { $in: normalized } }
+    if (since) filter.created_at = { $gt: new Date(since) }
+    const rows = await col.find(filter).sort({ created_at: -1 }).limit(50).toArray()
+    return rows.map(r => rowToNotification(r as Record<string, unknown>))
+  }
+  if (!pool) return []
   const params: unknown[] = [normalized]
   let sinceClause = ''
   if (since) {
@@ -56,8 +96,17 @@ export async function listNotifications(addresses: string[], since?: string): Pr
 }
 
 export async function markNotificationsReadDb(addresses: string[], ids?: string[]): Promise<void> {
-  if (!pool || !isDbReady()) return
-  const normalized = addresses.map(a => (a.startsWith('0x') ? a.toLowerCase() : a))
+  if (!isDbReady()) return
+  const normalized = normalizeAddrs(addresses)
+  if (isMongo()) {
+    const col = mongoCollection('wallet_notifications')
+    if (!col) return
+    const filter: Record<string, unknown> = { address: { $in: normalized } }
+    if (ids?.length) filter.id = { $in: ids }
+    await col.updateMany(filter, { $set: { read: true } })
+    return
+  }
+  if (!pool) return
   if (ids?.length) {
     await pool.query(
       `UPDATE wallet_notifications SET read = true
@@ -73,8 +122,14 @@ export async function markNotificationsReadDb(addresses: string[], ids?: string[
 }
 
 export async function unreadCountDb(addresses: string[]): Promise<number> {
-  if (!pool || !isDbReady()) return 0
-  const normalized = addresses.map(a => (a.startsWith('0x') ? a.toLowerCase() : a))
+  if (!isDbReady()) return 0
+  const normalized = normalizeAddrs(addresses)
+  if (isMongo()) {
+    const col = mongoCollection('wallet_notifications')
+    if (!col) return 0
+    return col.countDocuments({ address: { $in: normalized }, read: false })
+  }
+  if (!pool) return 0
   const { rows } = await pool.query(
     `SELECT COUNT(*)::int AS c FROM wallet_notifications
      WHERE LOWER(address) = ANY($1::text[]) AND read = false`,

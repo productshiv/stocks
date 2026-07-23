@@ -122,16 +122,12 @@ const AA_VERIFIED_CLIENT_KEY = 'tatum_aa_verified_client'
 const BACKED_UP_CLIENT_KEY = 'tatum_wallet_backed_up_client'
 const GOOGLE_ACCESS_TOKEN_KEY = 'tatum_google_access_token'
 /**
- * Bump when existing users must see the upgrade modal. v3 = multi-chain AA upgrade
- * (fresh AA wallet, both EVM secp256k1 + Solana ed25519 shares backed up to Drive).
- * Non-destructive: previous Drive backups are kept as timestamped files.
+ * Local dismiss / ack for a *real* AA upgrade prompt (needsRecreate from Tatum).
+ * Not a product-announcement gate — already-AA wallets must never be forced through
+ * Upgrade just because this key is missing (e.g. cleared site data).
  */
 const WALLET_GATE_VERSION = 3
 const WALLET_GATE_KEY = 'tatum_wallet_gate_v'
-
-function hasPassedWalletGate(): boolean {
-  return localStorage.getItem(WALLET_GATE_KEY) === String(WALLET_GATE_VERSION)
-}
 
 function markWalletGatePassed(): void {
   localStorage.setItem(WALLET_GATE_KEY, String(WALLET_GATE_VERSION))
@@ -143,7 +139,7 @@ function resolveInitialWalletStatus(): WalletStatus {
     const wallets = JSON.parse(localStorage.getItem(WALLETS_KEY) ?? 'null') as ProvisionedWallet[] ?? []
     if (!user) return 'idle'
     if (wallets.length === 0) return 'checking'
-    if (!hasPassedWalletGate()) return 'needs-recreate'
+    // Trust locked wallets; aa-check effect opens Upgrade only when Tatum says non-AA.
     return 'ready'
   } catch {
     return 'idle'
@@ -388,6 +384,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         if (data.uncertain) return
         if (data.isAccountAbstracted) {
           localStorage.setItem(AA_VERIFIED_CLIENT_KEY, walletBackup.clientId)
+          markWalletGatePassed()
           // Bootstrap the canonical-wallet pointer: an AA-verified wallet is the upgraded
           // one, so stamp it active. Legacy (non-AA) wallets never reach here, so this
           // elects the upgraded wallet without flip-flopping between devices.
@@ -402,7 +399,6 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         }
         if (data.needsRecreate) {
           localStorage.removeItem(AA_VERIFIED_CLIENT_KEY)
-          markWalletGatePassed()
           setWalletStatus('needs-recreate')
           setWalletError(
             'Your wallet predates gasless mode (account abstraction). Upgrade to trade on Ethereum — export or withdraw funds from your old address first.',
@@ -412,18 +408,6 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       .catch(() => {})
     return () => { cancelled = true }
   }, [walletStatus, walletBackup?.clientId, user?.sub])
-
-  // Ethereum pivot: prompt returning users who still have a cached session.
-  useEffect(() => {
-    if (walletStatus !== 'needs-recreate' || walletError) return
-    if (!hasPassedWalletGate()) {
-      setWalletError(
-        'We\'ve upgraded to gasless multi-chain wallets (Ethereum, Solana & BNB Chain). '
-        + 'Upgrade now for a fresh account-abstraction wallet backed up to your Google Drive, '
-        + 'or keep your current wallet if funds are already there.',
-      )
-    }
-  }, [walletStatus, walletError])
 
   // ── Google sign-in callback ────────────────────────────────────────────────
   const handleGoogleSuccess = useCallback(async (tokenResponse: { access_token: string }) => {
@@ -822,6 +806,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         }>(aaRes, '/api/wallet/aa-check')
         if (aaData.isAccountAbstracted) {
           localStorage.setItem(AA_VERIFIED_CLIENT_KEY, pendingBackup.clientId)
+          markWalletGatePassed()
         } else if (aaData.needsRecreate) {
           aaNeedsRecreate = true
           localStorage.removeItem(AA_VERIFIED_CLIENT_KEY)
@@ -830,22 +815,15 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         // Non-fatal — post-restore effect will re-check
       }
 
+      // Only prompt Upgrade when Tatum reports a non-AA (legacy) wallet.
+      // Already-AA restores go straight to ready — do not re-nag from a wiped local gate.
       if (aaNeedsRecreate) {
-        markWalletGatePassed()
         setWalletStatus('needs-recreate')
         setWalletError(
           'Your wallet predates gasless mode (account abstraction). Upgrade to trade on Ethereum — export or withdraw funds from your old address first.',
         )
       } else {
         setWalletStatus('ready')
-        if (!hasPassedWalletGate()) {
-          setWalletStatus('needs-recreate')
-          setWalletError(
-            'We\'ve upgraded to gasless multi-chain wallets (Ethereum, Solana & BNB Chain). '
-            + 'Upgrade now for a fresh account-abstraction wallet backed up to your Google Drive, '
-            + 'or keep your current wallet if funds are already there.',
-          )
-        }
       }
 
       try {

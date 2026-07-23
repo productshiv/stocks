@@ -3,6 +3,7 @@ import cors from 'cors'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import './loadEnv.js'
 import { TatumWalletsSdk, WalletChain } from '@tatumio/wallet-sdk'
 import { z } from 'zod'
 import { walletStore } from './walletStore.js'
@@ -48,7 +49,7 @@ import {
   underlyingTicker,
   isTokenizedStockSector,
 } from './tradableCatalog.js'
-import { initDb, isDbReady } from './db.js'
+import { initDb, isDbReady, getDbBackend } from './db.js'
 import { listWatchlist, addWatchlistItem, removeWatchlistItem } from './watchlist.js'
 import { EVM_DEPOSIT_CHAIN_IDS, PORTFOLIO_EVM_CHAINS, SOLANA_MAINNET } from './chains.js'
 import {
@@ -94,23 +95,6 @@ import {
 import { getMarketsSnapshot, startMarketRefreshLoop } from './marketRefresh.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-
-// ── Env loader (no dotenv dep) ─────────────────────────────────────────────
-function loadEnv() {
-  try {
-    const raw = readFileSync(resolve(__dirname, '../.env.local'), 'utf8')
-    for (const line of raw.split('\n')) {
-      const stripped = line.trim()
-      if (!stripped || stripped.startsWith('#')) continue
-      const eq = stripped.indexOf('=')
-      if (eq < 0) continue
-      const key = stripped.slice(0, eq).trim()
-      const value = stripped.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '')
-      if (key && !(key in process.env)) process.env[key] = value
-    }
-  } catch {}
-}
-loadEnv()
 
 const TATUM_API_KEY = process.env.TATUM_API_KEY ?? ''
 const TATUM_BASE = 'https://api.tatum.io'
@@ -481,6 +465,7 @@ app.get('/api/health', (_req, res) => {
     webhookConfigured: Boolean(WEBHOOK_PUBLIC_URL),
     webhookHmacEnabled: Boolean(WEBHOOK_HMAC_SECRET),
     watchlistDb: isDbReady(),
+    dbBackend: getDbBackend(),
   })
 })
 

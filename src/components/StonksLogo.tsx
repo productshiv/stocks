@@ -1,49 +1,41 @@
-import { useTheme } from '../contexts/ThemeContext'
 import { BRAND_NAME, LOGO } from '../lib/brand'
 
 interface StonksLogoProps {
   className?: string
-  /** full = stacked image; compact = icon + wordmark for nav bars */
+  /** full = mark + name; compact = mark only */
   variant?: 'full' | 'compact'
   size?: 'sm' | 'md' | 'lg'
 }
 
-export default function StonksLogo({ className = '', variant = 'full', size = 'sm' }: StonksLogoProps) {
-  const { theme } = useTheme()
-  const isLight = theme === 'light'
-  const src = isLight ? LOGO.light : LOGO.dark
-  const markSrc = isLight ? LOGO.markLight : LOGO.markDark
+const FULL_HEIGHT = {
+  sm: 'h-8',
+  md: 'h-9',
+  lg: 'h-10',
+} as const
 
+const MARK_SIZE = {
+  sm: 'h-8 w-8',
+  md: 'h-9 w-9',
+  lg: 'h-10 w-10',
+} as const
+
+export default function StonksLogo({ className = '', variant = 'full', size = 'sm' }: StonksLogoProps) {
   if (variant === 'compact') {
-    const icon = size === 'lg' ? 'h-12 w-12' : size === 'md' ? 'h-9 w-9' : 'h-8 w-8'
-    const text = size === 'lg' ? 'text-2xl' : size === 'md' ? 'text-lg' : 'text-base'
-    const gap = size === 'lg' ? 'gap-2' : 'gap-2.5'
-    const wordmark = isLight
-      ? 'from-cyan-600 via-sky-600 to-violet-600'
-      : 'from-[#22d3ee] via-[#38bdf8] to-[#a855f7]'
     return (
-      <div className={`flex items-center ${gap} shrink-0 min-w-0 ${className}`}>
-        <img
-          src={markSrc}
-          alt=""
-          aria-hidden
-          className={`${icon} shrink-0 object-contain select-none`}
-          draggable={false}
-        />
-        <span
-          className={`font-display font-bold ${text} tracking-tight lowercase whitespace-nowrap bg-gradient-to-r ${wordmark} bg-clip-text text-transparent`}
-        >
-          stonks
-        </span>
-      </div>
+      <img
+        src={LOGO.mark}
+        alt={BRAND_NAME}
+        className={`${MARK_SIZE[size]} shrink-0 object-contain select-none ${className}`}
+        draggable={false}
+      />
     )
   }
 
   return (
     <img
-      src={src}
+      src={LOGO.full}
       alt={BRAND_NAME}
-      className={`w-[140px] h-auto object-contain object-left select-none ${className}`}
+      className={`${FULL_HEIGHT[size]} w-auto max-w-[160px] object-contain object-left select-none ${className}`}
       draggable={false}
     />
   )

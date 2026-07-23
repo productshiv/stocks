@@ -33,7 +33,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
       >
         <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-sheen to-transparent" />
         <span
-          className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full blur-2xl opacity-40 group-hover:opacity-70 transition-opacity"
+          className="pointer-events-none absolute -top-20 -right-12 w-44 h-44 rounded-full blur-3xl opacity-25 group-hover:opacity-40 transition-opacity"
           style={{ backgroundColor: color }}
         />
 
@@ -53,7 +53,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
               onClick={e => { e.stopPropagation(); void toggle(stock.symbol) }}
               className={`p-1.5 rounded-lg border transition-all ${
                 watched
-                  ? 'text-primary bg-primary-muted border-primary/30'
+                  ? 'text-primary bg-primary-muted border-primary/25'
                   : 'text-ink-muted border-transparent hover:text-primary hover:bg-primary-muted/50'
               }`}
               aria-label={watched ? 'Remove from watchlist' : 'Add to watchlist'}
@@ -81,7 +81,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
           <div>
             <p className="text-ink-muted text-[11px] uppercase tracking-wider mb-0.5">Price</p>
             {stock.price !== null ? (
-              <p className="text-ink-primary font-display font-bold text-xl tabular-nums">{formatUsd(stock.price)}</p>
+              <p className="text-ink-primary font-display font-semibold text-xl tabular-nums">{formatUsd(stock.price)}</p>
             ) : (
               <p className="text-ink-muted text-xl" title={stock.error ?? ''}>—</p>
             )}
@@ -90,7 +90,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
             <p className="text-ink-muted text-[11px] uppercase tracking-wider mb-0.5">24h</p>
             {change !== null ? (
               <span
-                className={`inline-flex items-center gap-1 font-mono text-sm font-semibold px-2 py-0.5 rounded-lg ${
+                className={`inline-flex items-center gap-1 font-mono text-sm font-medium px-2 py-0.5 rounded-md ${
                   isPositive ? 'text-gain bg-gain-muted' : 'text-loss bg-loss-muted'
                 }`}
               >
@@ -106,14 +106,14 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
           <button
             type="button"
             onClick={() => setSwapSide('buy')}
-            className="text-center text-sm font-semibold py-2 rounded-xl bg-gain/15 hover:bg-gain/25 text-gain border border-gain/30 transition-all"
+            className="text-center text-sm font-semibold py-2 rounded-lg bg-gain/20 hover:bg-gain/30 text-gain transition-colors"
           >
             Buy
           </button>
           <button
             type="button"
             onClick={() => setSwapSide('sell')}
-            className="text-center text-sm font-semibold py-2 rounded-xl bg-loss/10 hover:bg-loss/20 text-loss border border-loss/25 transition-all"
+            className="text-center text-sm font-semibold py-2 rounded-lg bg-loss/18 hover:bg-loss/28 text-loss transition-colors"
           >
             Sell
           </button>

@@ -34,11 +34,11 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     : []
 
   return (
-    <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-hairline bg-panel backdrop-blur-2xl">
+    <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 border-r border-hairline bg-surface/80 backdrop-blur-xl">
       {/* Logo — same h-14 as TopBar */}
       <div className="h-14 px-5 flex items-center border-b border-hairline shrink-0">
         <button type="button" onClick={() => onNavigate('home')} className="hover:opacity-90 transition-opacity">
-          <StonksLogo variant="compact" size="lg" />
+          <StonksLogo variant="full" size="lg" />
         </button>
       </div>
 
@@ -53,11 +53,11 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
       {/* Bottom cards */}
       <div className="p-3 space-y-3 shrink-0">
         <MarketStatus />
-        <div className="relative overflow-hidden rounded-xl p-4 bg-neon-violet text-white">
-          <span className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/20 blur-2xl" />
+        <div className="relative overflow-hidden rounded-xl p-4 bg-neon-violet/90 text-white">
+          <span className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/15 blur-2xl" />
           <p className="relative font-semibold text-sm font-display">Invite friends</p>
-          <p className="relative text-white/80 text-xs mt-0.5">Earn rewards</p>
-          <span className="absolute bottom-4 right-4 text-lg">→</span>
+          <p className="relative text-white/75 text-xs mt-0.5">Earn rewards</p>
+          <span className="absolute bottom-4 right-4 text-lg opacity-80">→</span>
         </div>
       </div>
     </aside>
@@ -78,14 +78,17 @@ function Section({ title, items, nav, onNavigate }: { title: string; items: Item
               type="button"
               disabled={soon}
               onClick={() => !soon && onNavigate(item.key)}
-              className={`group w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+              className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
                 active
-                  ? 'bg-primary-muted text-primary border border-primary/30'
+                  ? 'bg-primary-muted text-ink-primary'
                   : soon
-                    ? 'text-ink-dim cursor-not-allowed border border-transparent'
-                    : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover border border-transparent'
+                    ? 'text-ink-dim cursor-not-allowed'
+                    : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-hover'
               }`}
             >
+              {active && (
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
+              )}
               <span className={active ? 'text-primary' : 'text-ink-muted group-hover:text-ink-secondary'}>{item.icon}</span>
               <span className="flex-1 text-left">{item.label}</span>
               {soon && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-surface-muted text-ink-muted">Soon</span>}
@@ -118,7 +121,7 @@ function MarketStatus() {
   return (
     <div className="rounded-xl p-3 border border-hairline bg-panel-2">
       <div className="flex items-center gap-1.5">
-        <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-gain animate-pulse-dot shadow-glow-gain' : 'bg-ink-muted'}`} />
+        <span className={`w-1.5 h-1.5 rounded-full ${open ? 'bg-gain animate-pulse-dot' : 'bg-ink-muted'}`} />
         <span className="text-xs font-medium text-ink-primary">{open ? 'Market is Open' : 'Market Closed'}</span>
       </div>
       <p className="text-[11px] text-ink-muted mt-1 font-mono">

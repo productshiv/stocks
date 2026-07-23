@@ -41,7 +41,7 @@ export default function TopBar({
   }, [])
 
   return (
-    <header className="sticky top-0 z-40 border-b border-hairline bg-panel backdrop-blur-2xl">
+    <header className="sticky top-0 z-40 border-b border-hairline bg-surface/75 backdrop-blur-xl">
       <div className="px-4 h-14 flex items-center gap-3">
         <div className="flex lg:hidden items-center flex-shrink-0 min-w-0">
           <StonksLogo variant="compact" size="md" />
@@ -58,11 +58,11 @@ export default function TopBar({
               placeholder="Search stocks, ETFs, indices, crypto…"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full bg-surface-raised/70 border border-hairline rounded-full pl-9 pr-4 py-2 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15 transition-colors"
+              className="w-full bg-surface-raised/60 border border-hairline rounded-full pl-9 pr-4 py-2 text-sm text-ink-primary placeholder-ink-muted focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/10 transition-colors"
             />
           </div>
           <div className="hidden sm:flex items-center gap-1.5 flex-shrink-0 pr-1">
-            <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
+            <div className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot" />
             <span className="text-ink-muted text-caption whitespace-nowrap">Live</span>
           </div>
         </div>
@@ -71,7 +71,7 @@ export default function TopBar({
           {user && (
             <button
               onClick={onDeposit}
-              className="hidden sm:flex items-center gap-1.5 bg-neon-cyan text-[#04121A] font-semibold text-sm px-4 py-2 rounded-xl transition-all shadow-glow hover:brightness-110"
+              className="hidden sm:flex items-center gap-1.5 border border-hairline-strong text-ink-primary font-medium text-sm px-4 py-2 rounded-xl transition-all hover:bg-surface-hover hover:border-primary/35"
             >
               Add Money
             </button>

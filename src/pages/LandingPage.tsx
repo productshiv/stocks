@@ -55,13 +55,12 @@ export default function LandingPage() {
 
   return (
     <div className="relative min-h-screen bg-space flex flex-col overflow-hidden">
-      <div className="fixed inset-0 pointer-events-none bg-grid" />
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-40 left-1/4 w-[600px] h-[400px] bg-primary/10 rounded-full blur-[120px] animate-glow-pulse" />
-        <div className="absolute top-1/4 right-0 w-[500px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-glow-pulse" style={{ animationDelay: '1.5s' }} />
+        <div className="absolute -top-40 left-1/4 w-[520px] h-[360px] bg-primary/8 rounded-full blur-[100px]" />
+        <div className="absolute top-1/3 right-0 w-[420px] h-[320px] bg-secondary/6 rounded-full blur-[100px]" />
       </div>
 
-      <header className="relative z-10 border-b border-hairline bg-panel backdrop-blur-2xl">
+      <header className="relative z-10 border-b border-hairline bg-surface/80 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
           <StonksLogo variant="full" size="md" />
           <div className="flex items-center gap-2">
@@ -82,13 +81,12 @@ export default function LandingPage() {
         <section className="max-w-6xl mx-auto px-6 pt-12 pb-16 sm:pt-16">
           {/* Hero glass panel — mirrors the dashboard hero */}
           <div className="relative overflow-hidden rounded-3xl glass p-10 sm:p-16 text-center">
-            <div className="absolute inset-0 bg-grid opacity-60" />
-            <span className="pointer-events-none absolute -top-24 left-1/4 w-72 h-72 rounded-full bg-primary/20 blur-[100px]" />
-            <span className="pointer-events-none absolute -bottom-24 right-1/4 w-72 h-72 rounded-full bg-secondary/20 blur-[100px]" />
+            <span className="pointer-events-none absolute -top-24 left-1/4 w-64 h-64 rounded-full bg-primary/12 blur-[90px]" />
+            <span className="pointer-events-none absolute -bottom-24 right-1/4 w-64 h-64 rounded-full bg-secondary/10 blur-[90px]" />
 
             <div className="relative">
               <div className="inline-flex items-center gap-2 bg-panel-2 border border-hairline text-primary text-caption font-medium px-3 py-1.5 rounded-full mb-8 backdrop-blur-md">
-                <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot shadow-glow-gain" />
+                <span className="w-1.5 h-1.5 rounded-full bg-gain animate-pulse-dot-gain" />
                 Live prices · Updated every 30s
               </div>
 
@@ -103,7 +101,7 @@ export default function LandingPage() {
               <button
                 onClick={signIn}
                 disabled={loading}
-                className="inline-flex items-center gap-3 bg-neon-cyan text-[#04121A] disabled:opacity-50 font-semibold px-8 py-3.5 rounded-xl transition-all shadow-glow hover:brightness-110 text-body"
+                className="inline-flex items-center gap-3 bg-primary text-primary-foreground disabled:opacity-50 font-semibold px-8 py-3.5 rounded-xl transition-all hover:brightness-110 text-body"
               >
                 {loading ? (
                   <svg width="18" height="18" viewBox="0 0 18 18" fill="none" className="animate-spin">

@@ -323,7 +323,7 @@ export default function ExportKeyModal({ onClose }: ExportKeyModalProps) {
                   type="button"
                   disabled={mpcWithdrawing || !exportPassword}
                   onClick={() => { void handleMpcWithdraw() }}
-                  className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-[#04140C] font-semibold py-3 rounded-xl transition-all"
+                  className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-all"
                 >
                   {mpcWithdrawing ? 'Withdrawing via MPC…' : 'Withdraw USDC with MPC password'}
                 </button>

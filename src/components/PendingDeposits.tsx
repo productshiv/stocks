@@ -40,7 +40,7 @@ export default function PendingDeposits({ actions, onBridge }: PendingDepositsPr
               <button
                 type="button"
                 onClick={() => onBridge(action)}
-                className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all"
+                className="text-center text-xs font-semibold px-4 py-2 rounded-xl bg-primary text-primary-foreground hover:brightness-110 transition-all"
               >
                 Bridge now
               </button>

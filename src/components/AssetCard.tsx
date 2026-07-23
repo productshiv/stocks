@@ -25,9 +25,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={onSelect}
+      <article
         className={`group card-interactive relative w-full text-left p-5 overflow-hidden
           ${flash === 'gain' ? 'animate-flash-gain' : flash === 'loss' ? 'animate-flash-loss' : ''}`}
       >
@@ -38,7 +36,11 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
         />
 
         <div className="relative flex items-start justify-between gap-3 mb-4">
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onSelect}
+            className="flex items-center gap-3 min-w-0 text-left rounded-lg -m-1 p-1 hover:bg-surface-hover/60 transition-colors"
+          >
             <AssetIcon symbol={stock.symbol} size={44} fallbackColor={color} variant="transparent" />
             <div className="min-w-0">
               <p className="text-ink-primary font-semibold text-base leading-tight truncate font-display">
@@ -46,11 +48,11 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
               </p>
               <p className="text-ink-muted text-xs truncate">{stock.symbol}</p>
             </div>
-          </div>
+          </button>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={e => { e.stopPropagation(); void toggle(stock.symbol) }}
+              onClick={() => { void toggle(stock.symbol) }}
               className={`p-1.5 rounded-lg border transition-all ${
                 watched
                   ? 'text-primary bg-primary-muted border-primary/25'
@@ -73,13 +75,13 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
           </div>
         </div>
 
-        <div className="relative mb-4 h-12 flex items-end">
+        <button type="button" onClick={onSelect} className="relative mb-4 h-12 flex items-end w-full text-left">
           <Sparkline symbol={stock.symbol} sector={stock.sector} change24h={change} width={260} height={48} className="w-full" />
-        </div>
+        </button>
 
-        <div className="relative flex items-end justify-between gap-2">
+        <button type="button" onClick={onSelect} className="relative flex items-end justify-between gap-2 w-full text-left">
           <div>
-            <p className="text-ink-muted text-[11px] uppercase tracking-wider mb-0.5">Price</p>
+            <p className="text-ink-muted text-xs uppercase tracking-wider mb-0.5">Price</p>
             {stock.price !== null ? (
               <p className="text-ink-primary font-display font-semibold text-xl tabular-nums">{formatUsd(stock.price)}</p>
             ) : (
@@ -87,22 +89,22 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
             )}
           </div>
           <div className="text-right">
-            <p className="text-ink-muted text-[11px] uppercase tracking-wider mb-0.5">24h</p>
+            <p className="text-ink-muted text-xs uppercase tracking-wider mb-0.5">24h</p>
             {change !== null ? (
               <span
                 className={`inline-flex items-center gap-1 font-mono text-sm font-medium px-2 py-0.5 rounded-md ${
                   isPositive ? 'text-gain bg-gain-muted' : 'text-loss bg-loss-muted'
                 }`}
               >
-                {isPositive ? '▲' : '▼'} {formatChange(change)}
+                {formatChange(change)}
               </span>
             ) : (
               <span className="text-ink-muted text-sm">—</span>
             )}
           </div>
-        </div>
+        </button>
 
-        <div className="relative grid grid-cols-2 gap-2 mt-5" onClick={e => e.stopPropagation()}>
+        <div className="relative grid grid-cols-2 gap-2 mt-5">
           <button
             type="button"
             onClick={() => setSwapSide('buy')}
@@ -118,7 +120,7 @@ export default function AssetCard({ stock, flash, onSelect }: AssetCardProps) {
             Sell
           </button>
         </div>
-      </button>
+      </article>
 
       {swapSide && (
         <Suspense fallback={null}>

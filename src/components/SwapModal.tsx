@@ -466,7 +466,7 @@ export default function SwapModal({ stock, side, onClose }: SwapModalProps) {
               onClick={() => { void handleSwap() }}
               className={`w-full py-3 rounded-xl font-semibold text-sm transition-all disabled:opacity-40 ${
                 side === 'buy'
-                  ? 'bg-gain text-[#04140C] shadow-glow-gain'
+                  ? 'bg-gain text-white'
                   : 'bg-loss text-[#1A0608]'
               }`}
             >

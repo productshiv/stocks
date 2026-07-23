@@ -43,7 +43,9 @@ export default function CryptoBoard({ stocks, onSelect }: CryptoBoardProps) {
 
       {rest.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wider">Stablecoins</h2>
+          <h2 className="text-sm font-semibold text-ink-secondary uppercase tracking-wider">
+            {rest.every(s => s.sector === 'Stablecoin') ? 'Stablecoins' : 'Other assets'}
+          </h2>
           <div className="card divide-y divide-hairline overflow-hidden">
             {rest.map(stock => (
               <CryptoRow

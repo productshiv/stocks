@@ -16,7 +16,7 @@ interface MarketsPageProps {
 
 export default function MarketsPage({ nav }: MarketsPageProps) {
   const { stocks, loading, error, lastRefresh, flashMap, reload } = useStocks()
-  const { search, openStock } = useUI()
+  const { search, setSearch, openStock } = useUI()
   const categoryFilter = marketCategoryForNav(nav)
   const pageTitle = marketsPageTitle(nav)
 
@@ -44,6 +44,11 @@ export default function MarketsPage({ nav }: MarketsPageProps) {
   const withChange = priced.filter(s => s.change24h !== null)
   const gainers = [...withChange].sort((a, b) => (b.change24h ?? 0) - (a.change24h ?? 0))[0]
   const losers = [...withChange].sort((a, b) => (a.change24h ?? 0) - (b.change24h ?? 0))[0]
+  const scopeLabel = search
+    ? `Matching “${search.trim()}”`
+    : categoryFilter === 'all'
+      ? 'Across all markets'
+      : `In ${pageTitle}`
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
@@ -59,6 +64,7 @@ export default function MarketsPage({ nav }: MarketsPageProps) {
         <div className="flex items-center gap-3 text-xs text-ink-muted">
           {lastRefresh && <span>Updated {lastRefresh.toLocaleTimeString()}</span>}
           <button
+            type="button"
             onClick={reload}
             disabled={loading}
             className="flex items-center gap-1 text-primary hover:text-primary-hover transition-colors disabled:opacity-40 text-caption"
@@ -69,15 +75,20 @@ export default function MarketsPage({ nav }: MarketsPageProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard label="Listed Assets" value={filtered.length > 0 ? String(filtered.length) : '—'} loading={loading} />
-        <StatCard label="Live Prices" value={priced.length > 0 ? String(priced.length) : '—'} loading={loading} />
-        <StatCard label="Top Gainer" value={gainers?.symbol ?? '—'} sub={gainers?.change24h != null ? formatChange(gainers.change24h) : ''} subColor="text-gain" loading={loading} />
-        <StatCard label="Top Loser" value={losers?.symbol ?? '—'} sub={losers?.change24h != null ? formatChange(losers.change24h) : ''} subColor="text-loss" loading={loading} />
+      <div>
+        <p className="text-ink-muted text-xs mb-2">{scopeLabel}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <StatCard label="Listed Assets" value={filtered.length > 0 ? String(filtered.length) : '—'} loading={loading} />
+          <StatCard label="Live Prices" value={priced.length > 0 ? String(priced.length) : '—'} loading={loading} />
+          <StatCard label="Top Gainer" value={gainers?.symbol ?? '—'} sub={gainers?.change24h != null ? formatChange(gainers.change24h) : ''} subColor="text-gain" loading={loading} />
+          <StatCard label="Top Loser" value={losers?.symbol ?? '—'} sub={losers?.change24h != null ? formatChange(losers.change24h) : ''} subColor="text-loss" loading={loading} />
+        </div>
       </div>
 
       {error && (
-        <div className="bg-loss-muted border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm">{error}</div>
+        <div className="bg-loss-muted border border-loss/20 text-loss rounded-xl px-4 py-3 text-sm" role="alert">
+          {error}
+        </div>
       )}
 
       {loading && stocks.length === 0 ? (
@@ -89,7 +100,24 @@ export default function MarketsPage({ nav }: MarketsPageProps) {
           <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-surface-muted border border-hairline flex items-center justify-center text-ink-secondary">
             <SearchIcon />
           </div>
-          <p>No assets match your search</p>
+          {search.trim() ? (
+            <>
+              <p className="text-ink-secondary font-medium">No results for “{search.trim()}”</p>
+              <p className="text-sm mt-1">Try another ticker or name in {pageTitle.toLowerCase()}.</p>
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="mt-4 text-sm font-medium text-primary hover:text-primary-hover transition-colors"
+              >
+                Clear search
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-ink-secondary font-medium">No assets in {pageTitle}</p>
+              <p className="text-sm mt-1">This category is empty right now — check back after the next refresh.</p>
+            </>
+          )}
         </div>
       ) : categoryFilter === 'crypto' ? (
         <CryptoBoard stocks={filtered} onSelect={openStock} />

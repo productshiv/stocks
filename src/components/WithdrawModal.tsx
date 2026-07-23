@@ -305,7 +305,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
                 <button
                   type="button"
                   onClick={openBridgeToBase}
-                  className="w-full text-center text-xs font-semibold px-4 py-2.5 rounded-xl bg-neon-cyan text-[#04121A] shadow-glow hover:brightness-110 transition-all"
+                  className="w-full text-center text-xs font-semibold px-4 py-2.5 rounded-xl bg-primary text-primary-foreground hover:brightness-110 transition-all"
                 >
                   Bridge to Base
                 </button>
@@ -352,7 +352,7 @@ export default function WithdrawModal({ evmAddress, onClose, onSuccess, onBridge
           <button
             type="submit"
             disabled={loading || !password}
-            className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-[#04140C] font-semibold py-3 rounded-xl transition-all"
+            className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-all"
           >
             {loading ? 'Sending…' : 'Withdraw'}
           </button>

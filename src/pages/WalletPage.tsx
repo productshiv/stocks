@@ -139,7 +139,7 @@ export default function WalletPage({
           )}
           <button
             onClick={onDeposit}
-            className="bg-gain hover:bg-gain/90 text-[#04140C] font-semibold text-sm px-5 py-2.5 rounded-xl transition-all shadow-glow-gain"
+            className="bg-gain hover:bg-gain/90 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition-all-gain"
           >
             Add Money
           </button>
@@ -252,7 +252,7 @@ export default function WalletPage({
             </p>
             <button
               onClick={onDeposit}
-              className="mt-4 bg-neon-cyan text-[#04121A] font-semibold px-6 py-2.5 rounded-xl transition-all text-sm shadow-glow hover:brightness-110"
+              className="mt-4 bg-primary text-primary-foreground font-semibold px-6 py-2.5 rounded-xl transition-all text-sm hover:brightness-110"
             >
               Add Money
             </button>

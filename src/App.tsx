@@ -144,12 +144,6 @@ function AppInner() {
 
   return (
     <div className="relative min-h-screen bg-space text-ink-primary">
-      <div className="fixed inset-0 pointer-events-none bg-grid" />
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-40 left-1/4 w-[600px] h-[400px] bg-primary/10 rounded-full blur-[120px] animate-glow-pulse" />
-        <div className="absolute top-1/3 right-0 w-[500px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-glow-pulse" style={{ animationDelay: '1.5s' }} />
-      </div>
-
       <div className="relative z-10 flex">
         <Sidebar nav={nav} onNavigate={handleNavigate} />
 

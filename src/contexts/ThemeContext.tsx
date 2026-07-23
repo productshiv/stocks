@@ -25,6 +25,8 @@ function applyTheme(theme: Theme) {
   root.style.colorScheme = theme
   const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
   if (favicon) favicon.href = LOGO.favicon
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (themeColor) themeColor.content = theme === 'light' ? '#f4f5f7' : '#0e0e10'
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

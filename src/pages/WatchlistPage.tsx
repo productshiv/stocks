@@ -70,7 +70,7 @@ export default function WatchlistPage({ onBrowseMarkets }: WatchlistPageProps) {
           </p>
           <button
             onClick={onBrowseMarkets}
-            className="mt-6 inline-flex items-center gap-2 bg-neon-cyan text-[#04121A] font-semibold text-sm px-5 py-2.5 rounded-xl shadow-glow hover:brightness-110 transition-all"
+            className="mt-6 inline-flex items-center gap-2 bg-primary text-primary-foreground font-semibold text-sm px-5 py-2.5 rounded-xl hover:brightness-110 transition-all"
           >
             Browse Markets
           </button>

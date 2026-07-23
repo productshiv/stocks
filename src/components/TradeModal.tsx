@@ -88,7 +88,7 @@ export default function TradeModal({ stock, onClose }: TradeModalProps) {
             href={uniswapBuyUrl(stock.contract, stock.chain)}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center justify-center gap-1.5 bg-gain hover:bg-gain/90 text-[#04140C] font-semibold py-3 rounded-xl transition-all text-sm shadow-glow-gain"
+            className="flex items-center justify-center gap-1.5 bg-gain hover:bg-gain/90 text-white font-semibold py-3 rounded-xl transition-all text-sm"
           >
             ▲ Buy {stock.symbol}
           </a>

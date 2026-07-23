@@ -76,7 +76,7 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
 function Section({ title, items, nav, onNavigate }: { title: string; items: Item[]; nav: NavKey; onNavigate: (k: NavKey) => void }) {
   return (
     <div>
-      <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">{title}</p>
+      <p className="px-3 mb-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">{title}</p>
       <div className="space-y-0.5">
         {items.map(item => {
           const soon = NAV_TO_PAGE[item.key] === null

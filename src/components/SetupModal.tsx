@@ -145,7 +145,7 @@ export default function SetupModal({
               <button
                 type="submit"
                 disabled={!password || (isCreate && password !== confirm)}
-                className="w-full bg-neon-cyan text-[#04121A] disabled:opacity-40 font-semibold py-3 rounded-xl transition-all text-sm mt-1 shadow-glow hover:brightness-110"
+                className="w-full bg-primary text-primary-foreground disabled:opacity-40 font-semibold py-3 rounded-xl transition-all text-sm mt-1 hover:brightness-110"
               >
                 {mode === 'recreate' ? 'Upgrade wallet' : isCreate ? 'Continue' : 'Sign in'}
               </button>

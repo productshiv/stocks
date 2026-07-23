@@ -172,7 +172,7 @@ export default function StockDetailPage({ stock }: StockDetailPageProps) {
               <button
                 type="button"
                 onClick={() => setSwap('buy')}
-                className="w-full py-3 rounded-xl bg-gain text-[#04140C] font-semibold text-sm shadow-glow-gain hover:brightness-110 transition-all"
+                className="w-full py-3 rounded-xl bg-gain text-white font-semibold text-sm hover:brightness-110 transition-all"
               >
                 Buy {getAssetLabel(stock.symbol)}
               </button>

@@ -302,7 +302,7 @@ export default function BridgeModal({ action, onClose, onSuccess }: BridgeModalP
                 type="button"
                 onClick={() => { void handleBridge() }}
                 disabled={executing || !password || !quote?.transactionRequest}
-                className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-[#04140C] font-semibold py-3 rounded-xl transition-all"
+                className="w-full bg-gain hover:bg-gain/90 disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-all"
               >
                 {executing ? 'Bridging…' : error ? 'Try again' : 'Bridge now'}
               </button>
@@ -337,7 +337,7 @@ function SolanaFallback({ action, onClose }: { action: DepositAction; onClose: (
           href={action.bridgeUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-block bg-neon-cyan text-[#04121A] font-semibold px-5 py-2.5 rounded-xl text-sm"
+          className="inline-block bg-primary text-primary-foreground font-semibold px-5 py-2.5 rounded-xl text-sm"
         >
           Bridge via deBridge ↗
         </a>

@@ -14,6 +14,7 @@ export default {
           DEFAULT: ch('--c-primary'),
           hover: ch('--c-primary-hover'),
           muted: 'rgb(var(--c-primary) / 0.12)',
+          foreground: ch('--c-on-primary'),
         },
         secondary: {
           DEFAULT: ch('--c-secondary'),
@@ -84,16 +85,16 @@ export default {
         card: '0 1px 2px rgba(0,0,0,0.35), 0 6px 20px rgba(0,0,0,0.28)',
         'card-hover': '0 6px 28px rgba(0,0,0,0.4)',
         soft: '0 1px 3px rgba(0,0,0,0.35)',
-        glow: '0 0 0 1px rgba(45,212,191,0.18), 0 0 20px rgba(45,212,191,0.10)',
-        'glow-violet': '0 0 0 1px rgba(129,140,248,0.18), 0 0 20px rgba(129,140,248,0.10)',
-        'glow-gain': '0 0 16px rgba(52,168,110,0.18)',
-        'glow-loss': '0 0 16px rgba(220,72,72,0.18)',
+        glow: '0 0 0 1px rgba(45,212,191,0.14), 0 4px 16px rgba(0,0,0,0.18)',
+        'glow-violet': '0 0 0 1px rgba(129,140,248,0.14), 0 4px 16px rgba(0,0,0,0.18)',
+        'glow-gain': '0 2px 12px rgba(52,168,110,0.14)',
+        'glow-loss': '0 2px 12px rgba(220,72,72,0.14)',
       },
       backgroundImage: {
         'grid-faint':
-          'linear-gradient(rgba(255,255,255,0.018) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px)',
-        'neon-cyan': 'linear-gradient(135deg, #2DD4BF 0%, #14B8A6 100%)',
-        'neon-violet': 'linear-gradient(135deg, #818CF8 0%, #6366F1 100%)',
+          'linear-gradient(rgba(255,255,255,0.016) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.016) 1px, transparent 1px)',
+        'neon-cyan': 'linear-gradient(135deg, #2DD4BF 0%, #0F766E 100%)',
+        'neon-violet': 'linear-gradient(135deg, #818CF8 0%, #4F46E5 100%)',
       },
       animation: {
         'flash-gain': 'flashGain 0.7s ease-out',

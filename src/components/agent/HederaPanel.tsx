@@ -82,7 +82,7 @@ export default function HederaPanel() {
         )
       )}
 
-      <div className="text-caption text-ink-muted">Reads a live signal for a symbol, decides (BUY/HOLD), runs a DeFi action on your Hedera wallet, and logs it to HCS. Also callable from chat.</div>
+      <div className="text-caption text-ink-muted">Scores a live signal against your sub-agent's skills + weights, decides (BUY/HOLD), acts on your Hedera wallet, and notarizes the full rationale to HCS. Also callable from chat.</div>
       <div className="flex gap-2">
         <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="Symbol e.g. NVDAx" className="flex-1 bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm text-ink-primary outline-none focus:border-primary/40" />
         <button

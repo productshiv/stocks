@@ -22,6 +22,7 @@ import {
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { getOrCreateHcsTopic } from './hederaWallet.js'
+import { skillLabel } from '../agent/skills.js'
 
 /** Hedera testnet as an EVM chain (JSON-RPC relay). */
 const HEDERA_TESTNET: Chain = {
@@ -148,13 +149,29 @@ export interface HederaSignal {
   change24h: number | null
 }
 
+/** One skill's transparent contribution to the decision (for the audit trail). */
+export interface SkillContribution {
+  id: string
+  label: string
+  score: number // -1..1, the skill's directional read of the signal
+  weight: number // relative weight
+  contribution: number // score * weight
+}
+
 export interface HederaDecisionResult {
   configured: boolean
   decision: AgentDecision
   reason: string
   signal: HederaSignal
+  skills: string[]
+  weights?: Record<string, number> | null
+  score: number // weighted net score that drove the decision
+  breakdown: SkillContribution[]
+  guarded: boolean
   swap?: {
     executed: boolean
+    proposed?: boolean
+    note?: string
     txHash?: string
     hashscan?: string
     amountInHbar?: string
@@ -169,18 +186,59 @@ export interface HederaDecisionResult {
   }
 }
 
-/**
- * Decision rule (the "smart" part — can be swapped for an LLM call). The agent
- * buys when 24h momentum is positive and below an overheated threshold, else holds.
- */
-export function decide(signal: HederaSignal): { decision: AgentDecision; reason: string } {
-  const ch = signal.change24h
-  if (ch == null) return { decision: 'HOLD', reason: 'No 24h signal available; holding.' }
-  if (ch > 0 && ch < 8) {
-    return { decision: 'BUY', reason: `Positive momentum (+${ch.toFixed(2)}%) below the overheated 8% threshold — accumulate.` }
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+const round2 = (v: number) => Math.round(v * 100) / 100
+
+// How each skill reads the live signal (−1 bearish … +1 bullish). Deliberately
+// simple and legible — the point is the decision is explainable, not a black box.
+function skillScore(id: string, signal: HederaSignal): number {
+  const ch = signal.change24h ?? 0
+  switch (id) {
+    case 'momentum':  return ch > 8 ? -0.5 : clamp(ch / 5, -1, 1)   // ride winners, trim overheated
+    case 'news':      return clamp(ch / 8, -1, 1) * 0.6             // weigh recent price action
+    case 'dca':       return 0.3                                     // steady accumulation bias
+    case 'rebalance': return clamp(-ch / 10, -0.5, 0.5)             // lean into dips, trim rips
+    default:          return 0
   }
-  if (ch >= 8) return { decision: 'HOLD', reason: `Momentum overheated (+${ch.toFixed(2)}%); waiting for a pullback.` }
-  return { decision: 'HOLD', reason: `Negative momentum (${ch.toFixed(2)}%); preserving capital.` }
+}
+
+const DECISION_THRESHOLD = 0.15
+
+/**
+ * Skill-weighted, explainable decision. Each selected skill scores the signal; the
+ * weighted net score drives BUY/HOLD, and the full breakdown is returned so the whole
+ * rationale (skills, weights, per-skill contributions) can be notarized on HCS.
+ * "Guarded" is a risk gate: the agent proposes but never auto-executes.
+ */
+export function decideWithSkills(
+  signal: HederaSignal,
+  skills: string[],
+  weights?: Record<string, number> | null,
+): { decision: AgentDecision; reason: string; score: number; breakdown: SkillContribution[]; guarded: boolean } {
+  const active = skills.length ? skills : ['momentum']
+  const guarded = active.includes('guarded')
+  const breakdown: SkillContribution[] = active
+    .filter(id => id !== 'guarded')
+    .map(id => {
+      const weight = Math.max(0, weights?.[id] ?? 1)
+      const score = round2(skillScore(id, signal))
+      return { id, label: skillLabel(id), score, weight, contribution: round2(score * weight) }
+    })
+  const totalW = breakdown.reduce((s, r) => s + r.weight, 0) || 1
+  const score = round2(breakdown.reduce((s, r) => s + r.contribution, 0) / totalW)
+  const decision: AgentDecision = signal.change24h == null ? 'HOLD' : score > DECISION_THRESHOLD ? 'BUY' : 'HOLD'
+  const parts = breakdown.map(r => `${r.label} ${r.contribution >= 0 ? '+' : ''}${r.contribution}`).join(', ')
+  const base = signal.change24h == null
+    ? 'No live signal available; holding.'
+    : `${decision} on weighted score ${score >= 0 ? '+' : ''}${score} (${parts || 'no directional skills'}).`
+  const reason = guarded && decision === 'BUY' ? `${base} Guarded: proposing only — you sign on-device.` : base
+  return { decision, reason, score, breakdown, guarded }
+}
+
+/** Back-compat momentum-only decision. */
+export function decide(signal: HederaSignal): { decision: AgentDecision; reason: string } {
+  const { decision, reason } = decideWithSkills(signal, ['momentum'])
+  return { decision, reason }
 }
 
 /** Execute the DeFi action: a small SaucerSwap v2 swap on Hedera testnet. */
@@ -303,22 +361,40 @@ function swapCooldownMs(): number {
   return Number.isFinite(v) && v >= 0 ? v : 30_000
 }
 
-/** Full decide -> act -> audit loop. With `ctx`, it runs on the user's account. */
-export async function runHederaDefiAgent(signal: HederaSignal, ctx?: HederaAgentContext): Promise<HederaDecisionResult> {
-  const { decision, reason } = decide(signal)
+export interface RunAgentOptions {
+  ctx?: HederaAgentContext
+  skills?: string[]
+  weights?: Record<string, number> | null
+}
+
+/** Full decide -> act -> audit loop. The decision is skill-weighted and the whole
+ * rationale is notarized to HCS. With `ctx`, it runs on the user's account. */
+export async function runHederaDefiAgent(signal: HederaSignal, opts: RunAgentOptions = {}): Promise<HederaDecisionResult> {
+  const { ctx, skills = [], weights = null } = opts
+  const { decision, reason, score, breakdown, guarded } = decideWithSkills(signal, skills, weights)
   const result: HederaDecisionResult = {
     configured: Boolean(ctx) || hederaConfigured(),
     decision,
     reason,
     signal,
+    skills: skills.length ? skills : ['momentum'],
+    weights,
+    score,
+    breakdown,
+    guarded,
   }
   if (decision === 'BUY') {
-    const since = Date.now() - lastSwapAt
-    if (since < swapCooldownMs()) {
-      result.swap = { executed: false, error: `Rate-limited: one swap per ${swapCooldownMs() / 1000}s (try again in ${Math.ceil((swapCooldownMs() - since) / 1000)}s).` }
+    if (guarded) {
+      // Guarded skill: the agent proposes but never auto-executes — user signs on-device.
+      result.swap = { executed: false, proposed: true, note: 'Guarded: proposed, awaiting your on-device signature.' }
     } else {
-      lastSwapAt = Date.now()
-      result.swap = await executeSwap(ctx)
+      const since = Date.now() - lastSwapAt
+      if (since < swapCooldownMs()) {
+        result.swap = { executed: false, error: `Rate-limited: one swap per ${swapCooldownMs() / 1000}s (try again in ${Math.ceil((swapCooldownMs() - since) / 1000)}s).` }
+      } else {
+        lastSwapAt = Date.now()
+        result.swap = await executeSwap(ctx)
+      }
     }
   }
   result.audit = await auditToHcs({
@@ -327,6 +403,11 @@ export async function runHederaDefiAgent(signal: HederaSignal, ctx?: HederaAgent
     account: ctx?.accountId ?? null,
     decision,
     reason,
+    score,
+    skills: result.skills,
+    weights,
+    breakdown,
+    guarded,
     signal,
     swap: result.swap ?? null,
   }, ctx)

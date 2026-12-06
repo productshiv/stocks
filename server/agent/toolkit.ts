@@ -8,6 +8,7 @@ import { getActiveChain } from '../appSettings.js'
 import { resolveEns, getAgentIdentity } from '../integrations/ens.js'
 import { runHederaDefiAgent, type HederaSignal } from '../integrations/hedera.js'
 import { getOrCreateUserHederaWallet, hederaOperatorConfigured } from '../integrations/hederaWallet.js'
+import { getSubAgentProfile } from './profiles.js'
 
 const BASE = `http://127.0.0.1:${Number(process.env.PORT ?? 4000)}`
 
@@ -214,15 +215,18 @@ export async function hederaDefiAgent(userId: string, symbol: string): Promise<u
     price: asset?.price ?? null,
     change24h: asset?.change24h ?? null,
   }
+  // The agent trades to the user's own sub-agent skill profile (Fleet), so the
+  // decision is shaped by the skills they chose — and that's what gets audited.
+  const skills = getSubAgentProfile(userId)?.skills ?? []
   if (hederaOperatorConfigured()) {
     try {
       const w = await getOrCreateUserHederaWallet(userId)
-      return await runHederaDefiAgent(signal, { accountId: w.accountId, evmAddress: w.evmAddress, privateKey: w.privateKey })
+      return await runHederaDefiAgent(signal, { ctx: { accountId: w.accountId, evmAddress: w.evmAddress, privateKey: w.privateKey }, skills })
     } catch (err) {
       // Provisioning failed — fall back to the env operator path with a note.
-      const result = await runHederaDefiAgent(signal)
+      const result = await runHederaDefiAgent(signal, { skills })
       return { ...(result as object), walletNote: err instanceof Error ? err.message : 'wallet provisioning failed' }
     }
   }
-  return runHederaDefiAgent(signal)
+  return runHederaDefiAgent(signal, { skills })
 }

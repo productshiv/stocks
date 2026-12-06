@@ -30,12 +30,13 @@ layer** on top. Per the continuity rules, here is exactly what is old vs new.
 | **Local AI agent** | Small LLM runs **in the browser** (WebLLM/WebGPU) and drives the agent tools via a JSON tool-calling loop. Prompts, portfolio and keys never leave the device. | `src/hooks/useLocalLlm.ts`, `src/components/AgentDock.tsx` |
 | **MCP server** | Server-side **Model Context Protocol** endpoint (`/mcp`) so any external agent (Claude, Cursor, …) can connect with a URL + a per-user token linked to the user's Google identity. Read + **guarded** propose; keys never server-side. | `server/agent/*` |
 | **ENS** | Live ENS resolve/reverse + the **agent's own ENS identity** and agent text records (MCP endpoint, payment prefs). | `server/integrations/ens.ts` |
+| **ENS sub-agent fleet** | Each user registers a **skill-scoped sub-agent** under our namespace (`alex.cropsfire.eth`) — **gasless** offchain subnames (Namespace / CCIP-Read), with agent text records baked in. | `server/integrations/ensSubnames.ts`, `server/agent/profiles.ts` |
 | **Uniswap v3** | First-class on-chain integration: **QuoterV2** + **SwapRouter02**, wired into the DEX selector. | `server/dex/providers/uniswap.ts`, `FEEDBACK.md` |
 | **Hedera** | **DeFi agent**: decide → act (SaucerSwap v2 swap on Hedera testnet) → audit (HCS decision log). | `server/integrations/hedera.ts` |
 
 ### Track mapping
 - **Hedera — Smartest DeFi Agent:** `hedera_defi_agent` tool runs the decide→act→audit loop on testnet with an HCS audit trail.
-- **ENS — AI Agents with ENSv2:** the agent has a resolvable ENS name + agent records; other agents can find/verify/pay it (`/api/agent/identity`).
+- **ENS — AI Agents with ENSv2:** the agent has a resolvable ENS name + agent records; other agents can find/verify/pay it (`/api/agent/identity`). Users **manage a fleet as a subtree of our namespace** — gasless skill-scoped sub-agents under `ENS_PARENT_NAME` (`/api/agent/subname`).
 - **Uniswap — Build with Uniswap:** on-chain v3 Quoter/Router integration (`FEEDBACK.md` included).
 - **Agentic, self-custodial, local-AI** positioning across all of the above.
 

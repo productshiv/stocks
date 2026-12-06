@@ -53,3 +53,53 @@ export async function getAgentIdentity(): Promise<AgentIdentity> {
   const res = await fetch('/api/agent/identity')
   return readJsonResponse(res, '/api/agent/identity')
 }
+
+export interface SubnameSkill { id: string; label: string; description: string }
+
+export interface SubnameConfig {
+  configured: boolean
+  parent: string | null
+  network: 'sepolia' | 'mainnet'
+  skills: SubnameSkill[]
+}
+
+export async function getSubnameConfig(): Promise<SubnameConfig> {
+  const res = await fetch('/api/agent/subname/config')
+  return readJsonResponse(res, '/api/agent/subname/config')
+}
+
+export interface SubAgent {
+  name: string
+  parent: string
+  network: 'sepolia' | 'mainnet'
+  address: string | null
+  records: Record<string, string>
+  skills: string[]
+  maxTradeUsd: number
+}
+
+/** Register a skill-scoped sub-agent under the platform namespace (gasless). */
+export async function registerSubAgent(
+  accessToken: string,
+  input: { label: string; skills: string[]; maxTradeUsd?: number; address?: string },
+): Promise<SubAgent> {
+  const res = await fetch('/api/agent/subname', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessToken, ...input }),
+  })
+  const body = await readJsonResponse<{ ok: boolean; error?: string } & SubAgent>(res, '/api/agent/subname')
+  if (!body.ok) throw new Error(body.error ?? 'registration failed')
+  return body
+}
+
+/** The signed-in user's existing sub-agent, if they've registered one. */
+export async function getMySubAgent(accessToken: string): Promise<(SubAgent & { label: string }) | null> {
+  const res = await fetch('/api/agent/subname/me', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessToken }),
+  })
+  const body = await readJsonResponse<{ profile: (SubAgent & { label: string }) | null }>(res, '/api/agent/subname/me')
+  return body.profile ?? null
+}

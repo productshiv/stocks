@@ -16,6 +16,7 @@
     "@hashgraph/sdk": "^2.81.0",
     "@mlc-ai/web-llm": "^0.2.89",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@namespacesdk/offchain-manager": "^3.0.9",
     "@portal-hq/eject-js": "^1.0.2",
     "@react-oauth/google": "^0.13.5",
     "@tatumio/wallet-sdk": "^0.4.0",

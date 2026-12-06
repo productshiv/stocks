@@ -12,6 +12,9 @@ import { mintAgentToken } from './tokens.js'
 import { agentIdentity, maxTradeUsd } from './toolkit.js'
 import { verifyGoogleAccessToken } from './googleAuth.js'
 import { redactSecrets } from './redact.js'
+import { normalizeSkills } from './skills.js'
+import { issueSubname, subnameConfig, normalizeLabel } from '../integrations/ensSubnames.js'
+import { saveSubAgentProfile, getSubAgentProfile, type SubAgentProfile } from './profiles.js'
 
 function jsonSchemaFor(schema: z.ZodTypeAny): Record<string, unknown> {
   try {
@@ -100,5 +103,76 @@ export function registerAgentRoutes(app: Express): void {
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'identity lookup failed' })
     }
+  })
+
+  // Public: sub-agent namespace config (parent name, network, skill catalogue) so the
+  // UI can render the "register a sub-agent" form and show the parent namespace.
+  app.get('/api/agent/subname/config', (_req, res) => {
+    res.json(subnameConfig())
+  })
+
+  // Register a skill-scoped sub-agent under the platform's ENS namespace
+  // (e.g. alex.cropsfire.eth). Gasless — issued offchain via Namespace. Identity is
+  // verified server-side from the Google access token, so nobody can register a
+  // subname in someone else's name.
+  app.post('/api/agent/subname', async (req, res) => {
+    const schema = z.object({
+      accessToken: z.string().min(1),
+      label: z.string().min(1),
+      skills: z.array(z.string()).optional(),
+      maxTradeUsd: z.number().positive().optional(),
+      address: z.string().optional(),
+    })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: 'accessToken and label are required' }); return
+    }
+    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
+    if (!identity) {
+      res.status(401).json({ error: 'Could not verify your Google session — sign in again' }); return
+    }
+    const label = normalizeLabel(parsed.data.label)
+    if (!label) {
+      res.status(400).json({ error: 'Invalid label — use 2–63 lowercase letters, numbers or hyphens.' }); return
+    }
+    const skills = normalizeSkills(parsed.data.skills)
+    const guardrail = parsed.data.maxTradeUsd ?? maxTradeUsd()
+    const mcpEndpoint = `${req.protocol}://${req.get('host') ?? 'localhost'}/mcp`
+    try {
+      const issued = await issueSubname({
+        label,
+        skills,
+        maxTradeUsd: guardrail,
+        address: parsed.data.address ?? null,
+        mcpEndpoint,
+      })
+      const profile: SubAgentProfile = {
+        userId: identity.sub,
+        email: identity.email,
+        label,
+        name: issued.name,
+        parent: issued.parent,
+        network: issued.network,
+        skills,
+        maxTradeUsd: guardrail,
+        address: issued.address,
+        records: issued.records,
+        createdAt: Date.now(),
+      }
+      await saveSubAgentProfile(profile)
+      res.json({ ok: true, ...issued, skills, maxTradeUsd: guardrail })
+    } catch (err) {
+      res.status(500).json({ ok: false, error: redactSecrets(err instanceof Error ? err.message : 'registration failed') })
+    }
+  })
+
+  // The signed-in user's existing sub-agent profile, if any (for the UI to rehydrate).
+  app.post('/api/agent/subname/me', async (req, res) => {
+    const schema = z.object({ accessToken: z.string().min(1) })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'accessToken is required' }); return }
+    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
+    if (!identity) { res.status(401).json({ error: 'Could not verify your Google session' }); return }
+    res.json({ profile: getSubAgentProfile(identity.sub) })
   })
 }

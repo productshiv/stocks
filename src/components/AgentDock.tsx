@@ -57,7 +57,7 @@ export default function AgentDock({ onOpenPage }: AgentDockProps) {
               </div>
             </header>
 
-            <AgentConsole active={open} layout="dock" />
+            <AgentConsole />
           </aside>
         </div>
       )}

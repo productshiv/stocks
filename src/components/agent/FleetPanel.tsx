@@ -1,0 +1,124 @@
+// Register a skill-scoped sub-agent under the platform's ENS namespace (gasless).
+import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '../../contexts/AuthContext'
+import { getSubnameConfig, registerSubAgent, getMySubAgent, type SubnameConfig, type SubAgent } from '../../lib/agentApi'
+
+export default function FleetPanel() {
+  const { googleAccessToken } = useAuth()
+  const [subConfig, setSubConfig] = useState<SubnameConfig | null>(null)
+  const [myAgent, setMyAgent] = useState<(SubAgent & { label: string }) | null>(null)
+  const [label, setLabel] = useState('')
+  const [skills, setSkills] = useState<Set<string>>(new Set())
+  const [registering, setRegistering] = useState(false)
+  const [regError, setRegError] = useState<string | null>(null)
+  const [regResult, setRegResult] = useState<SubAgent | null>(null)
+
+  useEffect(() => {
+    void getSubnameConfig().then(setSubConfig).catch(() => setSubConfig(null))
+  }, [])
+
+  useEffect(() => {
+    if (googleAccessToken && myAgent === null && !regResult) {
+      void getMySubAgent(googleAccessToken).then(a => { if (a) setMyAgent(a) }).catch(() => {})
+    }
+  }, [googleAccessToken, myAgent, regResult])
+
+  const toggleSkill = useCallback((id: string) => {
+    setSkills(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }, [])
+
+  const existing = regResult ?? myAgent
+
+  return (
+    <div className="space-y-4 text-sm">
+      <p className="text-ink-secondary">
+        Spin up your own sub-agent under our ENS namespace — a named, verifiable identity with the skills you choose. Registration is gasless.
+      </p>
+
+      {!subConfig && <div className="text-caption text-ink-muted">Loading…</div>}
+
+      {subConfig && !subConfig.configured && (
+        <div className="text-caption text-ink-muted bg-surface-raised border border-hairline rounded-lg p-3">
+          Sub-agent registration isn't configured on this server yet (needs a parent ENS name + Namespace key).
+        </div>
+      )}
+
+      {subConfig?.configured && existing ? (
+        <div className="bg-surface-raised border border-hairline rounded-xl p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-ink-primary break-all">{existing.name}</span>
+            <span className="text-caption text-ink-muted">{existing.network}</span>
+          </div>
+          <div className="text-caption text-primary">✓ Your sub-agent is live on ENS</div>
+          {Object.entries(existing.records).map(([k, v]) => (
+            <div key={k} className="text-caption"><span className="text-ink-muted">{k}: </span><span className="text-ink-secondary break-all">{v}</span></div>
+          ))}
+          <button
+            type="button"
+            onClick={() => { setRegResult(null); setMyAgent(null); setLabel(''); setSkills(new Set()) }}
+            className="text-caption text-ink-muted underline"
+          >
+            Register another
+          </button>
+        </div>
+      ) : subConfig?.configured ? (
+        <form
+          onSubmit={async e => {
+            e.preventDefault()
+            if (!googleAccessToken) { setRegError('Sign in first.'); return }
+            setRegistering(true); setRegError(null)
+            try {
+              const r = await registerSubAgent(googleAccessToken, { label, skills: [...skills] })
+              setRegResult(r)
+            } catch (err) {
+              setRegError(err instanceof Error ? err.message : 'registration failed')
+            } finally { setRegistering(false) }
+          }}
+          className="space-y-4"
+        >
+          <div className="space-y-1">
+            <div className="text-caption text-ink-muted">Your sub-agent name</div>
+            <div className="flex items-center gap-1.5">
+              <input
+                value={label}
+                onChange={e => setLabel(e.target.value.toLowerCase())}
+                placeholder="alex"
+                className="flex-1 min-w-0 bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm text-ink-primary outline-none focus:border-primary/40"
+              />
+              <span className="text-sm font-mono text-ink-muted shrink-0">.{subConfig.parent}</span>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-caption text-ink-muted">Skills (shape how your agent trades)</div>
+            <div className="space-y-1.5">
+              {subConfig.skills.map(s => (
+                <label key={s.id} className="flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" checked={skills.has(s.id)} onChange={() => toggleSkill(s.id)} className="mt-0.5 accent-[var(--color-primary)]" />
+                  <span className="text-caption"><span className="text-ink-primary font-semibold">{s.label}</span> <span className="text-ink-muted">— {s.description}</span></span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {regError && <div className="text-caption text-loss bg-loss-muted border border-loss/20 rounded-lg px-3 py-2">{regError}</div>}
+
+          <button
+            type="submit"
+            disabled={registering || !label.trim() || !googleAccessToken}
+            className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold disabled:opacity-40"
+          >
+            {registering ? 'Registering…' : googleAccessToken ? `Register ${label || 'name'}.${subConfig.parent}` : 'Sign in to register'}
+          </button>
+          <div className="text-caption text-ink-muted">
+            Gasless — issued offchain under our namespace. Your agent stays self-custodial: it proposes trades within a guardrail, you sign on-device.
+          </div>
+        </form>
+      ) : null}
+    </div>
+  )
+}

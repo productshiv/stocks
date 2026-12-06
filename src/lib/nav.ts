@@ -6,6 +6,7 @@ export type NavKey =
   | 'watchlist'
   | 'portfolio'
   | 'activity'
+  | 'agent'
   | 'admin'
   | 'stocks'
   | 'etfs'
@@ -19,6 +20,7 @@ export const NAV_TO_PAGE: Record<NavKey, Page | null> = {
   watchlist: 'watchlist',
   portfolio: 'wallet',
   activity: 'activity',
+  agent: 'agent',
   admin: 'admin',
   stocks: 'markets',
   etfs: 'markets',

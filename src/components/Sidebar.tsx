@@ -1,7 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { NAV_TO_PAGE, type NavKey } from '../lib/nav'
 import { useAdmin } from '../hooks/useAdmin'
-import StonksLogo from './StonksLogo'
+import BrandLogo from './BrandLogo'
 
 interface SidebarProps {
   nav: NavKey
@@ -21,6 +21,7 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     { key: 'watchlist', label: 'Watchlist', icon: <StarIcon /> },
     { key: 'portfolio', label: 'Portfolio', icon: <WalletIcon /> },
     { key: 'activity', label: 'Activity', icon: <ActivityIcon /> },
+    { key: 'agent', label: 'Agent', icon: <SparkIcon /> },
   ]
   const markets: Item[] = [
     { key: 'stocks', label: 'Stocks', icon: <TrendIcon /> },
@@ -38,7 +39,7 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
       {/* Logo — same h-14 as TopBar */}
       <div className="h-14 px-5 flex items-center border-b border-hairline shrink-0">
         <button type="button" onClick={() => onNavigate('home')} className="hover:opacity-90 transition-opacity">
-          <StonksLogo variant="full" size="lg" />
+          <BrandLogo variant="full" size="lg" />
         </button>
       </div>
 
@@ -152,3 +153,4 @@ function ChartIcon() { return <svg {...ico}><path d="M3 13V7M7 13V4M11 13V9M15 1
 function DiamondIcon() { return <svg {...ico}><path d="M9 2.5L15.5 9 9 15.5 2.5 9 9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
 function CoinIcon() { return <svg {...ico}><circle cx="9" cy="9" r="6.5" stroke="currentColor" strokeWidth="1.4"/><path d="M9 5.5v7M7 7.5h2.5a1.5 1.5 0 0 1 0 3H7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> }
 function ShieldIcon() { return <svg {...ico}><path d="M9 2.5l5.5 2v4.5c0 3-2.2 5.5-5.5 6.5C5.7 14.5 3.5 12 3.5 9V4.5L9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }
+function SparkIcon() { return <svg {...ico}><path d="M9 2.5l1.6 4.1 4.4.4-3.3 2.9.9 4.6L9 12.6 5.4 14.5l.9-4.6L3 7l4.4-.4L9 2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg> }

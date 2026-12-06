@@ -1,7 +1,7 @@
 import { useAuth } from '../contexts/AuthContext'
 import AssetIcon from '../components/AssetIcon'
 import ThemeToggle from '../components/ThemeToggle'
-import StonksLogo from '../components/StonksLogo'
+import BrandLogo from '../components/BrandLogo'
 import { BRAND_NAME } from '../lib/brand'
 
 const PREVIEW_TICKERS = [
@@ -62,7 +62,7 @@ export default function LandingPage() {
 
       <header className="relative z-10 border-b border-hairline bg-surface/80 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
-          <StonksLogo variant="full" size="md" />
+          <BrandLogo variant="full" size="md" />
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <button

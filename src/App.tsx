@@ -26,6 +26,7 @@ const WalletPage = lazy(() => import('./pages/WalletPage'))
 const StockDetailPage = lazy(() => import('./pages/StockDetailPage'))
 const AdminVaultPage = lazy(() => import('./pages/AdminVaultPage'))
 const ActivityPage = lazy(() => import('./pages/ActivityPage'))
+const AgentPage = lazy(() => import('./pages/AgentPage'))
 const DepositModal = lazy(() => import('./components/DepositModal'))
 const SetupModal = lazy(() => import('./components/SetupModal'))
 const BridgeModal = lazy(() => import('./components/BridgeModal'))
@@ -199,6 +200,7 @@ function AppInner() {
                     />
                   )}
                   {page === 'activity'  && <ActivityPage />}
+                  {page === 'agent'     && <AgentPage />}
                   {page === 'admin'     && <AdminVaultPage />}
                 </>
               )}
@@ -280,7 +282,7 @@ function AppInner() {
 
       <NotificationToasts toasts={toasts} onDismiss={id => { void dismissToast(id) }} />
 
-      <AgentDock />
+      <AgentDock onOpenPage={() => handleNavigate('agent')} />
     </div>
   )
 }

@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
-import { LOGO } from '../lib/brand'
 
 type Theme = 'dark' | 'light'
 
@@ -23,8 +22,6 @@ function applyTheme(theme: Theme) {
   const root = document.documentElement
   root.classList.toggle('light', theme === 'light')
   root.style.colorScheme = theme
-  const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-  if (favicon) favicon.href = LOGO.favicon
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (themeColor) themeColor.content = theme === 'light' ? '#f4f5f7' : '#0e0e10'
 }

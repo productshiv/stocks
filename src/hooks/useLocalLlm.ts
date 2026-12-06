@@ -1,6 +1,6 @@
 // In-browser local LLM agent (WebLLM / WebGPU). The model runs entirely in the
 // browser — no prompt, portfolio, or key ever leaves the device. It drives the
-// Stonks agent tools through a strict JSON tool-calling loop against /api/agent/*.
+// Cropsfire agent tools through a strict JSON tool-calling loop against /api/agent/*.
 import { useCallback, useRef, useState } from 'react'
 import type { MLCEngine, InitProgressReport } from '@mlc-ai/web-llm'
 import { getAgentTools, invokeAgentTool, type AgentToolSpec } from '../lib/agentApi'
@@ -23,7 +23,7 @@ export function webgpuAvailable(): boolean {
 function buildSystemPrompt(tools: AgentToolSpec[]): string {
   const lines = tools.map(t => `- ${t.function.name}: ${t.function.description} | args schema: ${JSON.stringify(t.function.parameters.properties ?? {})}`)
   return [
-    'You are the Stonks trading agent. You help the user understand the market and manage their tokenized-stock portfolio.',
+    'You are the Cropsfire trading agent. You help the user understand the market and manage their tokenized-stock portfolio.',
     'You can call tools. To call a tool, reply with ONLY a JSON object on a single line:',
     '{"action":"call","tool":"<name>","args":{...}}',
     'When you have enough information to answer, reply with ONLY:',

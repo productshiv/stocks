@@ -42,7 +42,7 @@ export interface StocksResponse {
   updatedAt?: string | null
 }
 
-export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock' | 'admin' | 'activity'
+export type Page = 'wallet' | 'markets' | 'watchlist' | 'stock' | 'admin' | 'activity' | 'agent'
 
 export type ActivityType = 'buy' | 'sell' | 'commission' | 'deposit' | 'withdraw'
 export type ActivityStatus = 'pending' | 'confirmed' | 'failed'

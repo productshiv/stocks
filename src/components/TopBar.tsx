@@ -6,7 +6,7 @@ import type { NavKey } from '../lib/nav'
 import type { AppNotification } from '../types'
 import { NotificationBell, NotificationPanel } from './NotificationToasts'
 import ThemeToggle from './ThemeToggle'
-import StonksLogo from './StonksLogo'
+import BrandLogo from './BrandLogo'
 
 interface TopBarProps {
   onDeposit: () => void
@@ -44,7 +44,7 @@ export default function TopBar({
     <header className="sticky top-0 z-40 border-b border-hairline bg-surface/75 backdrop-blur-xl">
       <div className="px-4 h-14 flex items-center gap-3">
         <div className="flex lg:hidden items-center flex-shrink-0 min-w-0">
-          <StonksLogo variant="compact" size="md" />
+          <BrandLogo variant="compact" size="md" />
         </div>
 
         <div className="flex-1 min-w-0 flex items-center gap-2">

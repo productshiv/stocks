@@ -10,6 +10,8 @@ import { handleMcpRequest } from './mcp.js'
 import { AGENT_TOOLS, toolByName } from './tools.js'
 import { mintAgentToken } from './tokens.js'
 import { agentIdentity, maxTradeUsd } from './toolkit.js'
+import { verifyGoogleAccessToken } from './googleAuth.js'
+import { redactSecrets } from './redact.js'
 
 function jsonSchemaFor(schema: z.ZodTypeAny): Record<string, unknown> {
   try {
@@ -37,18 +39,24 @@ export function registerAgentRoutes(app: Express): void {
   app.get('/mcp', (req, res) => void handleMcpRequest(req, res))
   app.delete('/mcp', (req, res) => void handleMcpRequest(req, res))
 
-  // Mint / rotate the signed-in user's agent token.
+  // Mint / rotate the signed-in user's agent token. Identity is verified server-side
+  // from the Google access token — never a client-supplied userId — so nobody can mint
+  // a durable agent credential for someone else.
   app.post('/api/agent/token', async (req, res) => {
-    const schema = z.object({ userId: z.string().min(1), email: z.string().email().optional() })
+    const schema = z.object({ accessToken: z.string().min(1) })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) {
-      res.status(400).json({ error: 'userId is required' }); return
+      res.status(400).json({ error: 'accessToken is required' }); return
+    }
+    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
+    if (!identity) {
+      res.status(401).json({ error: 'Could not verify your Google session — sign in again' }); return
     }
     try {
-      const rec = await mintAgentToken(parsed.data.userId, parsed.data.email ?? null)
+      const rec = await mintAgentToken(identity.sub, identity.email)
       res.json({ token: rec.token, createdAt: rec.createdAt, mcpPath: '/mcp' })
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'mint failed' })
+      res.status(500).json({ error: redactSecrets(err instanceof Error ? err.message : 'mint failed') })
     }
   })
 
@@ -81,7 +89,7 @@ export function registerAgentRoutes(app: Express): void {
       const result = await tool.run(parsed.data.userId, (parsed.data.args ?? {}) as Record<string, unknown>)
       res.json({ ok: true, result })
     } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'tool failed' })
+      res.status(500).json({ ok: false, error: redactSecrets(err instanceof Error ? err.message : 'tool failed') })
     }
   })
 

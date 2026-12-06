@@ -10,6 +10,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { ZodObject, ZodRawShape } from 'zod'
 import { AGENT_TOOLS } from './tools.js'
 import { resolveAgentToken } from './tokens.js'
+import { redactSecrets } from './redact.js'
 
 function buildServer(userId: string): McpServer {
   const server = new McpServer({ name: 'stonks-agent', version: '1.0.0' })
@@ -21,7 +22,7 @@ function buildServer(userId: string): McpServer {
         return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] }
       } catch (err) {
         return {
-          content: [{ type: 'text' as const, text: `Error: ${err instanceof Error ? err.message : 'tool failed'}` }],
+          content: [{ type: 'text' as const, text: `Error: ${redactSecrets(err instanceof Error ? err.message : 'tool failed')}` }],
           isError: true,
         }
       }

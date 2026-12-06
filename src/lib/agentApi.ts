@@ -23,11 +23,12 @@ export async function invokeAgentTool(tool: string, userId: string, args: Record
   return body.result
 }
 
-export async function mintAgentToken(userId: string, email?: string): Promise<{ token: string; mcpPath: string }> {
+/** Mint the agent token. Identity is verified server-side from the Google access token. */
+export async function mintAgentToken(accessToken: string): Promise<{ token: string; mcpPath: string }> {
   const res = await fetch('/api/agent/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ userId, email }),
+    body: JSON.stringify({ accessToken }),
   })
   return readJsonResponse(res, '/api/agent/token')
 }

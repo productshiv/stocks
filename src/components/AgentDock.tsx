@@ -68,7 +68,7 @@ function CodeRow({ label, value }: { label: string; value: string }) {
 }
 
 export default function AgentDock() {
-  const { user } = useAuth()
+  const { user, googleAccessToken } = useAuth()
   const userId = user?.sub
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<Tab>('chat')
@@ -213,12 +213,13 @@ export default function AgentDock() {
                     type="button"
                     disabled={minting}
                     onClick={async () => {
+                      if (!googleAccessToken) { setToken(null); return }
                       setMinting(true)
-                      try { const r = await mintAgentToken(userId, user?.email); setToken(r.token) } finally { setMinting(false) }
+                      try { const r = await mintAgentToken(googleAccessToken); setToken(r.token) } finally { setMinting(false) }
                     }}
                     className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold"
                   >
-                    {minting ? 'Minting…' : 'Generate agent token'}
+                    {minting ? 'Minting…' : googleAccessToken ? 'Generate agent token' : 'Sign in to generate token'}
                   </button>
                 )}
                 <div className="text-caption text-ink-muted">

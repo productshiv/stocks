@@ -238,6 +238,14 @@ async function auditToHcs(payload: unknown): Promise<NonNullable<HederaDecisionR
   }
 }
 
+// Cooldown so an authenticated agent can't drain the server's funded Hedera key by
+// repeatedly triggering swaps. One real swap per window (default 30s).
+let lastSwapAt = 0
+function swapCooldownMs(): number {
+  const v = Number(process.env.HEDERA_SWAP_COOLDOWN_MS ?? 30_000)
+  return Number.isFinite(v) && v >= 0 ? v : 30_000
+}
+
 /** Full decide -> act -> audit loop. */
 export async function runHederaDefiAgent(signal: HederaSignal): Promise<HederaDecisionResult> {
   const { decision, reason } = decide(signal)
@@ -248,7 +256,13 @@ export async function runHederaDefiAgent(signal: HederaSignal): Promise<HederaDe
     signal,
   }
   if (decision === 'BUY') {
-    result.swap = await executeSwap()
+    const since = Date.now() - lastSwapAt
+    if (since < swapCooldownMs()) {
+      result.swap = { executed: false, error: `Rate-limited: one swap per ${swapCooldownMs() / 1000}s (try again in ${Math.ceil((swapCooldownMs() - since) / 1000)}s).` }
+    } else {
+      lastSwapAt = Date.now()
+      result.swap = await executeSwap()
+    }
   }
   result.audit = await auditToHcs({
     at: new Date().toISOString(),

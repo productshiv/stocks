@@ -5,3 +5,6 @@ dist/
 .env
 *.local
 .DS_Store
+
+# internal / not part of the shipped project
+HACKATHON-SETUP.md

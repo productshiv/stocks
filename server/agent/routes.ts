@@ -150,7 +150,9 @@ export function registerAgentRoutes(app: Express): void {
           sequenceNumber: m.sequence_number,
           consensusTimestamp: m.consensus_timestamp,
           payload,
-          hashscan: `https://hashscan.io/testnet/topic/${topicId}/message/${m.sequence_number}`,
+          // HashScan has no per-message page; deep-link the submitting transaction
+          // by its consensus timestamp instead (a valid, specific entry).
+          hashscan: `https://hashscan.io/testnet/transaction/${m.consensus_timestamp}`,
         }
       })
       res.json({ topicId, hashscan: `https://hashscan.io/testnet/topic/${topicId}`, messages })

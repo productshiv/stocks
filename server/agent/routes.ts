@@ -133,6 +133,32 @@ export function registerAgentRoutes(app: Express): void {
     }
   })
 
+  // Public: the agent audit log, read from the Hedera testnet mirror node (most recent
+  // first). Each message links to its HCS entry on HashScan.
+  app.get('/api/agent/hedera/audit/messages', async (_req, res) => {
+    try {
+      const { topicId } = await auditTopic()
+      if (!topicId) { res.json({ topicId: null, hashscan: null, messages: [] }); return }
+      const url = `https://testnet.mirrornode.hedera.com/api/v1/topics/${topicId}/messages?limit=50&order=desc`
+      const r = await fetch(url, { signal: AbortSignal.timeout(8000) })
+      if (!r.ok) { res.json({ topicId, hashscan: `https://hashscan.io/testnet/topic/${topicId}`, messages: [] }); return }
+      const body = await r.json() as { messages?: Array<{ sequence_number: number; consensus_timestamp: string; message: string }> }
+      const messages = (body.messages ?? []).map(m => {
+        let payload: unknown = null
+        try { payload = JSON.parse(Buffer.from(m.message, 'base64').toString('utf8')) } catch { /* non-JSON message */ }
+        return {
+          sequenceNumber: m.sequence_number,
+          consensusTimestamp: m.consensus_timestamp,
+          payload,
+          hashscan: `https://hashscan.io/testnet/topic/${topicId}/message/${m.sequence_number}`,
+        }
+      })
+      res.json({ topicId, hashscan: `https://hashscan.io/testnet/topic/${topicId}`, messages })
+    } catch {
+      res.json({ topicId: null, hashscan: null, messages: [] })
+    }
+  })
+
   // Public: the agent's live ENS identity.
   app.get('/api/agent/identity', async (_req: Request, res: Response) => {
     try {

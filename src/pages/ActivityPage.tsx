@@ -6,6 +6,7 @@ import { getEvmAddress } from '../lib/wallets'
 import { chainLabel, explorerTxUrl } from '../lib/chains'
 import AssetIcon from '../components/AssetIcon'
 import { DEPOSIT_REFRESH_EVENT } from '../lib/depositEvents'
+import { getAuditMessages, type AuditMessage } from '../lib/agentApi'
 import type { ActivityEvent, ActivityType } from '../types'
 
 const TYPE_META: Record<ActivityType, { label: string; icon: string; tone: string }> = {
@@ -87,11 +88,47 @@ function ActivityRow({ event }: { event: ActivityEvent }) {
   )
 }
 
+function AgentRow({ m }: { m: AuditMessage }) {
+  const p = m.payload ?? {}
+  const iso = p.ts ? new Date(p.ts).toISOString() : new Date(parseFloat(m.consensusTimestamp) * 1000).toISOString()
+  const title = p.tool ? p.tool.replace(/_/g, ' ') : (p.action ?? 'agent action')
+  const src = p.source === 'mcp' ? 'External agent (MCP)' : p.source === 'local-llm' ? 'In-browser agent' : (p.source ?? 'agent')
+  return (
+    <div className="flex items-center gap-3 px-4 py-3 border-b border-hairline last:border-0">
+      <span className={`shrink-0 w-9 h-9 rounded-full grid place-items-center text-sm font-semibold ${p.ok === false ? 'text-loss bg-loss/10' : 'text-primary bg-primary/10'}`}>
+        {p.ok === false ? '!' : '⚡'}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-ink-primary text-sm font-medium truncate capitalize">{title}</p>
+        <p className="text-ink-muted text-xs mt-0.5 flex items-center gap-1.5 flex-wrap">
+          <span>{src}</span>
+          <span>·</span>
+          <span>{relativeTime(iso)}</span>
+          <span>·</span>
+          <span>HCS #{m.sequenceNumber}</span>
+          {p.ok === false && <span className="text-loss">· failed</span>}
+        </p>
+      </div>
+      <a
+        href={m.hashscan}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-primary text-[11px] shrink-0 hover:underline whitespace-nowrap"
+      >
+        HashScan ↗
+      </a>
+    </div>
+  )
+}
+
 export default function ActivityPage() {
   const { wallets } = useAuth()
   const { activeChain } = useAppConfig()
   const evmAddress = getEvmAddress(wallets)
+  const [tab, setTab] = useState<'human' | 'agent'>('human')
   const [events, setEvents] = useState<ActivityEvent[]>([])
+  const [agentMsgs, setAgentMsgs] = useState<AuditMessage[]>([])
+  const [agentLoading, setAgentLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -108,7 +145,16 @@ export default function ActivityPage() {
     }
   }, [evmAddress, activeChain])
 
+  const loadAgent = useCallback(async () => {
+    setAgentLoading(true)
+    try {
+      const data = await getAuditMessages()
+      setAgentMsgs(data.messages)
+    } catch { setAgentMsgs([]) } finally { setAgentLoading(false) }
+  }, [])
+
   useEffect(() => { void load() }, [load])
+  useEffect(() => { if (tab === 'agent') void loadAgent() }, [tab, loadAgent])
 
   useEffect(() => {
     const onRefresh = () => { void load() }
@@ -121,31 +167,60 @@ export default function ActivityPage() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold font-display text-ink-primary">Activity</h1>
-          <p className="text-ink-muted text-sm mt-1">Your trades, transfers, and fees.</p>
+          <p className="text-ink-muted text-sm mt-1">{tab === 'human' ? 'Your trades, transfers, and fees.' : 'Agent actions, notarized on Hedera HCS.'}</p>
         </div>
         <button
           type="button"
-          onClick={() => { setLoading(true); void load() }}
+          onClick={() => { if (tab === 'human') { setLoading(true); void load() } else void loadAgent() }}
           className="btn-ghost border border-hairline text-sm shrink-0"
         >
           Refresh
         </button>
       </div>
 
-      {error && <p className="text-loss text-sm">{error}</p>}
-
-      <div className="card overflow-hidden">
-        {loading ? (
-          <div className="px-4 py-10 text-center text-ink-muted text-sm">Loading activity…</div>
-        ) : events.length === 0 ? (
-          <div className="px-4 py-12 text-center">
-            <p className="text-ink-secondary font-medium">No activity yet</p>
-            <p className="text-ink-muted text-sm mt-1">Your buys, sells, and transfers will show up here.</p>
-          </div>
-        ) : (
-          events.map((e, i) => <ActivityRow key={`${e.txHash ?? e.id}-${e.type}-${i}`} event={e} />)
-        )}
+      {/* Human vs Agent toggle */}
+      <div className="inline-flex rounded-xl border border-hairline p-0.5 bg-surface-raised">
+        {(['human', 'agent'] as const).map(t => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={`px-4 py-1.5 rounded-lg text-sm font-medium transition ${tab === t ? 'bg-primary text-primary-foreground' : 'text-ink-muted hover:text-ink-primary'}`}
+          >
+            {t === 'human' ? 'Human' : 'Agent'}
+          </button>
+        ))}
       </div>
+
+      {error && tab === 'human' && <p className="text-loss text-sm">{error}</p>}
+
+      {tab === 'human' ? (
+        <div className="card overflow-hidden">
+          {loading ? (
+            <div className="px-4 py-10 text-center text-ink-muted text-sm">Loading activity…</div>
+          ) : events.length === 0 ? (
+            <div className="px-4 py-12 text-center">
+              <p className="text-ink-secondary font-medium">No activity yet</p>
+              <p className="text-ink-muted text-sm mt-1">Your buys, sells, and transfers will show up here.</p>
+            </div>
+          ) : (
+            events.map((e, i) => <ActivityRow key={`${e.txHash ?? e.id}-${e.type}-${i}`} event={e} />)
+          )}
+        </div>
+      ) : (
+        <div className="card overflow-hidden">
+          {agentLoading ? (
+            <div className="px-4 py-10 text-center text-ink-muted text-sm">Loading agent log…</div>
+          ) : agentMsgs.length === 0 ? (
+            <div className="px-4 py-12 text-center">
+              <p className="text-ink-secondary font-medium">No agent actions yet</p>
+              <p className="text-ink-muted text-sm mt-1">Every agent tool call is notarized to Hedera HCS and shows up here.</p>
+            </div>
+          ) : (
+            agentMsgs.map(m => <AgentRow key={m.sequenceNumber} m={m} />)
+          )}
+        </div>
+      )}
     </div>
   )
 }

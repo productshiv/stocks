@@ -111,8 +111,11 @@ export async function issueSubname(input: IssueInput): Promise<IssuedSubname> {
   client.setApiKey(parent, key)
 
   const fullName = `${label}.${parent}`
-  const available = (await client.isSubnameAvailable(fullName).catch(() => null))?.isAvailable
-  if (available === false && !input.upsert) {
+  // Source of truth for create-vs-update: does the offchain record actually exist?
+  // (isSubnameAvailable can say "taken" for a name that has no offchain record yet,
+  // which made updateSubname 404.)
+  const existing = await client.getSingleSubname(fullName).catch(() => null)
+  if (existing && !input.upsert) {
     throw new Error(`${fullName} is already taken — choose another label.`)
   }
 
@@ -125,8 +128,8 @@ export async function issueSubname(input: IssueInput): Promise<IssuedSubname> {
   const texts = Object.entries(records).map(([k, v]) => ({ key: k, value: v }))
   const addresses = input.address ? [{ chain: ChainName.Ethereum, value: input.address }] : []
 
-  if (available === false) {
-    // Subname already exists (ours) — update its records so they actually resolve.
+  if (existing) {
+    // Already in the offchain store — update records so they resolve.
     await client.updateSubname(fullName, { texts, addresses })
   } else {
     await client.createSubname({

@@ -26,20 +26,15 @@ function buildSystemPrompt(tools: AgentToolSpec[]): string {
     'You are the Cropsfi trading agent. You help the user understand the market and manage their tokenized-stock portfolio.',
     'You act ONLY on real data returned by tools. Never invent balances, prices, holdings or results. If you have not yet called the relevant tool, call it first.',
     'To call a tool, reply with ONLY this JSON on a single line:',
-    '{"action":"call","tool":"<name>","args":{...}}',
-    'After you have the data you need, reply with ONLY this JSON:',
-    '{"action":"final","message":"<plain sentence(s), NO JSON, NO braces, NO code>"}',
-    'The "message" value must be plain prose for the user. Do not put JSON, tool calls, or { } characters inside it.',
+    '{"action":"call","tool":"get_portfolio","args":{}}',
+    'After you have the data you need, reply with ONLY this JSON, putting a plain-language answer in message:',
+    '{"action":"final","message":"your answer here in plain words"}',
+    'The message value must be plain prose for the user: real sentences, no JSON, no braces, no angle brackets, no placeholders, no code.',
     'Questions about "my portfolio", holdings, balances or net worth REQUIRE calling get_portfolio first — do not answer them from memory.',
     'Never trade without using propose_trade (it enforces spending guardrails and the user signs on-device).',
+    'When you write the final message, use the exact numbers from the latest tool observation. Never reuse numbers from these instructions.',
     'Available tools:',
     ...lines,
-    'When you write the final message, copy the exact numbers from the latest tool observation. Never reuse numbers from these instructions or from an example — they are not the real data.',
-    'Example (the numbers here are fake placeholders — always use the real observation instead):',
-    'User: Summarize my portfolio',
-    'You: {"action":"call","tool":"get_portfolio","args":{}}',
-    '(observation returns the real holdings and total)',
-    'You: {"action":"final","message":"<state the real total USD and the real holdings from the observation>"}',
     'Rules: output strictly one JSON object, no prose outside JSON, no markdown fences.',
   ].join('\n')
 }
@@ -73,6 +68,8 @@ function cleanMessage(s: string): string {
     .replace(/\\"/g, '"')
     .replace(/\\t/g, ' ')
     .replace(/"?\s*\}*\s*$/, '')
+    .replace(/^[<"'\s]+/, '') // strip leading < " ' placeholder wrappers
+    .replace(/[>"'\s]+$/, '') // strip trailing > " '
     .trim()
 }
 
@@ -111,25 +108,25 @@ function parseAgentReply(raw: string): { action?: string; tool?: string; args?: 
   return null
 }
 
-/** Pre-digest a get_portfolio result into a short, unambiguous line so the tiny model
- * restates real figures instead of hallucinating. Returns null for other shapes. */
-function portfolioObservation(result: unknown): string | null {
+/** Build the user-facing portfolio summary deterministically from the tool result.
+ * The 1B model mangles numbers and copies prompt placeholders, so for get_portfolio
+ * we answer from the data directly instead of asking it to paraphrase. */
+function formatPortfolioFinal(result: unknown): string | null {
   const p = result as { totalUsd?: number; holdings?: Array<{ symbol?: string; balance?: string; valueUsd?: number | null; chain?: string }> } | null
   if (!p || !Array.isArray(p.holdings)) return null
   const total = typeof p.totalUsd === 'number' ? p.totalUsd : 0
   const chains = new Set(p.holdings.map(h => h.chain).filter(Boolean))
-  const named = p.holdings
-    .filter(h => h.symbol)
+  const chainNote = chains.size ? ` across ${chains.size} chain${chains.size === 1 ? '' : 's'}` : ''
+  const priced = p.holdings
+    .filter(h => h.symbol && typeof h.valueUsd === 'number' && (h.valueUsd ?? 0) > 0.005)
     .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
-  const lines = named.map(h => {
-    const val = typeof h.valueUsd === 'number' ? `$${h.valueUsd.toFixed(2)}` : 'unpriced'
-    return `${h.symbol}: ${h.balance ?? '?'} (${val})`
-  })
-  return [
-    `Portfolio total: $${total.toFixed(2)} across ${chains.size} chain${chains.size === 1 ? '' : 's'}.`,
-    `Holdings (highest value first): ${lines.join('; ')}.`,
-    'Use ONLY these figures in your final message.',
-  ].join('\n')
+  if (priced.length === 0) {
+    return `Your portfolio is worth about $${total.toFixed(2)}${chainNote}. No priced holdings to list yet.`
+  }
+  const top = priced.slice(0, 6).map(h => `${h.symbol} ($${(h.valueUsd as number).toFixed(2)})`)
+  const dust = p.holdings.filter(h => h.symbol && !(typeof h.valueUsd === 'number' && (h.valueUsd ?? 0) > 0.005)).length
+  const dustNote = dust > 0 ? ` Plus ${dust} dust/unpriced position${dust === 1 ? '' : 's'}.` : ''
+  return `Your portfolio is worth about $${total.toFixed(2)}${chainNote}. Top holdings: ${top.join(', ')}.${dustNote}`
 }
 
 export function useLocalLlm(userId: string | undefined) {
@@ -195,9 +192,13 @@ export function useLocalLlm(userId: string | undefined) {
             try {
               const result = await invokeAgentTool(parsed.tool, userId, parsed.args ?? {})
               onEvent({ kind: 'tool-result', text: parsed.tool, data: result })
-              const digest = parsed.tool === 'get_portfolio' ? portfolioObservation(result) : null
-              const observation = digest ?? JSON.stringify(result).slice(0, 2500)
-              messages.push({ role: 'user', content: `Observation from ${parsed.tool}:\n${observation}` })
+              // Portfolio: answer deterministically from the data (the tiny model
+              // otherwise invents numbers / echoes placeholders), and stop.
+              if (parsed.tool === 'get_portfolio') {
+                const summary = formatPortfolioFinal(result)
+                if (summary) { onEvent({ kind: 'final', text: summary }); return }
+              }
+              messages.push({ role: 'user', content: `Observation from ${parsed.tool}: ${JSON.stringify(result).slice(0, 2500)}` })
             } catch (err) {
               const msg = err instanceof Error ? err.message : 'tool failed'
               onEvent({ kind: 'tool-result', text: `${parsed.tool} (error)`, data: msg })

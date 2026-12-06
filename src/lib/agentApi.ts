@@ -133,6 +133,19 @@ export async function getAuditTopic(): Promise<AuditTopic> {
   return readJsonResponse(res, '/api/agent/hedera/audit')
 }
 
+export interface AuditMessage {
+  sequenceNumber: number
+  consensusTimestamp: string
+  payload: { kind?: string; action?: string; tool?: string; subject?: string; source?: string; ok?: boolean; ts?: number } | null
+  hashscan: string
+}
+
+/** The agent audit log read back from the Hedera mirror node (most recent first). */
+export async function getAuditMessages(): Promise<{ topicId: string | null; hashscan: string | null; messages: AuditMessage[] }> {
+  const res = await fetch('/api/agent/hedera/audit/messages')
+  return readJsonResponse(res, '/api/agent/hedera/audit/messages')
+}
+
 /** Create (once) or fetch the signed-in user's Hedera testnet wallet. */
 export async function getHederaWallet(auth: AgentAuth): Promise<HederaWallet> {
   const res = await fetch('/api/agent/hedera/wallet', {

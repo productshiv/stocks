@@ -80,12 +80,83 @@ export async function resolveEns(query: string, net = ensNetwork()): Promise<Ens
   return { query: q, address: address ?? null, name: q, network: net }
 }
 
+/** Canonical ERC-8004 Identity Registry per network (github.com/erc-8004). */
+const ERC8004_REGISTRY: Record<'sepolia' | 'mainnet', { chainId: number; address: Address }> = {
+  mainnet: { chainId: 1, address: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432' },
+  sepolia: { chainId: 11155111, address: '0x8004A818BFB912233c491871b3d84c89A494BD9e' },
+}
+
+const ERC8004_ABI = [
+  { type: 'function', name: 'ownerOf', stateMutability: 'view', inputs: [{ name: 'tokenId', type: 'uint256' }], outputs: [{ name: '', type: 'address' }] },
+  { type: 'function', name: 'tokenURI', stateMutability: 'view', inputs: [{ name: 'tokenId', type: 'uint256' }], outputs: [{ name: '', type: 'string' }] },
+] as const
+
+/** Encode an EVM chain+address as an ERC-7930 interoperable address (as ENSIP-25 uses). */
+export function erc7930Evm(chainId: number, address: Address): string {
+  let ref = chainId.toString(16)
+  if (ref.length % 2) ref = `0${ref}`
+  const refLen = (ref.length / 2).toString(16).padStart(2, '0')
+  const addr = address.toLowerCase().replace(/^0x/, '')
+  return `0x0001${'0000'}${refLen}${ref}14${addr}`
+}
+
+export interface AgentRegistration {
+  configured: boolean
+  registry: string | null
+  agentId: string | null
+  recordKey: string | null
+  recordSet: boolean
+  onchain: { owner: string | null; uri: string | null } | null
+  verified: boolean
+}
+
+/**
+ * ENSIP-25: verify the agent's ENS name attests to its ERC-8004 registry entry.
+ * Reads the `agent-registration[<registry>][<agentId>]` text record AND cross-checks
+ * the agent exists on-chain in the registry (ownerOf/tokenURI).
+ */
+export async function verifyAgentRegistration(net = ensNetwork()): Promise<AgentRegistration> {
+  const name = process.env.AGENT_ENS_NAME?.trim()
+  const agentId = process.env.AGENT_ERC8004_ID?.trim()
+  const empty: AgentRegistration = { configured: false, registry: null, agentId: null, recordKey: null, recordSet: false, onchain: null, verified: false }
+  if (!name || !agentId) return empty
+
+  const reg = ERC8004_REGISTRY[net]
+  const registry7930 = process.env.AGENT_ERC8004_REGISTRY?.trim() || erc7930Evm(reg.chainId, reg.address)
+  const recordKey = `agent-registration[${registry7930}][${agentId}]`
+
+  const client = publicClientFor(net)
+  const universalResolverAddress = universalResolver(net)
+  const recordValue = await client.getEnsText({ name, key: recordKey, universalResolverAddress }).catch(() => null)
+  const recordSet = Boolean(recordValue && recordValue.length > 0)
+
+  let onchain: { owner: string | null; uri: string | null } | null = null
+  try {
+    const [owner, uri] = await Promise.all([
+      client.readContract({ address: reg.address, abi: ERC8004_ABI, functionName: 'ownerOf', args: [BigInt(agentId)] }).catch(() => null),
+      client.readContract({ address: reg.address, abi: ERC8004_ABI, functionName: 'tokenURI', args: [BigInt(agentId)] }).catch(() => null),
+    ])
+    onchain = { owner: owner ? String(owner) : null, uri: uri ? String(uri) : null }
+  } catch { onchain = null }
+
+  return {
+    configured: true,
+    registry: registry7930,
+    agentId,
+    recordKey,
+    recordSet,
+    onchain,
+    verified: recordSet && Boolean(onchain?.owner),
+  }
+}
+
 export interface AgentIdentity {
   name: string | null
   network: 'sepolia' | 'mainnet'
   address: string | null
   records: Record<string, string>
   resolves: boolean
+  registration?: AgentRegistration
 }
 
 /** Read the agent's live ENS identity + text records. No hard-coded values. */
@@ -105,12 +176,14 @@ export async function getAgentIdentity(): Promise<AgentIdentity> {
       if (value) records[key] = value
     }),
   )
+  const registration = await verifyAgentRegistration(net).catch(() => undefined)
   return {
     name,
     network: net,
     address: address ?? null,
     records,
     resolves: Boolean(address) || Object.keys(records).length > 0,
+    registration,
   }
 }
 

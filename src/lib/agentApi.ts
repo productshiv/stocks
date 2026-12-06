@@ -39,6 +39,14 @@ export interface AgentIdentity {
   address: string | null
   records: Record<string, string>
   resolves: boolean
+  registration?: {
+    configured: boolean
+    agentId: string | null
+    recordKey: string | null
+    recordSet: boolean
+    onchain: { owner: string | null; uri: string | null } | null
+    verified: boolean
+  }
 }
 
 export async function getAgentIdentity(): Promise<AgentIdentity> {

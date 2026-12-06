@@ -245,6 +245,19 @@ export default function AgentDock() {
                         <div key={k} className="text-caption"><span className="text-ink-muted">{k}: </span><span className="text-ink-secondary break-all">{v}</span></div>
                       ))}
                       {!identity.resolves && <div className="text-caption text-ink-muted">Name not resolving yet — set AGENT_ENS_NAME and records.</div>}
+                      {identity.registration?.configured && (
+                        <div className="pt-2 mt-1 border-t border-hairline space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className={`text-caption font-semibold ${identity.registration.verified ? 'text-primary' : 'text-ink-muted'}`}>
+                              ERC-8004 {identity.registration.verified ? '✓ verified' : 'unverified'}
+                            </span>
+                            {identity.registration.agentId && <span className="text-caption text-ink-muted">agent #{identity.registration.agentId}</span>}
+                          </div>
+                          {identity.registration.onchain?.owner && (
+                            <div className="text-caption text-ink-muted break-all">owner: {identity.registration.onchain.owner}</div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-caption text-ink-muted bg-surface-raised border border-hairline rounded-lg p-3">No agent ENS name configured. Set AGENT_ENS_NAME (and records) to publish the agent's identity.</div>

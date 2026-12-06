@@ -3,7 +3,7 @@
 // back to their Google identity and active wallet. In-memory first, with
 // best-effort Mongo persistence so tokens survive a restart when a DB is set.
 import { randomBytes } from 'node:crypto'
-import { isMongo, mongoCollection } from '../db.js'
+import { isMongo, isPostgres, mongoCollection, pool } from '../db.js'
 
 export interface AgentTokenRecord {
   token: string
@@ -21,6 +21,16 @@ function remember(rec: AgentTokenRecord): void {
 }
 
 async function persist(rec: AgentTokenRecord): Promise<void> {
+  if (isPostgres() && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO agent_tokens (user_id, token, email, created_at) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (user_id) DO UPDATE SET token = EXCLUDED.token, email = EXCLUDED.email, created_at = EXCLUDED.created_at`,
+        [rec.userId, rec.token, rec.email, rec.createdAt],
+      )
+    } catch { /* best-effort */ }
+    return
+  }
   if (!isMongo()) return
   try {
     await mongoCollection('agent_tokens')?.updateOne(
@@ -32,6 +42,21 @@ async function persist(rec: AgentTokenRecord): Promise<void> {
 }
 
 export async function loadAgentTokens(): Promise<void> {
+  if (isPostgres() && pool) {
+    try {
+      const { rows } = await pool.query('SELECT user_id, token, email, created_at FROM agent_tokens')
+      for (const d of rows) {
+        const rec: AgentTokenRecord = {
+          token: String(d.token),
+          userId: String(d.user_id),
+          email: d.email ? String(d.email) : null,
+          createdAt: Number(d.created_at) || Date.now(),
+        }
+        if (rec.token && rec.userId) remember(rec)
+      }
+    } catch { /* best-effort */ }
+    return
+  }
   if (!isMongo()) return
   try {
     const docs = await mongoCollection('agent_tokens')?.find({}).toArray()

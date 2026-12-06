@@ -54,6 +54,11 @@ export function isMongo(): boolean {
   return getDbBackend() === 'mongo' && mongoDb !== null
 }
 
+/** True when the active backend is Postgres and the pool is connected. */
+export function isPostgres(): boolean {
+  return getDbBackend() === 'postgres' && pool !== null
+}
+
 export function getMongoDb(): Db | null {
   return mongoDb
 }
@@ -250,6 +255,36 @@ async function initPostgresSchema(): Promise<void> {
   await pool.query(`
     ALTER TABLE deposit_actions ADD COLUMN IF NOT EXISTS bridge_source_tx TEXT
   `).catch(() => { /* column may already exist */ })
+
+  // Agent tokens, per-user Hedera wallets, and the shared HCS audit topic — so they
+  // survive restarts/redeploys on Postgres (previously Mongo-only → memory on PG).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS agent_tokens (
+      user_id TEXT PRIMARY KEY,
+      token TEXT NOT NULL,
+      email TEXT,
+      created_at BIGINT NOT NULL
+    )
+  `)
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS agent_tokens_token_idx ON agent_tokens (token)
+  `)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS hedera_wallets (
+      user_id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL,
+      evm_address TEXT,
+      private_key TEXT NOT NULL,
+      created_at BIGINT NOT NULL
+    )
+  `)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS hedera_meta (
+      key TEXT PRIMARY KEY,
+      topic_id TEXT NOT NULL,
+      created_at BIGINT NOT NULL
+    )
+  `)
 }
 
 async function finishInit(): Promise<void> {

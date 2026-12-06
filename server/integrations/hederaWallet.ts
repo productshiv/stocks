@@ -6,7 +6,7 @@
 // held server-side so the agent can act without a signing round-trip. It is never
 // exposed over the API. (Mainnet / true self-custody would generate the key on the
 // device; out of scope for the testnet demo.)
-import { isMongo, mongoCollection } from '../db.js'
+import { isMongo, isPostgres, mongoCollection, pool } from '../db.js'
 
 export interface HederaWalletRecord {
   userId: string
@@ -59,6 +59,16 @@ function remember(rec: HederaWalletRecord): void {
 }
 
 async function persist(rec: HederaWalletRecord): Promise<void> {
+  if (isPostgres() && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO hedera_wallets (user_id, account_id, evm_address, private_key, created_at) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (user_id) DO UPDATE SET account_id = EXCLUDED.account_id, evm_address = EXCLUDED.evm_address, private_key = EXCLUDED.private_key, created_at = EXCLUDED.created_at`,
+        [rec.userId, rec.accountId, rec.evmAddress, rec.privateKey, rec.createdAt],
+      )
+    } catch { /* best-effort */ }
+    return
+  }
   if (!isMongo()) return
   try {
     await mongoCollection('hedera_wallets')?.updateOne(
@@ -70,6 +80,22 @@ async function persist(rec: HederaWalletRecord): Promise<void> {
 }
 
 export async function loadHederaWallets(): Promise<void> {
+  if (isPostgres() && pool) {
+    try {
+      const { rows } = await pool.query('SELECT user_id, account_id, evm_address, private_key, created_at FROM hedera_wallets')
+      for (const d of rows) {
+        const rec: HederaWalletRecord = {
+          userId: String(d.user_id),
+          accountId: String(d.account_id),
+          evmAddress: String(d.evm_address),
+          privateKey: String(d.private_key),
+          createdAt: Number(d.created_at) || Date.now(),
+        }
+        if (rec.userId && rec.accountId) remember(rec)
+      }
+    } catch { /* best-effort */ }
+    return
+  }
   if (!isMongo()) return
   try {
     const docs = await mongoCollection('hedera_wallets')?.find({}).toArray()
@@ -142,8 +168,14 @@ export async function getOrCreateHcsTopic(): Promise<string | null> {
 
   if (!hederaOperatorConfigured()) return null
 
+  // Look up a previously-created topic (survives restarts) — Postgres or Mongo.
   const coll = mongoCollection<{ _id: string; topic_id: string; created_at: number }>('hedera_meta')
-  if (coll) {
+  if (isPostgres() && pool) {
+    try {
+      const { rows } = await pool.query("SELECT topic_id FROM hedera_meta WHERE key = 'hcs_topic' LIMIT 1")
+      if (rows[0]?.topic_id) { cachedTopicId = String(rows[0].topic_id); return cachedTopicId }
+    } catch { /* best-effort */ }
+  } else if (coll) {
     try {
       const doc = await coll.findOne({ _id: 'hcs_topic' })
       if (doc?.topic_id) { cachedTopicId = doc.topic_id; return cachedTopicId }
@@ -158,7 +190,15 @@ export async function getOrCreateHcsTopic(): Promise<string | null> {
     const topicId = receipt.topicId?.toString()
     if (!topicId) return null
     cachedTopicId = topicId
-    if (coll) {
+    if (isPostgres() && pool) {
+      try {
+        await pool.query(
+          `INSERT INTO hedera_meta (key, topic_id, created_at) VALUES ('hcs_topic', $1, $2)
+           ON CONFLICT (key) DO UPDATE SET topic_id = EXCLUDED.topic_id, created_at = EXCLUDED.created_at`,
+          [topicId, Date.now()],
+        )
+      } catch { /* best-effort */ }
+    } else if (coll) {
       try { await coll.updateOne({ _id: 'hcs_topic' }, { $set: { topic_id: topicId, created_at: Date.now() } }, { upsert: true }) } catch { /* best-effort */ }
     }
     return topicId

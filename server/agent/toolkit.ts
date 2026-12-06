@@ -67,20 +67,37 @@ export async function getActiveWallet(userId: string): Promise<ActiveWallet> {
 export async function getPortfolio(userId: string): Promise<{
   wallet: string | null
   totalUsd: number
-  holdings: { symbol: string; balance: string; valueUsd: number | null }[]
+  holdings: { symbol: string; balance: string; valueUsd: number | null; chain?: string }[]
 }> {
   const wallet = await getActiveWallet(userId)
   const addr = wallet.evmAddress
-  if (!addr) return { wallet: null, totalUsd: 0, holdings: [] }
-  const chain = getActiveChain()
-  const { portfolio, totalUsd } = await api<{
-    portfolio: { symbol?: string; balance: string; valueUsd: number | null }[]
-    totalUsd: number
-  }>(`/api/portfolio?addresses=${encodeURIComponent(addr)}&chain=${chain}`)
-  return {
-    wallet: addr,
-    totalUsd,
-    holdings: portfolio.map(p => ({ symbol: p.symbol ?? '?', balance: p.balance, valueUsd: p.valueUsd })),
+  if (!addr) {
+    return { wallet: null, totalUsd: 0, holdings: [] }
+  }
+  // Query across all supported chains so funds/USDC on any chain are included —
+  // not just the currently active one (the single-chain view misses the rest).
+  try {
+    const { portfolio, totalUsd } = await api<{
+      portfolio: { symbol?: string; balance: string; valueUsd: number | null; chain?: string }[]
+      totalUsd: number
+    }>(`/api/portfolio/all-chains?addresses=${encodeURIComponent(addr)}`)
+    return {
+      wallet: addr,
+      totalUsd,
+      holdings: portfolio.map(p => ({ symbol: p.symbol ?? '?', balance: p.balance, valueUsd: p.valueUsd, chain: p.chain })),
+    }
+  } catch {
+    // Fall back to the active chain if the multi-chain aggregate fails.
+    const chain = getActiveChain()
+    const { portfolio, totalUsd } = await api<{
+      portfolio: { symbol?: string; balance: string; valueUsd: number | null }[]
+      totalUsd: number
+    }>(`/api/portfolio?addresses=${encodeURIComponent(addr)}&chain=${chain}`)
+    return {
+      wallet: addr,
+      totalUsd,
+      holdings: portfolio.map(p => ({ symbol: p.symbol ?? '?', balance: p.balance, valueUsd: p.valueUsd })),
+    }
   }
 }
 

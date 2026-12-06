@@ -1,4 +1,4 @@
-export const BRAND_NAME = 'Cropsfire'
+export const BRAND_NAME = 'Cropsfi'
 export const BRAND_SHORT = 'CFI'
 
 /**

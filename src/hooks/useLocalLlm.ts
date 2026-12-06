@@ -1,6 +1,6 @@
 // In-browser local LLM agent (WebLLM / WebGPU). The model runs entirely in the
 // browser — no prompt, portfolio, or key ever leaves the device. It drives the
-// Cropsfire agent tools through a strict JSON tool-calling loop against /api/agent/*.
+// Cropsfi agent tools through a strict JSON tool-calling loop against /api/agent/*.
 import { useCallback, useRef, useState } from 'react'
 import type { MLCEngine, InitProgressReport } from '@mlc-ai/web-llm'
 import { getAgentTools, invokeAgentTool, type AgentToolSpec } from '../lib/agentApi'
@@ -23,27 +23,91 @@ export function webgpuAvailable(): boolean {
 function buildSystemPrompt(tools: AgentToolSpec[]): string {
   const lines = tools.map(t => `- ${t.function.name}: ${t.function.description} | args schema: ${JSON.stringify(t.function.parameters.properties ?? {})}`)
   return [
-    'You are the Cropsfire trading agent. You help the user understand the market and manage their tokenized-stock portfolio.',
-    'You can call tools. To call a tool, reply with ONLY a JSON object on a single line:',
+    'You are the Cropsfi trading agent. You help the user understand the market and manage their tokenized-stock portfolio.',
+    'You act ONLY on real data returned by tools. Never invent balances, prices, holdings or results. If you have not yet called the relevant tool, call it first.',
+    'To call a tool, reply with ONLY this JSON on a single line:',
     '{"action":"call","tool":"<name>","args":{...}}',
-    'When you have enough information to answer, reply with ONLY:',
-    '{"action":"final","message":"<your answer in plain language>"}',
+    'After you have the data you need, reply with ONLY this JSON:',
+    '{"action":"final","message":"<plain sentence(s), NO JSON, NO braces, NO code>"}',
+    'The "message" value must be plain prose for the user. Do not put JSON, tool calls, or { } characters inside it.',
+    'Questions about "my portfolio", holdings, balances or net worth REQUIRE calling get_portfolio first — do not answer them from memory.',
     'Never trade without using propose_trade (it enforces spending guardrails and the user signs on-device).',
     'Available tools:',
     ...lines,
+    'Example:',
+    'User: Summarize my portfolio',
+    'You: {"action":"call","tool":"get_portfolio","args":{}}',
+    '(observation returns holdings)',
+    'You: {"action":"final","message":"You hold 1.2 AAPLx (~$230) and 50 USDC. Total about $280."}',
     'Rules: output strictly one JSON object, no prose outside JSON, no markdown fences.',
   ].join('\n')
 }
 
-function extractJson(text: string): { action?: string; tool?: string; args?: Record<string, unknown>; message?: string } | null {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
-  try {
-    return JSON.parse(text.slice(start, end + 1))
-  } catch {
-    return null
+/** Walk from `start` ('{') returning the balanced-brace substring, respecting strings. */
+function balancedSlice(text: string, start: number): string | null {
+  let depth = 0
+  let inStr = false
+  let esc = false
+  for (let i = start; i < text.length; i++) {
+    const c = text[i]
+    if (inStr) {
+      if (esc) esc = false
+      else if (c === '\\') esc = true
+      else if (c === '"') inStr = false
+      continue
+    }
+    if (c === '"') inStr = true
+    else if (c === '{') depth++
+    else if (c === '}') {
+      depth--
+      if (depth === 0) return text.slice(start, i + 1)
+    }
   }
+  return null
+}
+
+function cleanMessage(s: string): string {
+  return s
+    .replace(/\\n/g, '\n')
+    .replace(/\\"/g, '"')
+    .replace(/\\t/g, ' ')
+    .replace(/"?\s*\}*\s*$/, '')
+    .trim()
+}
+
+/**
+ * Parse the model's reply. Strict JSON first; if that fails (small models often
+ * emit a "final" whose message contains unescaped quotes/braces), fall back to a
+ * lenient regex so we never surface raw JSON to the user.
+ */
+function parseAgentReply(raw: string): { action?: string; tool?: string; args?: Record<string, unknown>; message?: string } | null {
+  const text = raw.replace(/```(?:json)?/gi, '').trim()
+  const start = text.indexOf('{')
+  if (start < 0) return null
+
+  const balanced = balancedSlice(text, start)
+  if (balanced) {
+    try { return JSON.parse(balanced) } catch { /* fall through to lenient */ }
+  }
+
+  const action = /"action"\s*:\s*"(call|final)"/i.exec(text)?.[1]?.toLowerCase()
+  // The explicit action wins. Only guess from the presence of "tool"/"message"
+  // keys when no action was stated (a final message may itself mention a tool).
+  const isFinal = action === 'final' || (!action && /"message"\s*:/.test(text))
+  const isCall = action === 'call' || (!action && !isFinal && /"tool"\s*:/.test(text))
+
+  if (isCall) {
+    const tool = /"tool"\s*:\s*"([^"]+)"/.exec(text)?.[1]
+    let args: Record<string, unknown> = {}
+    const argsRaw = /"args"\s*:\s*(\{[\s\S]*?\})/.exec(text)?.[1]
+    if (argsRaw) { try { args = JSON.parse(argsRaw) } catch { /* ignore bad args */ } }
+    if (tool) return { action: 'call', tool, args }
+  }
+  if (isFinal) {
+    const m = /"message"\s*:\s*"([\s\S]*)$/.exec(text)
+    return { action: 'final', message: m ? cleanMessage(m[1]) : text }
+  }
+  return null
 }
 
 export function useLocalLlm(userId: string | undefined) {
@@ -95,7 +159,7 @@ export function useLocalLlm(userId: string | undefined) {
           })
           const content = reply.choices[0]?.message?.content ?? ''
           messages.push({ role: 'assistant', content })
-          const parsed = extractJson(content)
+          const parsed = parseAgentReply(content)
           if (!parsed) {
             onEvent({ kind: 'final', text: content.trim() || 'No response.' })
             break

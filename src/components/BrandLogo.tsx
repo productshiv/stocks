@@ -1,4 +1,4 @@
-// Cropsfire (CFI) logo — an inline SVG so it's crisp at any size and theme-aware.
+// Cropsfi (CFI) logo — an inline SVG so it's crisp at any size and theme-aware.
 // The mark is a rounded badge with a crops→fire gradient and a white flame glyph;
 // the wordmark uses the current text color so it inverts cleanly in dark mode.
 import { BRAND_NAME, BRAND_COLORS } from '../lib/brand'

@@ -37,8 +37,6 @@ export default function HederaPanel() {
 
   return (
     <div className="space-y-4 text-sm">
-      <p className="text-ink-secondary">The Hedera DeFi agent runs a decide → act → audit loop: it reads a live signal, decides, executes a DeFi action on Hedera testnet, and logs the decision to HCS.</p>
-
       {audit?.topicId && (
         <div className="flex items-center justify-between gap-2 bg-surface-raised border border-hairline rounded-lg px-3 py-2">
           <span className="text-caption text-ink-secondary">Every agent action is notarized to Hedera HCS.</span>
@@ -76,14 +74,15 @@ export default function HederaPanel() {
               }}
               className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold disabled:opacity-40"
             >
-              {walletBusy ? 'Creating your Hedera wallet…' : signedIn ? 'Create my Hedera wallet' : 'Sign in to create a wallet'}
+              {walletBusy ? 'Loading your Hedera wallet…' : signedIn ? 'Set up my Hedera wallet' : 'Sign in to set up a wallet'}
             </button>
             {walletError && <div className="text-caption text-loss">{walletError}</div>}
-            <div className="text-caption text-ink-muted">A funded Hedera testnet account, created for you. The agent runs on it.</div>
+            <div className="text-caption text-ink-muted">A funded Hedera testnet account, created once for you. The agent runs on it.</div>
           </div>
         )
       )}
 
+      <div className="text-caption text-ink-muted">Reads a live signal for a symbol, decides (BUY/HOLD), runs a DeFi action on your Hedera wallet, and logs it to HCS. Also callable from chat.</div>
       <div className="flex gap-2">
         <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="Symbol e.g. NVDAx" className="flex-1 bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm text-ink-primary outline-none focus:border-primary/40" />
         <button

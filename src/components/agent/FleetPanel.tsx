@@ -1,7 +1,42 @@
 // Register a skill-scoped sub-agent under the platform's ENS namespace (gasless).
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import { getSubnameConfig, registerSubAgent, getMySubAgent, type SubnameConfig, type SubAgent } from '../../lib/agentApi'
+import { getSubnameConfig, registerSubAgent, getMySubAgent, type SubnameConfig, type SubAgent, type SubnameSkill } from '../../lib/agentApi'
+
+// Compact multi-select dropdown for choosing an agent's skills.
+function SkillSelect({ options, selected, onToggle }: { options: SubnameSkill[]; selected: Set<string>; onToggle: (id: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const chosen = options.filter(o => selected.has(o.id))
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between gap-2 bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm text-left outline-none focus:border-primary/40"
+      >
+        <span className={chosen.length ? 'text-ink-primary truncate' : 'text-ink-muted'}>
+          {chosen.length ? chosen.map(o => o.label).join(', ') : 'Choose skills…'}
+        </span>
+        <span className="text-ink-muted shrink-0">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 w-full bg-surface-raised border border-hairline rounded-xl p-1 shadow-xl max-h-64 overflow-y-auto">
+          {options.map(s => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onToggle(s.id)}
+              className="w-full flex items-start gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-muted text-left"
+            >
+              <input type="checkbox" readOnly checked={selected.has(s.id)} className="mt-0.5 accent-[var(--color-primary)]" />
+              <span className="text-caption"><span className="text-ink-primary font-semibold">{s.label}</span> <span className="text-ink-muted">— {s.description}</span></span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function FleetPanel() {
   const { user, googleAccessToken } = useAuth()
@@ -94,14 +129,7 @@ export default function FleetPanel() {
 
           <div className="space-y-2">
             <div className="text-caption text-ink-muted">Skills (shape how your agent trades)</div>
-            <div className="space-y-1.5">
-              {subConfig.skills.map(s => (
-                <label key={s.id} className="flex items-start gap-2 cursor-pointer">
-                  <input type="checkbox" checked={skills.has(s.id)} onChange={() => toggleSkill(s.id)} className="mt-0.5 accent-[var(--color-primary)]" />
-                  <span className="text-caption"><span className="text-ink-primary font-semibold">{s.label}</span> <span className="text-ink-muted">— {s.description}</span></span>
-                </label>
-              ))}
-            </div>
+            <SkillSelect options={subConfig.skills} selected={skills} onToggle={toggleSkill} />
           </div>
 
           {regError && <div className="text-caption text-loss bg-loss-muted border border-loss/20 rounded-lg px-3 py-2">{regError}</div>}

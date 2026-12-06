@@ -21,7 +21,7 @@ function SkillSelect({ options, selected, onToggle }: { options: SubnameSkill[];
         <span className="text-ink-muted shrink-0">{open ? '▴' : '▾'}</span>
       </button>
       {open && (
-        <div className="absolute z-20 mt-1 w-full bg-surface-raised border border-hairline rounded-xl p-1 shadow-xl max-h-64 overflow-y-auto">
+        <div className="absolute z-50 mt-1 w-full bg-surface-raised border border-hairline rounded-xl p-1 shadow-xl max-h-64 overflow-y-auto">
           {options.map(s => (
             <button
               key={s.id}

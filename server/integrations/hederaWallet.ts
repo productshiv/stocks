@@ -173,7 +173,7 @@ export async function getUserHederaBalance(accountId: string): Promise<string | 
   // needs no operator round-trip. Fall back to the SDK query if it's unavailable.
   try {
     const res = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/accounts/${accountId}`, {
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(4000),
     })
     if (res.ok) {
       const body = await res.json() as { balance?: { balance?: number } }

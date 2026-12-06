@@ -155,3 +155,11 @@ export async function getHederaWallet(auth: AgentAuth): Promise<HederaWallet> {
   })
   return readJsonResponse(res, '/api/agent/hedera/wallet')
 }
+
+/** Fetch just the balance for an account — loaded separately so a slow mirror-node
+ * response never holds up showing the wallet card. */
+export async function getHederaBalance(accountId: string): Promise<string | null> {
+  const res = await fetch(`/api/agent/hedera/balance?accountId=${encodeURIComponent(accountId)}`)
+  const body = await readJsonResponse<{ balance: string | null }>(res, '/api/agent/hedera/balance')
+  return body.balance
+}

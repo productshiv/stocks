@@ -2,7 +2,7 @@
 // on the user's own auto-provisioned Hedera testnet wallet.
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import { invokeAgentTool, getHederaConfig, getHederaWallet, getAuditTopic, type HederaWallet, type AuditTopic } from '../../lib/agentApi'
+import { invokeAgentTool, getHederaConfig, getHederaWallet, getHederaBalance, getAuditTopic, type HederaWallet, type AuditTopic } from '../../lib/agentApi'
 
 export default function HederaPanel() {
   const { user, googleAccessToken } = useAuth()
@@ -35,6 +35,18 @@ export default function HederaPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [operatorConfigured, userId])
 
+  // Load balance separately once we have an account id, so the slow mirror-node
+  // lookup never delays showing the wallet card.
+  useEffect(() => {
+    const accountId = wallet?.accountId
+    if (!accountId || wallet?.balance != null) return
+    let active = true
+    void getHederaBalance(accountId).then(balance => {
+      if (active && balance != null) setWallet(w => (w ? { ...w, balance } : w))
+    }).catch(() => {})
+    return () => { active = false }
+  }, [wallet?.accountId, wallet?.balance])
+
   return (
     <div className="space-y-4 text-sm">
       {audit?.topicId && (
@@ -58,7 +70,7 @@ export default function HederaPanel() {
               <a href={wallet.hashscan} target="_blank" rel="noreferrer" className="text-caption text-primary">HashScan ↗</a>
             </div>
             <div className="text-caption font-mono text-ink-muted break-all">{wallet.evmAddress}</div>
-            <div className="text-caption text-ink-secondary">Balance: {wallet.balance ?? '—'}</div>
+            <div className="text-caption text-ink-secondary">Balance: {wallet.balance ?? 'loading…'}</div>
           </div>
         ) : (
           <div className="space-y-1">

@@ -262,11 +262,25 @@ export function registerAgentRoutes(app: Express): void {
       res.status(503).json({ error: 'Hedera wallets are not configured on this server yet.' }); return
     }
     try {
+      // Return the wallet as soon as it exists — don't block the card on the
+      // (slow, mirror-node) balance lookup. The client fetches balance separately.
       const wallet = await getOrCreateUserHederaWallet(identity.sub)
-      const balance = await getUserHederaBalance(wallet.accountId)
-      res.json({ ...publicWallet(wallet), balance })
+      res.json({ ...publicWallet(wallet), balance: null })
     } catch (err) {
       res.status(500).json({ error: redactSecrets(err instanceof Error ? err.message : 'provisioning failed') })
+    }
+  })
+
+  // Just the balance for an already-provisioned account — fetched on its own so a
+  // slow mirror-node response never holds up showing the wallet.
+  app.get('/api/agent/hedera/balance', async (req, res) => {
+    const accountId = typeof req.query.accountId === 'string' ? req.query.accountId : ''
+    if (!accountId) { res.status(400).json({ error: 'accountId is required' }); return }
+    try {
+      const balance = await getUserHederaBalance(accountId)
+      res.json({ balance })
+    } catch {
+      res.json({ balance: null })
     }
   })
 }

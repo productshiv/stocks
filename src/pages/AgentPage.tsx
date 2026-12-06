@@ -7,9 +7,9 @@ import IdentityPanel from '../components/agent/IdentityPanel'
 import FleetPanel from '../components/agent/FleetPanel'
 import HederaPanel from '../components/agent/HederaPanel'
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <section className="rounded-2xl border border-hairline bg-surface-card overflow-hidden">
+    <section className={`relative rounded-2xl border border-hairline bg-surface-card ${className}`}>
       <header className="px-4 py-3 border-b border-hairline">
         <h2 className="text-sm font-semibold text-ink-primary">{title}</h2>
       </header>
@@ -37,8 +37,8 @@ export default function AgentPage() {
         <div className="lg:col-span-2 space-y-4">
           <Section title="Connect an external agent"><ConnectPanel /></Section>
           <Section title="Agent identity"><IdentityPanel /></Section>
-          <Section title="Your sub-agent fleet"><FleetPanel /></Section>
-          <Section title="Hedera DeFi agent"><HederaPanel /></Section>
+          <Section title="Your sub-agent fleet" className="z-20"><FleetPanel /></Section>
+          <Section title="Hedera DeFi agent" className="z-10"><HederaPanel /></Section>
         </div>
       </div>
     </div>

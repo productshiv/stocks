@@ -110,6 +110,45 @@ export async function getOrCreateUserHederaWallet(userId: string): Promise<Heder
   }
 }
 
+// The platform's HCS audit topic. If HEDERA_HCS_TOPIC isn't set, create one once
+// with the operator account and remember it (memory + Mongo) so operators don't
+// have to mint a topic by hand.
+let cachedTopicId: string | null = null
+
+export async function getOrCreateHcsTopic(): Promise<string | null> {
+  const envTopic = process.env.HEDERA_HCS_TOPIC?.trim()
+  if (envTopic) return envTopic
+  if (cachedTopicId) return cachedTopicId
+
+  const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim()
+  const operatorPk = process.env.HEDERA_PRIVATE_KEY?.trim()
+  if (!operatorId || !operatorPk) return null
+
+  const coll = mongoCollection<{ _id: string; topic_id: string; created_at: number }>('hedera_meta')
+  if (coll) {
+    try {
+      const doc = await coll.findOne({ _id: 'hcs_topic' })
+      if (doc?.topic_id) { cachedTopicId = doc.topic_id; return cachedTopicId }
+    } catch { /* best-effort */ }
+  }
+
+  const { Client, TopicCreateTransaction } = await import('@hashgraph/sdk')
+  const client = Client.forTestnet().setOperator(operatorId, operatorPk)
+  try {
+    const resp = await new TopicCreateTransaction().setTopicMemo('Cropsfi agent audit log').execute(client)
+    const receipt = await resp.getReceipt(client)
+    const topicId = receipt.topicId?.toString()
+    if (!topicId) return null
+    cachedTopicId = topicId
+    if (coll) {
+      try { await coll.updateOne({ _id: 'hcs_topic' }, { $set: { topic_id: topicId, created_at: Date.now() } }, { upsert: true }) } catch { /* best-effort */ }
+    }
+    return topicId
+  } finally {
+    client.close()
+  }
+}
+
 /** The user's HBAR balance as a human string (e.g. "10 ℏ"), or null if unavailable. */
 export async function getUserHederaBalance(accountId: string): Promise<string | null> {
   const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim()

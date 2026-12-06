@@ -21,6 +21,7 @@ import {
   type Chain,
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+import { getOrCreateHcsTopic } from './hederaWallet.js'
 
 /** Hedera testnet as an EVM chain (JSON-RPC relay). */
 const HEDERA_TESTNET: Chain = {
@@ -227,9 +228,10 @@ async function executeSwap(ctx?: HederaAgentContext): Promise<NonNullable<Hedera
 async function auditToHcs(payload: unknown, ctx?: HederaAgentContext): Promise<NonNullable<HederaDecisionResult['audit']>> {
   const accountId = ctx?.accountId ?? process.env.HEDERA_ACCOUNT_ID?.trim()
   const envKey = process.env.HEDERA_PRIVATE_KEY?.trim()
-  const topicId = process.env.HEDERA_HCS_TOPIC?.trim()
+  // Topic is auto-created with the operator account if HEDERA_HCS_TOPIC is unset.
+  const topicId = await getOrCreateHcsTopic()
   if (!accountId || (!ctx && !envKey) || !topicId) {
-    return { error: 'Set HEDERA_HCS_TOPIC (and a user wallet or HEDERA_ACCOUNT_ID/HEDERA_PRIVATE_KEY) for the audit trail.' }
+    return { error: 'Set HEDERA_ACCOUNT_ID/HEDERA_PRIVATE_KEY (operator) — the audit topic is then created automatically.' }
   }
   try {
     const { Client, TopicMessageSubmitTransaction, PrivateKey } = await import('@hashgraph/sdk')

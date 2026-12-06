@@ -11,16 +11,20 @@ import type { ZodObject, ZodRawShape } from 'zod'
 import { AGENT_TOOLS } from './tools.js'
 import { resolveAgentToken } from './tokens.js'
 import { redactSecrets } from './redact.js'
+import { auditAgentAction } from '../integrations/hedera.js'
 
 function buildServer(userId: string): McpServer {
-  const server = new McpServer({ name: 'stonks-agent', version: '1.0.0' })
+  const server = new McpServer({ name: 'cropsfi-agent', version: '1.0.0' })
   for (const tool of AGENT_TOOLS) {
     const shape = (tool.schema as ZodObject<ZodRawShape>).shape ?? {}
     server.tool(tool.name, tool.description, shape, async (args: Record<string, unknown>) => {
       try {
         const result = await tool.run(userId, args ?? {})
+        // Notarize every external-agent action to Hedera HCS (non-blocking).
+        void auditAgentAction({ action: 'tool.invoke', tool: tool.name, subject: userId, source: 'mcp', ok: true })
         return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] }
       } catch (err) {
+        void auditAgentAction({ action: 'tool.invoke', tool: tool.name, subject: userId, source: 'mcp', ok: false })
         return {
           content: [{ type: 'text' as const, text: `Error: ${redactSecrets(err instanceof Error ? err.message : 'tool failed')}` }],
           isError: true,

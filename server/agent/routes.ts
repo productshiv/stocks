@@ -16,6 +16,7 @@ import { normalizeSkills } from './skills.js'
 import { issueSubname, subnameConfig, normalizeLabel, parentName } from '../integrations/ensSubnames.js'
 import { saveSubAgentProfile, getSubAgentProfile, getSubAgentByName, type SubAgentProfile } from './profiles.js'
 import { getOrCreateUserHederaWallet, getUserHederaBalance, hederaOperatorConfigured, publicWallet } from '../integrations/hederaWallet.js'
+import { auditAgentAction, auditTopic } from '../integrations/hedera.js'
 
 // Resolve the signed-in user for a user-scoped request. A fresh Google access token
 // is verified when present (strongest proof of identity), but it's short-lived and
@@ -114,9 +115,21 @@ export function registerAgentRoutes(app: Express): void {
     }
     try {
       const result = await tool.run(parsed.data.userId, (parsed.data.args ?? {}) as Record<string, unknown>)
+      // Notarize the action to Hedera HCS (platform-funded, non-blocking).
+      void auditAgentAction({ action: 'tool.invoke', tool: parsed.data.tool, subject: parsed.data.userId, source: 'local-llm', ok: true })
       res.json({ ok: true, result })
     } catch (err) {
+      void auditAgentAction({ action: 'tool.invoke', tool: parsed.data.tool, subject: parsed.data.userId, source: 'local-llm', ok: false })
       res.status(500).json({ ok: false, error: redactSecrets(err instanceof Error ? err.message : 'tool failed') })
+    }
+  })
+
+  // Public: the shared Hedera HCS audit topic every agent action is notarized to.
+  app.get('/api/agent/hedera/audit', async (_req, res) => {
+    try {
+      res.json({ configured: hederaOperatorConfigured(), network: 'testnet', ...(await auditTopic()) })
+    } catch {
+      res.json({ configured: hederaOperatorConfigured(), network: 'testnet', topicId: null, hashscan: null })
     }
   })
 

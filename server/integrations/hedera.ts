@@ -239,6 +239,33 @@ async function executeSwap(ctx?: HederaAgentContext): Promise<NonNullable<Hedera
   }
 }
 
+/** A single agent action, notarized to the shared HCS audit topic. */
+export interface AgentActionAudit {
+  action: string // e.g. 'tool.invoke'
+  tool?: string
+  subject?: string // the acting user id or sub-agent name
+  source?: string // 'local-llm' | 'mcp' | 'ui'
+  ok?: boolean
+  summary?: string
+}
+
+/** Notarize any agent action to the shared HCS audit topic (platform-funded,
+ * best-effort). Returns the topic + sequence number, or an error field. Safe to
+ * call fire-and-forget — it never throws. */
+export async function auditAgentAction(entry: AgentActionAudit): Promise<NonNullable<HederaDecisionResult['audit']>> {
+  try {
+    return await auditToHcs({ kind: 'agent-action', ...entry, ts: Date.now() })
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'audit failed' }
+  }
+}
+
+/** The shared audit topic (auto-created on first use), for the UI to link to. */
+export async function auditTopic(): Promise<{ topicId: string | null; hashscan: string | null }> {
+  const topicId = await getOrCreateHcsTopic().catch(() => null)
+  return { topicId, hashscan: topicId ? `https://hashscan.io/testnet/topic/${topicId}` : null }
+}
+
 /** Publish the decision to an HCS topic for a verifiable audit trail. */
 async function auditToHcs(payload: unknown, ctx?: HederaAgentContext): Promise<NonNullable<HederaDecisionResult['audit']>> {
   const accountId = ctx?.accountId ?? process.env.HEDERA_ACCOUNT_ID?.trim()

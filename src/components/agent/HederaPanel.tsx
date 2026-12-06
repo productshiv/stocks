@@ -2,7 +2,7 @@
 // on the user's own auto-provisioned Hedera testnet wallet.
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import { invokeAgentTool, getHederaConfig, getHederaWallet, type HederaWallet } from '../../lib/agentApi'
+import { invokeAgentTool, getHederaConfig, getHederaWallet, getAuditTopic, type HederaWallet, type AuditTopic } from '../../lib/agentApi'
 
 export default function HederaPanel() {
   const { user, googleAccessToken } = useAuth()
@@ -16,14 +16,23 @@ export default function HederaPanel() {
   const [wallet, setWallet] = useState<HederaWallet | null>(null)
   const [walletBusy, setWalletBusy] = useState(false)
   const [walletError, setWalletError] = useState<string | null>(null)
+  const [audit, setAudit] = useState<AuditTopic | null>(null)
 
   useEffect(() => {
     void getHederaConfig().then(c => setOperatorConfigured(c.operatorConfigured)).catch(() => setOperatorConfigured(false))
+    void getAuditTopic().then(setAudit).catch(() => setAudit(null))
   }, [])
 
   return (
     <div className="space-y-4 text-sm">
       <p className="text-ink-secondary">The Hedera DeFi agent runs a decide → act → audit loop: it reads a live signal, decides, executes a DeFi action on Hedera testnet, and logs the decision to HCS.</p>
+
+      {audit?.topicId && (
+        <div className="flex items-center justify-between gap-2 bg-surface-raised border border-hairline rounded-lg px-3 py-2">
+          <span className="text-caption text-ink-secondary">Every agent action is notarized to Hedera HCS.</span>
+          <a href={audit.hashscan ?? '#'} target="_blank" rel="noreferrer" className="text-caption text-primary whitespace-nowrap">Audit log ↗</a>
+        </div>
+      )}
 
       {/* Per-user Hedera wallet */}
       {operatorConfigured === false && (

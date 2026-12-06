@@ -125,6 +125,14 @@ export async function getHederaConfig(): Promise<{ operatorConfigured: boolean; 
   return readJsonResponse(res, '/api/agent/hedera/config')
 }
 
+export interface AuditTopic { configured: boolean; network: string; topicId: string | null; hashscan: string | null }
+
+/** The shared Hedera HCS topic every agent action is notarized to. */
+export async function getAuditTopic(): Promise<AuditTopic> {
+  const res = await fetch('/api/agent/hedera/audit')
+  return readJsonResponse(res, '/api/agent/hedera/audit')
+}
+
 /** Create (once) or fetch the signed-in user's Hedera testnet wallet. */
 export async function getHederaWallet(auth: AgentAuth): Promise<HederaWallet> {
   const res = await fetch('/api/agent/hedera/wallet', {

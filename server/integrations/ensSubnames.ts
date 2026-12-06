@@ -81,6 +81,8 @@ interface IssueInput {
   owner?: string | null
   /** Override the generated records (used for the platform agent's own subname). */
   texts?: Record<string, string> | null
+  /** If the subname already exists, update its records instead of erroring. */
+  upsert?: boolean
 }
 
 /**
@@ -109,8 +111,8 @@ export async function issueSubname(input: IssueInput): Promise<IssuedSubname> {
   client.setApiKey(parent, key)
 
   const fullName = `${label}.${parent}`
-  const availability = await client.isSubnameAvailable(fullName).catch(() => null)
-  if (availability && availability.isAvailable === false) {
+  const available = (await client.isSubnameAvailable(fullName).catch(() => null))?.isAvailable
+  if (available === false && !input.upsert) {
     throw new Error(`${fullName} is already taken — choose another label.`)
   }
 
@@ -120,14 +122,21 @@ export async function issueSubname(input: IssueInput): Promise<IssuedSubname> {
     maxTradeUsd: input.maxTradeUsd,
     mcpEndpoint: input.mcpEndpoint,
   })
+  const texts = Object.entries(records).map(([k, v]) => ({ key: k, value: v }))
+  const addresses = input.address ? [{ chain: ChainName.Ethereum, value: input.address }] : []
 
-  await client.createSubname({
-    parentName: parent,
-    label,
-    owner: input.owner ?? input.address ?? undefined,
-    texts: Object.entries(records).map(([k, v]) => ({ key: k, value: v })),
-    addresses: input.address ? [{ chain: ChainName.Ethereum, value: input.address }] : [],
-  })
+  if (available === false) {
+    // Subname already exists (ours) — update its records so they actually resolve.
+    await client.updateSubname(fullName, { texts, addresses })
+  } else {
+    await client.createSubname({
+      parentName: parent,
+      label,
+      owner: input.owner ?? input.address ?? undefined,
+      texts,
+      addresses,
+    })
+  }
 
   return { name: fullName, parent, network, address: input.address ?? null, records }
 }
@@ -176,18 +185,12 @@ export async function ensureAgentSubname(mcpEndpoint?: string | null): Promise<s
   if (!label) return explicit
 
   try {
-    await issueSubname({ label, skills: [], maxTradeUsd: 0, mcpEndpoint, texts: platformAgentRecords(mcpEndpoint) })
+    await issueSubname({ label, skills: [], maxTradeUsd: 0, mcpEndpoint, texts: platformAgentRecords(mcpEndpoint), upsert: true })
     process.env.AGENT_ENS_NAME = fullName
     console.log(`[ens] platform agent identity ready: ${fullName}`)
     return fullName
   } catch (err) {
-    // Already issued on a previous boot — it's ours, adopt it.
-    if (err instanceof Error && /already taken/i.test(err.message)) {
-      process.env.AGENT_ENS_NAME = fullName
-      console.log(`[ens] platform agent identity already issued: ${fullName}`)
-      return fullName
-    }
-    console.warn(`[ens] could not auto-issue agent subname ${fullName}:`, err instanceof Error ? err.message : err)
+    console.warn(`[ens] could not issue agent subname ${fullName}:`, err instanceof Error ? err.message : err)
     return explicit ?? fullName
   }
 }

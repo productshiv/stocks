@@ -10,18 +10,23 @@ interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg'
 }
 
-const MARK_PX = { sm: 28, md: 32, lg: 36 } as const
-const TEXT_CLS = { sm: 'text-lg', md: 'text-xl', lg: 'text-[1.6rem]' } as const
+const MARK_PX = { sm: 22, md: 26, lg: 30 } as const
+const TEXT_CLS = { sm: 'text-base', md: 'text-lg', lg: 'text-xl' } as const
 
+// A clean uptrend arrow (growth) on a crops→finance gradient badge.
 function Mark({ px }: { px: number }) {
   const id = 'cfi-grad'
   return (
     <svg width={px} height={px} viewBox="0 0 32 32" fill="none" className="shrink-0" aria-hidden>
-      <rect width="32" height="32" rx="9" fill={`url(#${id})`} />
+      <rect width="32" height="32" rx="8" fill={`url(#${id})`} />
       <path
-        d="M16 6c2.6 3.1 4.2 5.1 4.2 8.2a4.2 4.2 0 0 1-8.4 0c0-1.6.8-2.9 2.1-3.9-.1 1 .4 2 1.2 2.5-.6-2.4.2-5 2.1-7.1z"
-        fill="#fff"
+        d="M8 20.5 13.5 15l3.5 3.5L24 11"
+        stroke="#fff"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
+      <path d="M19.5 11H24v4.5" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
           <stop stopColor={BRAND_COLORS.cropFrom} />

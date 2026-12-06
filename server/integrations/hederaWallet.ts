@@ -169,6 +169,19 @@ export async function getOrCreateHcsTopic(): Promise<string | null> {
 
 /** The user's HBAR balance as a human string (e.g. "10 ℏ"), or null if unavailable. */
 export async function getUserHederaBalance(accountId: string): Promise<string | null> {
+  // Mirror node REST is the most reliable balance source for a fresh account and
+  // needs no operator round-trip. Fall back to the SDK query if it's unavailable.
+  try {
+    const res = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/accounts/${accountId}`, {
+      signal: AbortSignal.timeout(8000),
+    })
+    if (res.ok) {
+      const body = await res.json() as { balance?: { balance?: number } }
+      const tinybars = body?.balance?.balance
+      if (typeof tinybars === 'number') return `${(tinybars / 1e8).toLocaleString(undefined, { maximumFractionDigits: 4 })} ℏ`
+    }
+  } catch { /* fall through to SDK */ }
+
   if (!hederaOperatorConfigured()) return null
   const { AccountBalanceQuery } = await import('@hashgraph/sdk')
   const client = await operatorClient()

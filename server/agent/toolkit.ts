@@ -119,6 +119,7 @@ export interface QuoteResult {
   symbol: string
   side: 'buy' | 'sell'
   chain: string
+  contract: string
   fromAmount: string
   toAmount: string
   toAmountHuman?: string
@@ -153,6 +154,7 @@ export async function getQuote(opts: {
     symbol: asset.symbol,
     side: opts.side,
     chain: asset.chain,
+    contract: asset.contract,
     fromAmount: String(quote.fromAmount ?? opts.amount),
     toAmount: String(quote.toAmount ?? ''),
     toAmountHuman: quote.toAmountHuman ? String(quote.toAmountHuman) : undefined,

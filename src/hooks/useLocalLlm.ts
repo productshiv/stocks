@@ -11,9 +11,16 @@ const MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC'
 export type LlmStatus = 'idle' | 'loading' | 'ready' | 'thinking' | 'unsupported' | 'error'
 
 export interface AgentEvent {
-  kind: 'thought' | 'tool' | 'tool-result' | 'final' | 'error'
+  kind: 'thought' | 'tool' | 'tool-result' | 'final' | 'error' | 'proposal'
   text: string
   data?: unknown
+}
+
+/** A trade proposal the user can approve (sign on-device) or reject, surfaced to the UI. */
+export interface TradeProposal {
+  approved: boolean
+  reason: string
+  quote: { symbol: string; side: 'buy' | 'sell'; chain: string; contract: string; fromAmount: string; toAmount: string; toAmountHuman?: string; toAmountUsd?: string | null; provider?: string }
 }
 
 export function webgpuAvailable(): boolean {
@@ -244,8 +251,15 @@ export function useLocalLlm(userId: string | undefined) {
         try {
           const result = await invokeAgentTool(routed.tool, userId, routed.args)
           onEvent({ kind: 'tool-result', text: routed.tool, data: result })
-          const summary = routed.format(result)
-          onEvent({ kind: 'final', text: summary ?? JSON.stringify(result).slice(0, 500) })
+          // A trade proposal gets an interactive approve/reject card, not just text —
+          // approval is where the user signs on-device (the self-custodial boundary).
+          if (routed.tool === 'propose_trade' && (result as TradeProposal)?.quote) {
+            const summary = routed.format(result)
+            onEvent({ kind: 'proposal', text: summary ?? 'Trade proposal', data: result })
+          } else {
+            const summary = routed.format(result)
+            onEvent({ kind: 'final', text: summary ?? JSON.stringify(result).slice(0, 500) })
+          }
         } catch (err) {
           onEvent({ kind: 'final', text: `That didn't work: ${err instanceof Error ? err.message : 'tool failed'}` })
         } finally {

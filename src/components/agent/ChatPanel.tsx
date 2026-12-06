@@ -2,12 +2,14 @@
 // tools. Self-contained so it can live on the Agent page (left column) and the dock.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import { useLocalLlm, webgpuAvailable, type AgentEvent } from '../../hooks/useLocalLlm'
+import { useLocalLlm, webgpuAvailable, type AgentEvent, type TradeProposal } from '../../hooks/useLocalLlm'
+import { uniswapBuyUrl, uniswapSellUrl } from '../../lib/api'
 
 interface ChatLine {
-  role: 'user' | 'agent' | 'tool' | 'error'
+  role: 'user' | 'agent' | 'tool' | 'error' | 'proposal'
   text: string
   data?: unknown
+  decision?: 'approved' | 'rejected'
 }
 
 const QUICK_PROMPTS = [
@@ -39,12 +41,17 @@ export default function ChatPanel() {
           if (e.kind === 'tool') return [...l, { role: 'tool', text: `calling ${e.text}…`, data: e.data }]
           if (e.kind === 'tool-result') return [...l, { role: 'tool', text: `${e.text} returned`, data: e.data }]
           if (e.kind === 'error') return [...l, { role: 'error', text: e.text }]
+          if (e.kind === 'proposal') return [...l, { role: 'proposal', text: e.text, data: e.data }]
           return [...l, { role: 'agent', text: e.text }]
         })
       })
     },
     [ask, load, status],
   )
+
+  const decideProposal = useCallback((index: number, decision: 'approved' | 'rejected') => {
+    setLines(l => l.map((line, i) => (i === index ? { ...line, decision } : line)))
+  }, [])
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -56,15 +63,55 @@ export default function ChatPanel() {
             )}
           </div>
         )}
-        {lines.map((l, i) => (
-          <div key={i} className={`text-sm ${l.role === 'user' ? 'text-ink-primary' : l.role === 'error' ? 'text-loss' : l.role === 'tool' ? 'text-ink-muted' : 'text-ink-secondary'}`}>
-            <span className="text-caption uppercase tracking-wide mr-2 opacity-60">{l.role}</span>
-            {l.text}
-            {l.data != null && (
-              <pre className="mt-1 bg-surface-raised border border-hairline rounded-lg p-2 text-[11px] font-mono overflow-x-auto max-h-40 overflow-y-auto">{JSON.stringify(l.data, null, 2)}</pre>
-            )}
-          </div>
-        ))}
+        {lines.map((l, i) => {
+          if (l.role === 'proposal') {
+            const p = l.data as TradeProposal
+            const q = p?.quote
+            const signUrl = q ? (q.side === 'sell' ? uniswapSellUrl(q.contract, q.chain) : uniswapBuyUrl(q.contract, q.chain)) : '#'
+            return (
+              <div key={i} className="text-sm border border-primary/25 bg-primary-muted/40 rounded-xl p-3 space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-caption uppercase tracking-wide opacity-60">proposal</span>
+                  {!p?.approved && <span className="text-caption text-loss">blocked by guardrail</span>}
+                </div>
+                <p className="text-ink-secondary">{l.text}</p>
+                {l.decision === 'approved' ? (
+                  <p className="text-caption text-primary">✓ You approved — opening the signing flow. You sign in your wallet; nothing is submitted for you.</p>
+                ) : l.decision === 'rejected' ? (
+                  <p className="text-caption text-ink-muted">✗ Rejected. Nothing was signed or sent.</p>
+                ) : (
+                  <div className="flex items-center gap-2 pt-1">
+                    <a
+                      href={p?.approved ? signUrl : undefined}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => { if (p?.approved) decideProposal(i, 'approved') }}
+                      className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${p?.approved ? 'bg-primary text-primary-foreground' : 'bg-surface-muted text-ink-dim pointer-events-none'}`}
+                    >
+                      Approve &amp; sign
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => decideProposal(i, 'rejected')}
+                      className="px-3 py-1.5 rounded-lg text-sm font-semibold border border-hairline text-ink-secondary hover:text-ink-primary"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          }
+          return (
+            <div key={i} className={`text-sm ${l.role === 'user' ? 'text-ink-primary' : l.role === 'error' ? 'text-loss' : l.role === 'tool' ? 'text-ink-muted' : 'text-ink-secondary'}`}>
+              <span className="text-caption uppercase tracking-wide mr-2 opacity-60">{l.role}</span>
+              {l.text}
+              {l.data != null && (
+                <pre className="mt-1 bg-surface-raised border border-hairline rounded-lg p-2 text-[11px] font-mono overflow-x-auto max-h-40 overflow-y-auto">{JSON.stringify(l.data, null, 2)}</pre>
+              )}
+            </div>
+          )
+        })}
         {(status === 'loading' || status === 'thinking') && (
           <div className="text-caption text-ink-muted">
             {status === 'loading' ? `Loading model ${(progress * 100).toFixed(0)}% — ${progressText}` : 'Thinking…'}

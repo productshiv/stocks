@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { getSubnameConfig, registerSubAgent, getMySubAgent, type SubnameConfig, type SubAgent, type SubnameSkill } from '../../lib/agentApi'
+import AgentRecords from './AgentRecords'
 
 // Compact multi-select dropdown for choosing an agent's skills.
 function SkillSelect({ options, selected, onToggle }: { options: SubnameSkill[]; selected: Set<string>; onToggle: (id: string) => void }) {
@@ -88,9 +89,7 @@ export default function FleetPanel() {
             <span className="text-caption text-ink-muted">{existing.network}</span>
           </div>
           <div className="text-caption text-primary">✓ Your sub-agent is live on ENS</div>
-          {Object.entries(existing.records).map(([k, v]) => (
-            <div key={k} className="text-caption"><span className="text-ink-muted">{k}: </span><span className="text-ink-secondary break-all">{v}</span></div>
-          ))}
+          <AgentRecords records={existing.records} />
           <button
             type="button"
             onClick={() => { setRegResult(null); setMyAgent(null); setLabel(''); setSkills(new Set()) }}

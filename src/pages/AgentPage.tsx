@@ -20,12 +20,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export default function AgentPage() {
   return (
-    <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-6xl mx-auto">
+    <div className="px-3 sm:px-4 lg:px-6 py-6 max-w-[1600px] mx-auto">
       <h1 className="text-xl font-display font-bold text-ink-primary mb-4">Agent</h1>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start">
         {/* Chat — always present, left column */}
-        <section className="rounded-2xl border border-hairline bg-surface-card overflow-hidden flex flex-col h-[calc(100vh-10rem)] min-h-[520px] lg:sticky lg:top-20">
+        <section className="lg:col-span-3 rounded-2xl border border-hairline bg-surface-card overflow-hidden flex flex-col h-[calc(100vh-10rem)] min-h-[520px] lg:sticky lg:top-20">
           <header className="px-4 py-3 border-b border-hairline flex items-center gap-2">
             <h2 className="text-sm font-semibold text-ink-primary">Chat</h2>
             <span className="ml-auto text-caption text-ink-muted">runs on-device</span>
@@ -34,7 +34,7 @@ export default function AgentPage() {
         </section>
 
         {/* Everything else, stacked */}
-        <div className="space-y-4">
+        <div className="lg:col-span-2 space-y-4">
           <Section title="Connect an external agent"><ConnectPanel /></Section>
           <Section title="Agent identity"><IdentityPanel /></Section>
           <Section title="Your sub-agent fleet"><FleetPanel /></Section>

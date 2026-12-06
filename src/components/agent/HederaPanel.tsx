@@ -77,12 +77,10 @@ export default function HederaPanel() {
               {walletBusy ? 'Loading your Hedera wallet…' : signedIn ? 'Set up my Hedera wallet' : 'Sign in to set up a wallet'}
             </button>
             {walletError && <div className="text-caption text-loss">{walletError}</div>}
-            <div className="text-caption text-ink-muted">A funded Hedera testnet account, created once for you. The agent runs on it.</div>
           </div>
         )
       )}
 
-      <div className="text-caption text-ink-muted">Scores a live signal against your sub-agent's skills + weights, decides (BUY/HOLD), acts on your Hedera wallet, and notarizes the full rationale to HCS. Also callable from chat.</div>
       <div className="flex gap-2">
         <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="Symbol e.g. NVDAx" className="flex-1 bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm text-ink-primary outline-none focus:border-primary/40" />
         <button

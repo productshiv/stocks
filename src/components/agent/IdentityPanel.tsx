@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { getAgentIdentity, invokeAgentTool, type AgentIdentity } from '../../lib/agentApi'
+import AgentRecords from './AgentRecords'
 
 export default function IdentityPanel() {
   const { user } = useAuth()
@@ -24,9 +25,7 @@ export default function IdentityPanel() {
               <span className="text-caption text-ink-muted">{identity.network}</span>
             </div>
             {identity.address && <div className="text-caption font-mono text-ink-muted break-all">{identity.address}</div>}
-            {Object.entries(identity.records).map(([k, v]) => (
-              <div key={k} className="text-caption"><span className="text-ink-muted">{k}: </span><span className="text-ink-secondary break-all">{v}</span></div>
-            ))}
+            <AgentRecords records={identity.records} />
             {!identity.resolves && <div className="text-caption text-ink-muted">Records aren't resolving yet — they may still be propagating from issuance.</div>}
             {identity.registration?.configured && (
               <div className="pt-2 mt-1 border-t border-hairline space-y-1">

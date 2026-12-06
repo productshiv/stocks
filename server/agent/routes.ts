@@ -15,6 +15,7 @@ import { redactSecrets } from './redact.js'
 import { normalizeSkills } from './skills.js'
 import { issueSubname, subnameConfig, normalizeLabel } from '../integrations/ensSubnames.js'
 import { saveSubAgentProfile, getSubAgentProfile, type SubAgentProfile } from './profiles.js'
+import { getOrCreateUserHederaWallet, getUserHederaBalance, hederaOperatorConfigured, publicWallet } from '../integrations/hederaWallet.js'
 
 function jsonSchemaFor(schema: z.ZodTypeAny): Record<string, unknown> {
   try {
@@ -174,5 +175,29 @@ export function registerAgentRoutes(app: Express): void {
     const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
     if (!identity) { res.status(401).json({ error: 'Could not verify your Google session' }); return }
     res.json({ profile: getSubAgentProfile(identity.sub) })
+  })
+
+  // Public: whether per-user Hedera wallets can be provisioned (operator configured).
+  app.get('/api/agent/hedera/config', (_req, res) => {
+    res.json({ operatorConfigured: hederaOperatorConfigured(), network: 'testnet' })
+  })
+
+  // Create (once) or fetch the signed-in user's Hedera testnet wallet + balance.
+  app.post('/api/agent/hedera/wallet', async (req, res) => {
+    const schema = z.object({ accessToken: z.string().min(1) })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'accessToken is required' }); return }
+    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
+    if (!identity) { res.status(401).json({ error: 'Could not verify your Google session' }); return }
+    if (!hederaOperatorConfigured()) {
+      res.status(503).json({ error: 'Hedera wallets are not configured on this server yet.' }); return
+    }
+    try {
+      const wallet = await getOrCreateUserHederaWallet(identity.sub)
+      const balance = await getUserHederaBalance(wallet.accountId)
+      res.json({ ...publicWallet(wallet), balance })
+    } catch (err) {
+      res.status(500).json({ error: redactSecrets(err instanceof Error ? err.message : 'provisioning failed') })
+    }
   })
 }

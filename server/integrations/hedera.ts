@@ -40,6 +40,17 @@ export function hederaConfigured(): boolean {
 }
 
 /**
+ * Per-user execution context. When provided, the agent acts on the USER's Hedera
+ * account (their key for the relay swap + HTS association + HCS submit) instead of
+ * the shared env operator. `privateKey` is a raw ECDSA hex key.
+ */
+export interface HederaAgentContext {
+  accountId: string
+  evmAddress: string
+  privateKey: string
+}
+
+/**
  * Convert a Hedera entity id ("0.0.N") to its EVM long-zero address. Passes a 0x
  * address through unchanged. Lets operators configure friendly Hedera IDs while
  * viem talks to the JSON-RPC relay in EVM address form.
@@ -61,13 +72,14 @@ function routerAddress(): Address | null {
 
 /** Associate the HTS output token to the operator account (required before it can
  * receive the token). Idempotent — a already-associated error is treated as success. */
-async function associateOutputToken(tokenId: string): Promise<string | null> {
-  const accountId = process.env.HEDERA_ACCOUNT_ID?.trim()
-  const privateKey = process.env.HEDERA_PRIVATE_KEY?.trim()
-  if (!accountId || !privateKey) return 'Set HEDERA_ACCOUNT_ID/HEDERA_PRIVATE_KEY to auto-associate the output token.'
+async function associateOutputToken(tokenId: string, ctx?: HederaAgentContext): Promise<string | null> {
+  const accountId = ctx?.accountId ?? process.env.HEDERA_ACCOUNT_ID?.trim()
+  const envKey = process.env.HEDERA_PRIVATE_KEY?.trim()
+  if (!accountId || (!ctx && !envKey)) return 'Set HEDERA_ACCOUNT_ID/HEDERA_PRIVATE_KEY to auto-associate the output token.'
   try {
-    const { Client, TokenAssociateTransaction } = await import('@hashgraph/sdk')
-    const client = Client.forTestnet().setOperator(accountId, privateKey)
+    const { Client, TokenAssociateTransaction, PrivateKey } = await import('@hashgraph/sdk')
+    const operatorKey = ctx ? PrivateKey.fromStringECDSA(ctx.privateKey) : envKey!
+    const client = Client.forTestnet().setOperator(accountId, operatorKey)
     try {
       await (await new TokenAssociateTransaction()
         .setAccountId(accountId)
@@ -156,14 +168,14 @@ export function decide(signal: HederaSignal): { decision: AgentDecision; reason:
 }
 
 /** Execute the DeFi action: a small SaucerSwap v2 swap on Hedera testnet. */
-async function executeSwap(): Promise<NonNullable<HederaDecisionResult['swap']>> {
-  const pk = process.env.HEDERA_EVM_PK?.trim()
+async function executeSwap(ctx?: HederaAgentContext): Promise<NonNullable<HederaDecisionResult['swap']>> {
+  const pk = ctx?.privateKey ?? process.env.HEDERA_EVM_PK?.trim()
   const router = routerAddress()
   const whbarId = process.env.HEDERA_WHBAR_ID?.trim()
   const tokenId = process.env.HEDERA_SWAP_TOKEN_ID?.trim()
   const amountHbar = process.env.HEDERA_SWAP_HBAR?.trim() || '0.01'
   if (!pk || !router || !whbarId || !tokenId) {
-    return { executed: false, error: 'Set HEDERA_EVM_PK, HEDERA_DEX_ROUTER_ID, HEDERA_WHBAR_ID and HEDERA_SWAP_TOKEN_ID to execute swaps.' }
+    return { executed: false, error: 'Set HEDERA_DEX_ROUTER_ID, HEDERA_WHBAR_ID and HEDERA_SWAP_TOKEN_ID (and a user wallet or HEDERA_EVM_PK) to execute swaps.' }
   }
   const whbar = toEvmAddress(whbarId)
   const outToken = toEvmAddress(tokenId)
@@ -172,7 +184,7 @@ async function executeSwap(): Promise<NonNullable<HederaDecisionResult['swap']>>
   }
   const path = [whbar, outToken]
   // HTS: the account must be associated with the output token before it can receive it.
-  const assocError = await associateOutputToken(tokenId)
+  const assocError = await associateOutputToken(tokenId, ctx)
   const account = privateKeyToAccount(pk.startsWith('0x') ? (pk as `0x${string}`) : `0x${pk}`)
   const transport = http(evmRpc())
   const pub = createPublicClient({ chain: HEDERA_TESTNET, transport })
@@ -212,16 +224,17 @@ async function executeSwap(): Promise<NonNullable<HederaDecisionResult['swap']>>
 }
 
 /** Publish the decision to an HCS topic for a verifiable audit trail. */
-async function auditToHcs(payload: unknown): Promise<NonNullable<HederaDecisionResult['audit']>> {
-  const accountId = process.env.HEDERA_ACCOUNT_ID?.trim()
-  const privateKey = process.env.HEDERA_PRIVATE_KEY?.trim()
+async function auditToHcs(payload: unknown, ctx?: HederaAgentContext): Promise<NonNullable<HederaDecisionResult['audit']>> {
+  const accountId = ctx?.accountId ?? process.env.HEDERA_ACCOUNT_ID?.trim()
+  const envKey = process.env.HEDERA_PRIVATE_KEY?.trim()
   const topicId = process.env.HEDERA_HCS_TOPIC?.trim()
-  if (!accountId || !privateKey || !topicId) {
-    return { error: 'Set HEDERA_ACCOUNT_ID, HEDERA_PRIVATE_KEY and HEDERA_HCS_TOPIC for the audit trail.' }
+  if (!accountId || (!ctx && !envKey) || !topicId) {
+    return { error: 'Set HEDERA_HCS_TOPIC (and a user wallet or HEDERA_ACCOUNT_ID/HEDERA_PRIVATE_KEY) for the audit trail.' }
   }
   try {
-    const { Client, TopicMessageSubmitTransaction } = await import('@hashgraph/sdk')
-    const client = Client.forTestnet().setOperator(accountId, privateKey)
+    const { Client, TopicMessageSubmitTransaction, PrivateKey } = await import('@hashgraph/sdk')
+    const operatorKey = ctx ? PrivateKey.fromStringECDSA(ctx.privateKey) : envKey!
+    const client = Client.forTestnet().setOperator(accountId, operatorKey)
     const submit = await new TopicMessageSubmitTransaction({
       topicId,
       message: JSON.stringify(payload),
@@ -246,11 +259,11 @@ function swapCooldownMs(): number {
   return Number.isFinite(v) && v >= 0 ? v : 30_000
 }
 
-/** Full decide -> act -> audit loop. */
-export async function runHederaDefiAgent(signal: HederaSignal): Promise<HederaDecisionResult> {
+/** Full decide -> act -> audit loop. With `ctx`, it runs on the user's account. */
+export async function runHederaDefiAgent(signal: HederaSignal, ctx?: HederaAgentContext): Promise<HederaDecisionResult> {
   const { decision, reason } = decide(signal)
   const result: HederaDecisionResult = {
-    configured: hederaConfigured(),
+    configured: Boolean(ctx) || hederaConfigured(),
     decision,
     reason,
     signal,
@@ -261,16 +274,17 @@ export async function runHederaDefiAgent(signal: HederaSignal): Promise<HederaDe
       result.swap = { executed: false, error: `Rate-limited: one swap per ${swapCooldownMs() / 1000}s (try again in ${Math.ceil((swapCooldownMs() - since) / 1000)}s).` }
     } else {
       lastSwapAt = Date.now()
-      result.swap = await executeSwap()
+      result.swap = await executeSwap(ctx)
     }
   }
   result.audit = await auditToHcs({
     at: new Date().toISOString(),
-    agent: 'stonks-hedera-defi-agent',
+    agent: 'cropsfi-hedera-defi-agent',
+    account: ctx?.accountId ?? null,
     decision,
     reason,
     signal,
     swap: result.swap ?? null,
-  })
+  }, ctx)
   return result
 }

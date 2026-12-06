@@ -1,18 +1,67 @@
-// Run the Hedera DeFi agent (decide -> act -> audit) against a symbol's live signal.
-import { useState } from 'react'
+// Run the Hedera DeFi agent (decide -> act -> audit) against a symbol's live signal,
+// on the user's own auto-provisioned Hedera testnet wallet.
+import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import { invokeAgentTool } from '../../lib/agentApi'
+import { invokeAgentTool, getHederaConfig, getHederaWallet, type HederaWallet } from '../../lib/agentApi'
 
 export default function HederaPanel() {
-  const { user } = useAuth()
+  const { user, googleAccessToken } = useAuth()
   const userId = user?.sub
   const [symbol, setSymbol] = useState('NVDAx')
   const [result, setResult] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
+  const [operatorConfigured, setOperatorConfigured] = useState<boolean | null>(null)
+  const [wallet, setWallet] = useState<HederaWallet | null>(null)
+  const [walletBusy, setWalletBusy] = useState(false)
+  const [walletError, setWalletError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void getHederaConfig().then(c => setOperatorConfigured(c.operatorConfigured)).catch(() => setOperatorConfigured(false))
+  }, [])
+
   return (
     <div className="space-y-4 text-sm">
       <p className="text-ink-secondary">The Hedera DeFi agent runs a decide → act → audit loop: it reads a live signal, decides, executes a DeFi action on Hedera testnet, and logs the decision to HCS.</p>
+
+      {/* Per-user Hedera wallet */}
+      {operatorConfigured === false && (
+        <div className="text-caption text-ink-muted bg-surface-raised border border-hairline rounded-lg p-3">
+          Hedera wallets aren't configured on this server yet (needs a funding operator account).
+        </div>
+      )}
+      {operatorConfigured && (
+        wallet ? (
+          <div className="bg-surface-raised border border-hairline rounded-xl p-3 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-ink-primary">{wallet.accountId}</span>
+              <a href={wallet.hashscan} target="_blank" rel="noreferrer" className="text-caption text-primary">HashScan ↗</a>
+            </div>
+            <div className="text-caption font-mono text-ink-muted break-all">{wallet.evmAddress}</div>
+            <div className="text-caption text-ink-secondary">Balance: {wallet.balance ?? '—'}</div>
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <button
+              type="button"
+              disabled={walletBusy || !googleAccessToken}
+              onClick={async () => {
+                if (!googleAccessToken) { setWalletError('Sign in first.'); return }
+                setWalletBusy(true); setWalletError(null)
+                try { setWallet(await getHederaWallet(googleAccessToken)) }
+                catch (err) { setWalletError(err instanceof Error ? err.message : 'failed') }
+                finally { setWalletBusy(false) }
+              }}
+              className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold disabled:opacity-40"
+            >
+              {walletBusy ? 'Creating your Hedera wallet…' : googleAccessToken ? 'Create my Hedera wallet' : 'Sign in to create a wallet'}
+            </button>
+            {walletError && <div className="text-caption text-loss">{walletError}</div>}
+            <div className="text-caption text-ink-muted">A funded Hedera testnet account, created for you. The agent runs on it.</div>
+          </div>
+        )
+      )}
+
       <div className="flex gap-2">
         <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="Symbol e.g. NVDAx" className="flex-1 bg-surface-raised border border-hairline rounded-xl px-3 py-2 text-sm text-ink-primary outline-none focus:border-primary/40" />
         <button

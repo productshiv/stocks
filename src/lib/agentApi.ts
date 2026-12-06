@@ -103,3 +103,25 @@ export async function getMySubAgent(accessToken: string): Promise<(SubAgent & { 
   const body = await readJsonResponse<{ profile: (SubAgent & { label: string }) | null }>(res, '/api/agent/subname/me')
   return body.profile ?? null
 }
+
+export interface HederaWallet {
+  accountId: string
+  evmAddress: string
+  hashscan: string
+  balance: string | null
+}
+
+export async function getHederaConfig(): Promise<{ operatorConfigured: boolean; network: string }> {
+  const res = await fetch('/api/agent/hedera/config')
+  return readJsonResponse(res, '/api/agent/hedera/config')
+}
+
+/** Create (once) or fetch the signed-in user's Hedera testnet wallet. */
+export async function getHederaWallet(accessToken: string): Promise<HederaWallet> {
+  const res = await fetch('/api/agent/hedera/wallet', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessToken }),
+  })
+  return readJsonResponse(res, '/api/agent/hedera/wallet')
+}

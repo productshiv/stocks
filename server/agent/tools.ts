@@ -72,7 +72,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     description:
       'Run the Hedera DeFi agent decide→act→audit loop for an asset: decide from the live signal, execute a DeFi action on Hedera testnet, and log the decision to HCS.',
     schema: z.object({ symbol: z.string() }),
-    run: async (_userId, args) => hederaDefiAgent(String(args.symbol)),
+    run: async (userId, args) => hederaDefiAgent(userId, String(args.symbol)),
   },
 ]
 

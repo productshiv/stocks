@@ -7,6 +7,7 @@
 import { getActiveChain } from '../appSettings.js'
 import { resolveEns, getAgentIdentity } from '../integrations/ens.js'
 import { runHederaDefiAgent, type HederaSignal } from '../integrations/hedera.js'
+import { getOrCreateUserHederaWallet, hederaOperatorConfigured } from '../integrations/hederaWallet.js'
 
 const BASE = `http://127.0.0.1:${Number(process.env.PORT ?? 4000)}`
 
@@ -204,13 +205,24 @@ export async function agentIdentity() {
   return getAgentIdentity()
 }
 
-/** Run the Hedera DeFi agent against a symbol's live signal. */
-export async function hederaDefiAgent(symbol: string): Promise<unknown> {
+/** Run the Hedera DeFi agent against a symbol's live signal — on the USER's own
+ * Hedera account when provisioning is configured, else the shared env operator. */
+export async function hederaDefiAgent(userId: string, symbol: string): Promise<unknown> {
   const asset = await findAsset(symbol)
   const signal: HederaSignal = {
     symbol: asset?.symbol ?? symbol,
     price: asset?.price ?? null,
     change24h: asset?.change24h ?? null,
+  }
+  if (hederaOperatorConfigured()) {
+    try {
+      const w = await getOrCreateUserHederaWallet(userId)
+      return await runHederaDefiAgent(signal, { accountId: w.accountId, evmAddress: w.evmAddress, privateKey: w.privateKey })
+    } catch (err) {
+      // Provisioning failed — fall back to the env operator path with a note.
+      const result = await runHederaDefiAgent(signal)
+      return { ...(result as object), walletNote: err instanceof Error ? err.message : 'wallet provisioning failed' }
+    }
   }
   return runHederaDefiAgent(signal)
 }

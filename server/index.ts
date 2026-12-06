@@ -19,6 +19,7 @@ import { registerNotificationStream } from './notificationHub.js'
 import { registerAgentRoutes } from './agent/routes.js'
 import { loadAgentTokens } from './agent/tokens.js'
 import { loadSubAgentProfiles } from './agent/profiles.js'
+import { loadHederaWallets } from './integrations/hederaWallet.js'
 import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
 import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
@@ -2422,6 +2423,7 @@ const server = app.listen(PORT, () => {
       void loadWalletLinks()
       void loadAgentTokens()
       void loadSubAgentProfiles()
+      void loadHederaWallets()
       if (tatumWallets) {
         void syncWalletClientsOnStartup(tatumWallets).catch(err => {
           console.warn('[wallet] Startup wallet sync failed:', err instanceof Error ? err.message : err)

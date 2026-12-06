@@ -2,6 +2,7 @@ import type { NormalizedSwapTx } from '../swapNormalize.js'
 
 /** Top DEX integrations + legacy fallbacks. */
 export type DexProviderId =
+  | 'uniswap'
   | 'pancakeswap'
   | 'kyber'
   | 'sushiswap'

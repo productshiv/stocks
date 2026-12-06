@@ -798,6 +798,7 @@ export async function refreshSwapQuoteByProvider(
   if (!execOpts) return null
 
   switch (provider) {
+    case 'uniswap':
     case 'pancakeswap':
     case 'kyber':
     case 'sushiswap':

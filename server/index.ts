@@ -16,6 +16,8 @@ import {
 } from './walletRehydrate.js'
 import { notificationStore } from './notificationStore.js'
 import { registerNotificationStream } from './notificationHub.js'
+import { registerAgentRoutes } from './agent/routes.js'
+import { loadAgentTokens } from './agent/tokens.js'
 import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
 import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
@@ -1191,7 +1193,7 @@ app.post('/api/swap/execute', async (req, res) => {
     side: z.enum(['buy', 'sell']).optional(),
     tokenContract: z.string().optional(),
     amount: z.string().optional(),
-    quoteProvider: z.enum(['tatum', 'lifi', 'pancakeswap', 'kyber', 'sushiswap', 'openocean', 'paraswap', 'zerox', 'jupiter']).optional(),
+    quoteProvider: z.enum(['tatum', 'lifi', 'uniswap', 'pancakeswap', 'kyber', 'sushiswap', 'openocean', 'paraswap', 'zerox', 'jupiter']).optional(),
   })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
@@ -2392,6 +2394,10 @@ app.post('/api/wallet/rehydrate', async (req, res) => {
 })
 
 // ── Static file serving for production builds ────────────────────────────────
+// Agentic layer: MCP endpoint (external agents) + REST tools for the in-browser
+// local LLM. Registered before the static/SPA fallback so /mcp and /api/agent/* win.
+registerAgentRoutes(app)
+
 const distPath = resolve(__dirname, '../dist')
 if (existsSync(distPath)) {
   app.use(express.static(distPath))
@@ -2413,6 +2419,7 @@ const server = app.listen(PORT, () => {
     if (ok) {
       void loadAppSettings()
       void loadWalletLinks()
+      void loadAgentTokens()
       if (tatumWallets) {
         void syncWalletClientsOnStartup(tatumWallets).catch(err => {
           console.warn('[wallet] Startup wallet sync failed:', err instanceof Error ? err.message : err)

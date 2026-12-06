@@ -1,5 +1,6 @@
 import { EVM_DEPOSIT_CHAINS } from '../chains.js'
 import { withTimeout } from '../timeout.js'
+import { uniswapProvider } from './providers/uniswap.js'
 import { pancakeSwapProvider } from './providers/pancakeswap.js'
 import { kyberProvider } from './providers/kyber.js'
 import { openOceanProvider } from './providers/openocean.js'
@@ -12,6 +13,7 @@ export const DEX_QUOTE_TIMEOUT_MS = 8_000
 
 /** PancakeSwap X first, then AMM fallbacks. */
 export const TOP_DEX_PROVIDERS: DexQuoteProvider[] = [
+  uniswapProvider,
   pancakeSwapProvider,
   kyberProvider,
   sushiswapProvider,
@@ -50,6 +52,7 @@ export async function fetchAllDexQuotes(req: DexQuoteRequest): Promise<DexSwapQu
 /** Rank by on-chain output amount; tie-break direct DEX labels over meta-aggregators. */
 export function rankDexQuotes(quotes: DexSwapQuote[]): DexSwapQuote[] {
   const directBonus: Partial<Record<DexProviderId, number>> = {
+    uniswap: 4,
     pancakeswap: 3,
     sushiswap: 2,
     kyber: 1,

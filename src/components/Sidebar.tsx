@@ -30,7 +30,10 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     { key: 'indices', label: 'Indices', icon: <ChartIcon /> },
     { key: 'commodities', label: 'Commodities', icon: <DiamondIcon /> },
   ]
-  const adminItems: Item[] = isAdmin
+  // Admin, the market-status card and the invite card are only shown on the
+  // admin dashboard route (and Admin additionally requires an admin email).
+  const onAdminDashboard = window.location.pathname === '/admin-dashboard'
+  const adminItems: Item[] = onAdminDashboard && isAdmin
     ? [{ key: 'admin', label: 'Admin', icon: <ShieldIcon /> }]
     : []
 
@@ -51,7 +54,8 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
         )}
       </nav>
 
-      {/* Bottom cards */}
+      {/* Bottom cards — only on the admin dashboard route */}
+      {onAdminDashboard && (
       <div className="p-3 space-y-3 shrink-0">
         <MarketStatus />
         <div className="relative overflow-hidden rounded-xl p-4 bg-secondary text-white">
@@ -70,6 +74,7 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
           </svg>
         </div>
       </div>
+      )}
     </aside>
   )
 }

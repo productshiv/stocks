@@ -48,11 +48,11 @@ export function buildRecords(opts: {
 }): Record<string, string> {
   const skillLabels = opts.skills.map(skillLabel)
   const records: Record<string, string> = {
-    description: `${opts.label} — a self-custodial Stonks trading sub-agent${
+    description: `${opts.label} — a self-custodial Cropsfi trading sub-agent${
       skillLabels.length ? ` (${skillLabels.join(', ')})` : ''
     }.`,
     'agent-context': JSON.stringify({
-      platform: 'Stonks',
+      platform: 'Cropsfi',
       kind: 'trading-sub-agent',
       selfCustodial: true,
       skills: opts.skills,
@@ -79,6 +79,8 @@ interface IssueInput {
   address?: string | null
   mcpEndpoint?: string | null
   owner?: string | null
+  /** Override the generated records (used for the platform agent's own subname). */
+  texts?: Record<string, string> | null
 }
 
 /**
@@ -112,7 +114,7 @@ export async function issueSubname(input: IssueInput): Promise<IssuedSubname> {
     throw new Error(`${fullName} is already taken — choose another label.`)
   }
 
-  const records = buildRecords({
+  const records = input.texts ?? buildRecords({
     label,
     skills: input.skills,
     maxTradeUsd: input.maxTradeUsd,
@@ -128,6 +130,54 @@ export async function issueSubname(input: IssueInput): Promise<IssuedSubname> {
   })
 
   return { name: fullName, parent, network, address: input.address ?? null, records }
+}
+
+/** Records that publish the platform agent's own identity (ENSIP-26). */
+function platformAgentRecords(mcpEndpoint?: string | null): Record<string, string> {
+  const records: Record<string, string> = {
+    description: 'Cropsfi — a self-custodial tokenized-stock trading agent. Issues skill-scoped sub-agents under this namespace.',
+    'agent-context': JSON.stringify({
+      platform: 'Cropsfi',
+      kind: 'platform-trading-agent',
+      selfCustodial: true,
+      note: 'Proposes trades within a per-trade USD guardrail; the user signs on-device.',
+    }),
+  }
+  if (mcpEndpoint) records[MCP_KEY] = mcpEndpoint
+  return records
+}
+
+/**
+ * Give the platform agent its own ENS identity without any manual step: if
+ * AGENT_ENS_NAME isn't set and subnames are configured, issue `<AGENT_ENS_LABEL>.<parent>`
+ * (default label "agent") gaslessly and point AGENT_ENS_NAME at it for this process.
+ * Idempotent — a name already issued on a prior boot is simply adopted.
+ */
+export async function ensureAgentSubname(mcpEndpoint?: string | null): Promise<string | null> {
+  const existing = process.env.AGENT_ENS_NAME?.trim()
+  if (existing) return existing
+  if (!subnamesConfigured()) return null
+
+  const label = normalizeLabel(process.env.AGENT_ENS_LABEL?.trim() || 'agent')
+  const parent = parentName()
+  if (!label || !parent) return null
+  const fullName = `${label}.${parent}`
+
+  try {
+    await issueSubname({ label, skills: [], maxTradeUsd: 0, mcpEndpoint, texts: platformAgentRecords(mcpEndpoint) })
+    process.env.AGENT_ENS_NAME = fullName
+    console.log(`[ens] platform agent identity ready: ${fullName}`)
+    return fullName
+  } catch (err) {
+    // Already issued on a previous boot — it's ours, adopt it.
+    if (err instanceof Error && /already taken/i.test(err.message)) {
+      process.env.AGENT_ENS_NAME = fullName
+      console.log(`[ens] platform agent identity already issued: ${fullName}`)
+      return fullName
+    }
+    console.warn(`[ens] could not auto-issue agent subname ${fullName}:`, err instanceof Error ? err.message : err)
+    return null
+  }
 }
 
 /** Public-facing config so the UI can show the parent and whether registration is on. */

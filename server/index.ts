@@ -20,6 +20,7 @@ import { registerAgentRoutes } from './agent/routes.js'
 import { loadAgentTokens } from './agent/tokens.js'
 import { loadSubAgentProfiles } from './agent/profiles.js'
 import { loadHederaWallets } from './integrations/hederaWallet.js'
+import { ensureAgentSubname } from './integrations/ensSubnames.js'
 import { createDepositSubscriptions, createAllDepositSubscriptions, parseWebhookNotification, extractChainFromPayload, normalizeWebhookPayload, type WebhookPayload } from './tatumNotifications.js'
 import { createBridgeAction, listDepositActions, getDepositAction } from './depositActions.js'
 import { reconcileDepositActions, checkLocalBridgeProgress } from './depositReconcile.js'
@@ -2418,6 +2419,9 @@ const server = app.listen(PORT, () => {
   console.log(`[server] Tatum Stocks API running on http://localhost:${PORT}`)
   void initDb().then(ok => {
     startMarketRefreshLoop(refreshMarketsDataFresh)
+    // Give the platform agent its own ENS identity gaslessly (no manual subname step).
+    void ensureAgentSubname(WEBHOOK_PUBLIC_URL ? `${WEBHOOK_PUBLIC_URL}/mcp` : null)
+      .catch(err => console.warn('[ens] agent subname init failed:', err instanceof Error ? err.message : err))
     if (ok) {
       void loadAppSettings()
       void loadWalletLinks()

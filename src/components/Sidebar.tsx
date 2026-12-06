@@ -20,8 +20,8 @@ export default function Sidebar({ nav, onNavigate }: SidebarProps) {
     { key: 'home', label: 'Home', icon: <HomeIcon /> },
     { key: 'watchlist', label: 'Watchlist', icon: <StarIcon /> },
     { key: 'portfolio', label: 'Portfolio', icon: <WalletIcon /> },
-    { key: 'activity', label: 'Activity', icon: <ActivityIcon /> },
     { key: 'agent', label: 'Agent', icon: <SparkIcon /> },
+    { key: 'activity', label: 'Activity', icon: <ActivityIcon /> },
   ]
   const markets: Item[] = [
     { key: 'stocks', label: 'Stocks', icon: <TrendIcon /> },

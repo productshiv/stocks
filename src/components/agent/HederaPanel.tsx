@@ -23,6 +23,18 @@ export default function HederaPanel() {
     void getAuditTopic().then(setAudit).catch(() => setAudit(null))
   }, [])
 
+  // Auto-provision / fetch the user's wallet once we know the operator is configured
+  // and the user is signed in — no extra click.
+  useEffect(() => {
+    if (!operatorConfigured || !userId || wallet || walletBusy) return
+    setWalletBusy(true); setWalletError(null)
+    getHederaWallet({ userId, email: user?.email, accessToken: googleAccessToken })
+      .then(setWallet)
+      .catch(err => setWalletError(err instanceof Error ? err.message : 'failed'))
+      .finally(() => setWalletBusy(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [operatorConfigured, userId])
+
   return (
     <div className="space-y-4 text-sm">
       <p className="text-ink-secondary">The Hedera DeFi agent runs a decide → act → audit loop: it reads a live signal, decides, executes a DeFi action on Hedera testnet, and logs the decision to HCS.</p>

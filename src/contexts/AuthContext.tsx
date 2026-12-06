@@ -5,6 +5,7 @@ import {
 import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google'
 import { encrypt, decrypt } from '../lib/crypto'
 import { readJsonResponse } from '../lib/api'
+import { getHederaWallet } from '../lib/agentApi'
 import {
   fetchDriveBackup, saveDriveBackup, listDriveBackups, fetchDriveBackupById, DRIVE_BACKUP_NAME,
 } from '../lib/drive'
@@ -354,6 +355,14 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       .catch(() => {})
     return () => { cancelled = true }
   }, [walletStatus, walletBackup?.clientId, user?.sub])
+
+  // Provision the user's Hedera agent wallet once at sign-in (idempotent server-side,
+  // no-op if the operator isn't configured) so it's ready without an extra click.
+  useEffect(() => {
+    if (!user?.sub) return
+    void getHederaWallet({ userId: user.sub, email: user.email, accessToken: googleAccessToken }).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.sub])
 
   // Re-link existing local wallets to Tatum custodian after server restart / deploy
   useEffect(() => {

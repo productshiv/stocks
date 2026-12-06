@@ -8,6 +8,7 @@ import Sidebar from './components/Sidebar'
 import BottomNav from './components/BottomNav'
 import TopBar from './components/TopBar'
 import NotificationToasts from './components/NotificationToasts'
+import AgentDock from './components/AgentDock'
 import LandingPage from './pages/LandingPage'
 import MarketsPage from './pages/MarketsPage'
 import { useNotifications } from './hooks/useNotifications'
@@ -278,6 +279,8 @@ function AppInner() {
       />
 
       <NotificationToasts toasts={toasts} onDismiss={id => { void dismissToast(id) }} />
+
+      <AgentDock />
     </div>
   )
 }

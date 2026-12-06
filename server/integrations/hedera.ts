@@ -45,7 +45,7 @@ function routerAddress(): Address | null {
   return (r as Address) || null
 }
 
-const UNISWAP_V2_ROUTER_ABI = [
+const SWAP_ETH_FOR_TOKENS_ABI = [
   {
     type: 'function',
     name: 'swapExactETHForTokens',
@@ -58,6 +58,9 @@ const UNISWAP_V2_ROUTER_ABI = [
     ],
     outputs: [{ name: 'amounts', type: 'uint256[]' }],
   },
+] as const
+
+const GET_AMOUNTS_OUT_ABI = [
   {
     type: 'function',
     name: 'getAmountsOut',
@@ -133,7 +136,7 @@ async function executeSwap(): Promise<NonNullable<HederaDecisionResult['swap']>>
     try {
       const { result } = await pub.simulateContract({
         address: router,
-        abi: UNISWAP_V2_ROUTER_ABI,
+        abi: GET_AMOUNTS_OUT_ABI,
         functionName: 'getAmountsOut',
         args: [amountIn, path],
       })
@@ -143,7 +146,7 @@ async function executeSwap(): Promise<NonNullable<HederaDecisionResult['swap']>>
     } catch { /* quote optional; proceed with 0 min for testnet demo */ }
 
     const data = encodeFunctionData({
-      abi: UNISWAP_V2_ROUTER_ABI,
+      abi: SWAP_ETH_FOR_TOKENS_ABI,
       functionName: 'swapExactETHForTokens',
       args: [amountOutMin, path, account.address, BigInt(Math.floor(Date.now() / 1000) + 1200)],
     })

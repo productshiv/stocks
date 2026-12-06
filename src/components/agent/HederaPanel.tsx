@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { invokeAgentTool, getHederaConfig, getHederaWallet, getHederaBalance, getAuditTopic, type HederaWallet, type AuditTopic } from '../../lib/agentApi'
 
-export default function HederaPanel() {
+import type { NavKey } from '../../lib/nav'
+
+export default function HederaPanel({ onNavigate }: { onNavigate?: (key: NavKey) => void }) {
   const { user, googleAccessToken } = useAuth()
   const userId = user?.sub
   const signedIn = Boolean(userId)
@@ -52,7 +54,13 @@ export default function HederaPanel() {
       {audit?.topicId && (
         <div className="flex items-center justify-between gap-2 bg-surface-raised border border-hairline rounded-lg px-3 py-2">
           <span className="text-caption text-ink-secondary">Every agent action is notarized to Hedera HCS.</span>
-          <a href={audit.hashscan ?? '#'} target="_blank" rel="noreferrer" className="text-caption text-primary whitespace-nowrap">Audit log ↗</a>
+          <button
+            type="button"
+            onClick={() => { sessionStorage.setItem('activityTab', 'agent'); onNavigate?.('activity') }}
+            className="text-caption text-primary whitespace-nowrap"
+          >
+            Audit log →
+          </button>
         </div>
       )}
 

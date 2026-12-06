@@ -200,7 +200,7 @@ function AppInner() {
                     />
                   )}
                   {page === 'activity'  && <ActivityPage />}
-                  {page === 'agent'     && <AgentPage />}
+                  {page === 'agent'     && <AgentPage onNavigate={handleNavigate} />}
                   {page === 'admin'     && <AdminVaultPage />}
                 </>
               )}

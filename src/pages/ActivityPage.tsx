@@ -125,7 +125,13 @@ export default function ActivityPage() {
   const { wallets } = useAuth()
   const { activeChain } = useAppConfig()
   const evmAddress = getEvmAddress(wallets)
-  const [tab, setTab] = useState<'human' | 'agent'>('human')
+  const [tab, setTab] = useState<'human' | 'agent'>(() => {
+    if (sessionStorage.getItem('activityTab') === 'agent') {
+      sessionStorage.removeItem('activityTab')
+      return 'agent'
+    }
+    return 'human'
+  })
   const [events, setEvents] = useState<ActivityEvent[]>([])
   const [agentMsgs, setAgentMsgs] = useState<AuditMessage[]>([])
   const [agentLoading, setAgentLoading] = useState(false)

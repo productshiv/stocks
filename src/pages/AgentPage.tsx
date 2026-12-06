@@ -1,6 +1,7 @@
 // Dedicated Agent page. Chat is always present on the left; Connect, Identity,
 // Fleet and Hedera are shown directly as sections on the right (no tabs).
 import type { ReactNode } from 'react'
+import type { NavKey } from '../lib/nav'
 import ChatPanel from '../components/agent/ChatPanel'
 import ConnectPanel from '../components/agent/ConnectPanel'
 import IdentityPanel from '../components/agent/IdentityPanel'
@@ -18,7 +19,7 @@ function Section({ title, children, className = '' }: { title: string; children:
   )
 }
 
-export default function AgentPage() {
+export default function AgentPage({ onNavigate }: { onNavigate?: (key: NavKey) => void }) {
   return (
     <div className="px-3 sm:px-4 lg:px-6 py-6 max-w-[1600px] mx-auto">
       <h1 className="text-xl font-display font-bold text-ink-primary mb-4">Agent</h1>
@@ -38,7 +39,7 @@ export default function AgentPage() {
           <Section title="Connect an external agent"><ConnectPanel /></Section>
           <Section title="Agent identity"><IdentityPanel /></Section>
           <Section title="Your sub-agent fleet" className="z-20"><FleetPanel /></Section>
-          <Section title="Hedera DeFi agent" className="z-10"><HederaPanel /></Section>
+          <Section title="Hedera DeFi agent" className="z-10"><HederaPanel onNavigate={onNavigate} /></Section>
         </div>
       </div>
     </div>

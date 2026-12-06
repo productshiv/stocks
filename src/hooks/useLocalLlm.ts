@@ -129,6 +129,77 @@ function formatPortfolioFinal(result: unknown): string | null {
   return `Your portfolio is worth about $${total.toFixed(2)}${chainNote}. Top holdings: ${top.join(', ')}.${dustNote}`
 }
 
+function formatMoversFinal(result: unknown): string | null {
+  const m = (result as { markets?: Array<{ symbol?: string; change24h?: number | null }> } | null)?.markets
+  if (!Array.isArray(m)) return null
+  const withCh = m.filter(x => x.symbol && typeof x.change24h === 'number') as Array<{ symbol: string; change24h: number }>
+  if (!withCh.length) return null
+  const fmt = (x: { symbol: string; change24h: number }) => `${x.symbol} ${x.change24h >= 0 ? '+' : ''}${x.change24h.toFixed(2)}%`
+  const gain = [...withCh].sort((a, b) => b.change24h - a.change24h).slice(0, 3).map(fmt)
+  const lose = [...withCh].sort((a, b) => a.change24h - b.change24h).slice(0, 3).map(fmt)
+  return `Top gainers: ${gain.join(', ')}. Top losers: ${lose.join(', ')}.`
+}
+
+function formatTradeFinal(result: unknown): string | null {
+  const t = result as { approved?: boolean; reason?: string; quote?: { symbol?: string; side?: string; fromAmount?: string; toAmount?: string; toAmountHuman?: string; toAmountUsd?: string | null } } | null
+  if (!t || typeof t.approved !== 'boolean') return null
+  const q = t.quote ?? {}
+  const out = q.toAmountHuman ?? q.toAmount ?? ''
+  const line = q.symbol ? `${q.side === 'sell' ? 'Sell' : 'Buy'} ${q.symbol}: ${q.fromAmount ?? ''} → ${out}${q.toAmountUsd ? ` (~$${q.toAmountUsd})` : ''}. ` : ''
+  return `${line}${t.approved ? '✓ Within guardrail' : '✗ Blocked'} — ${t.reason ?? ''} You sign on-device; nothing is submitted automatically.`
+}
+
+function formatEnsFinal(result: unknown): string | null {
+  const e = result as { name?: string | null; address?: string | null } | null
+  if (!e) return null
+  if (e.name && e.address) return `${e.name} ↔ ${e.address}`
+  if (e.address) return `Resolves to ${e.address}`
+  if (e.name) return `Reverse-resolves to ${e.name}`
+  return null
+}
+
+function formatIdentityFinal(result: unknown): string | null {
+  const i = result as { name?: string | null; network?: string | null } | null
+  if (!i?.name) return null
+  return `My on-chain identity is ${i.name}${i.network ? ` (${i.network})` : ''} — a real ENS name with published agent records.`
+}
+
+/** Reject tiny-model garbage (placeholder echoes, fabricated lists) in free-chat replies. */
+function safeFinal(text: string): string {
+  const t = text.trim()
+  if (!t || /your answer here|answer here in plain words|tokenized stock [a-z]{1,3}\b/i.test(t)) {
+    return 'I can help with your portfolio, the top movers, resolving an ENS name, or proposing a trade (e.g. "buy $100 of AAPLx"). What would you like?'
+  }
+  return t
+}
+
+type Routed = { tool: string; args: Record<string, unknown>; format: (r: unknown) => string | null }
+
+/** Map a user message straight to a tool + deterministic formatter. The 1B model is
+ * unreliable at emitting tool-call JSON, so for the common asks we skip it entirely:
+ * call the real tool and render from real data. Open-ended questions fall to the LLM. */
+function routeIntent(question: string): Routed | null {
+  const s = question.toLowerCase()
+  if (/\b(portfolio|holdings?|net worth|what do i (own|hold)|my (stocks|assets|positions|balance)|how much.*(worth|have))\b/.test(s))
+    return { tool: 'get_portfolio', args: {}, format: formatPortfolioFinal }
+  if (/\b(movers?|gainers?|losers?|moving|what'?s up|what'?s down|biggest (gainer|loser)|top (stocks?|performers?))\b/.test(s))
+    return { tool: 'list_markets', args: {}, format: formatMoversFinal }
+  if (/\b(buy|purchase|sell|propose|trade)\b/.test(s)) {
+    const side: 'buy' | 'sell' = /\bsell\b/.test(s) ? 'sell' : 'buy'
+    const amt = /\$?\s*(\d+(?:\.\d+)?)/.exec(question)?.[1]
+    const sym = /\b([A-Za-z]{1,6}x)\b/.exec(question)?.[1] ?? /\b([A-Z]{2,6})\b/.exec(question)?.[1]
+    if (amt && sym) return { tool: 'propose_trade', args: { symbol: sym, side, amount: amt }, format: formatTradeFinal }
+  }
+  const ens = /([a-z0-9-]+\.eth)\b/i.exec(question)?.[1] ?? /\b(0x[a-fA-F0-9]{40})\b/.exec(question)?.[1]
+  if (ens || /\bresolve\b/.test(s)) {
+    const query = ens ?? /\bresolve\s+(\S+)/i.exec(question)?.[1] ?? ''
+    if (query) return { tool: 'resolve_ens', args: { query }, format: formatEnsFinal }
+  }
+  if (/\b(your (identity|ens|name)|agent identity|who are you)\b/.test(s))
+    return { tool: 'agent_identity', args: {}, format: formatIdentityFinal }
+  return null
+}
+
 export function useLocalLlm(userId: string | undefined) {
   const [status, setStatus] = useState<LlmStatus>('idle')
   const [progress, setProgress] = useState(0)
@@ -161,9 +232,30 @@ export function useLocalLlm(userId: string | undefined) {
 
   const ask = useCallback(
     async (question: string, onEvent: (e: AgentEvent) => void): Promise<void> => {
-      const engine = engineRef.current
-      if (!engine) { onEvent({ kind: 'error', text: 'Model not loaded' }); return }
       if (!userId) { onEvent({ kind: 'error', text: 'Sign in first' }); return }
+
+      // Deterministic path: for the common asks, call the tool directly and render
+      // from real data — never let the tiny model fabricate numbers or echo prompts.
+      // Works even while the model is still downloading.
+      const routed = routeIntent(question)
+      if (routed) {
+        setStatus('thinking')
+        onEvent({ kind: 'tool', text: routed.tool, data: routed.args })
+        try {
+          const result = await invokeAgentTool(routed.tool, userId, routed.args)
+          onEvent({ kind: 'tool-result', text: routed.tool, data: result })
+          const summary = routed.format(result)
+          onEvent({ kind: 'final', text: summary ?? JSON.stringify(result).slice(0, 500) })
+        } catch (err) {
+          onEvent({ kind: 'final', text: `That didn't work: ${err instanceof Error ? err.message : 'tool failed'}` })
+        } finally {
+          setStatus('ready')
+        }
+        return
+      }
+
+      const engine = engineRef.current
+      if (!engine) { onEvent({ kind: 'error', text: 'Model is still loading — try again in a moment, or ask about your portfolio or top movers.' }); return }
       setStatus('thinking')
       const messages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
         { role: 'system', content: buildSystemPrompt(toolsRef.current) },
@@ -180,11 +272,11 @@ export function useLocalLlm(userId: string | undefined) {
           messages.push({ role: 'assistant', content })
           const parsed = parseAgentReply(content)
           if (!parsed) {
-            onEvent({ kind: 'final', text: content.trim() || 'No response.' })
+            onEvent({ kind: 'final', text: safeFinal(content) })
             break
           }
           if (parsed.action === 'final') {
-            onEvent({ kind: 'final', text: parsed.message ?? 'Done.' })
+            onEvent({ kind: 'final', text: safeFinal(parsed.message ?? '') })
             break
           }
           if (parsed.action === 'call' && parsed.tool) {
@@ -206,7 +298,7 @@ export function useLocalLlm(userId: string | undefined) {
             }
             continue
           }
-          onEvent({ kind: 'final', text: content.trim() })
+          onEvent({ kind: 'final', text: safeFinal(content) })
           break
         }
       } catch (err) {

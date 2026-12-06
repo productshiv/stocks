@@ -13,8 +13,8 @@ import { agentIdentity, maxTradeUsd } from './toolkit.js'
 import { verifyGoogleAccessToken, type GoogleIdentity } from './googleAuth.js'
 import { redactSecrets } from './redact.js'
 import { normalizeSkills } from './skills.js'
-import { issueSubname, subnameConfig, normalizeLabel } from '../integrations/ensSubnames.js'
-import { saveSubAgentProfile, getSubAgentProfile, type SubAgentProfile } from './profiles.js'
+import { issueSubname, subnameConfig, normalizeLabel, parentName } from '../integrations/ensSubnames.js'
+import { saveSubAgentProfile, getSubAgentProfile, getSubAgentByName, type SubAgentProfile } from './profiles.js'
 import { getOrCreateUserHederaWallet, getUserHederaBalance, hederaOperatorConfigured, publicWallet } from '../integrations/hederaWallet.js'
 
 // Resolve the signed-in user for a user-scoped request. A fresh Google access token
@@ -161,6 +161,15 @@ export function registerAgentRoutes(app: Express): void {
     const skills = normalizeSkills(parsed.data.skills)
     const guardrail = parsed.data.maxTradeUsd ?? maxTradeUsd()
     const mcpEndpoint = `${req.protocol}://${req.get('host') ?? 'localhost'}/mcp`
+
+    // Only block a label that another user already owns. A name owned by THIS user
+    // (re-registering) or an orphan (created before, profile-save failed) is reclaimable.
+    const parent = parentName()
+    const fullName = parent ? `${label}.${parent}` : label
+    const owner = getSubAgentByName(fullName)
+    if (owner && owner.userId !== identity.sub) {
+      res.status(409).json({ ok: false, error: `${fullName} is already taken — choose another label.` }); return
+    }
     try {
       const issued = await issueSubname({
         label,
@@ -168,6 +177,7 @@ export function registerAgentRoutes(app: Express): void {
         maxTradeUsd: guardrail,
         address: parsed.data.address ?? null,
         mcpEndpoint,
+        upsert: true,
       })
       const profile: SubAgentProfile = {
         userId: identity.sub,

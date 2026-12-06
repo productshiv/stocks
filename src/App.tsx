@@ -282,7 +282,7 @@ function AppInner() {
 
       <NotificationToasts toasts={toasts} onDismiss={id => { void dismissToast(id) }} />
 
-      <AgentDock onOpenPage={() => handleNavigate('agent')} />
+      {page !== 'agent' && <AgentDock onOpenPage={() => handleNavigate('agent')} />}
     </div>
   )
 }

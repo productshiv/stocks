@@ -16,7 +16,7 @@ export default function IdentityPanel() {
 
   return (
     <div className="space-y-4 text-sm">
-      <div className="text-ink-secondary">The agent's on-chain identity via ENS — so other agents and apps can find, verify, and pay it.</div>
+      <div className="text-ink-secondary">The platform agent's own ENS identity — so other agents and apps can find, verify, and pay it. (Your personal sub-agent lives under Fleet.)</div>
       {identity ? (
         identity.name ? (
           <div className="bg-surface-raised border border-hairline rounded-xl p-3 space-y-2">
@@ -44,7 +44,7 @@ export default function IdentityPanel() {
             )}
           </div>
         ) : (
-          <div className="text-caption text-ink-muted bg-surface-raised border border-hairline rounded-lg p-3">No agent ENS name configured. Set AGENT_ENS_NAME (and records) to publish the agent's identity.</div>
+          <div className="text-caption text-ink-muted bg-surface-raised border border-hairline rounded-lg p-3">The platform agent doesn't have its own ENS name yet. This is optional — set <span className="font-mono">AGENT_ENS_NAME</span> to an ENS name the platform controls (e.g. <span className="font-mono">cropsfi-agent.eth</span>) to publish it. Your own sub-agent, under Fleet, works without this.</div>
         )
       ) : (
         <div className="text-caption text-ink-muted">Loading identity…</div>

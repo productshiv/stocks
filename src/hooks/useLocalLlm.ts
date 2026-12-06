@@ -34,11 +34,12 @@ function buildSystemPrompt(tools: AgentToolSpec[]): string {
     'Never trade without using propose_trade (it enforces spending guardrails and the user signs on-device).',
     'Available tools:',
     ...lines,
-    'Example:',
+    'When you write the final message, copy the exact numbers from the latest tool observation. Never reuse numbers from these instructions or from an example — they are not the real data.',
+    'Example (the numbers here are fake placeholders — always use the real observation instead):',
     'User: Summarize my portfolio',
     'You: {"action":"call","tool":"get_portfolio","args":{}}',
-    '(observation returns holdings)',
-    'You: {"action":"final","message":"You hold 1.2 AAPLx (~$230) and 50 USDC. Total about $280."}',
+    '(observation returns the real holdings and total)',
+    'You: {"action":"final","message":"<state the real total USD and the real holdings from the observation>"}',
     'Rules: output strictly one JSON object, no prose outside JSON, no markdown fences.',
   ].join('\n')
 }
@@ -110,6 +111,27 @@ function parseAgentReply(raw: string): { action?: string; tool?: string; args?: 
   return null
 }
 
+/** Pre-digest a get_portfolio result into a short, unambiguous line so the tiny model
+ * restates real figures instead of hallucinating. Returns null for other shapes. */
+function portfolioObservation(result: unknown): string | null {
+  const p = result as { totalUsd?: number; holdings?: Array<{ symbol?: string; balance?: string; valueUsd?: number | null; chain?: string }> } | null
+  if (!p || !Array.isArray(p.holdings)) return null
+  const total = typeof p.totalUsd === 'number' ? p.totalUsd : 0
+  const chains = new Set(p.holdings.map(h => h.chain).filter(Boolean))
+  const named = p.holdings
+    .filter(h => h.symbol)
+    .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
+  const lines = named.map(h => {
+    const val = typeof h.valueUsd === 'number' ? `$${h.valueUsd.toFixed(2)}` : 'unpriced'
+    return `${h.symbol}: ${h.balance ?? '?'} (${val})`
+  })
+  return [
+    `Portfolio total: $${total.toFixed(2)} across ${chains.size} chain${chains.size === 1 ? '' : 's'}.`,
+    `Holdings (highest value first): ${lines.join('; ')}.`,
+    'Use ONLY these figures in your final message.',
+  ].join('\n')
+}
+
 export function useLocalLlm(userId: string | undefined) {
   const [status, setStatus] = useState<LlmStatus>('idle')
   const [progress, setProgress] = useState(0)
@@ -173,7 +195,9 @@ export function useLocalLlm(userId: string | undefined) {
             try {
               const result = await invokeAgentTool(parsed.tool, userId, parsed.args ?? {})
               onEvent({ kind: 'tool-result', text: parsed.tool, data: result })
-              messages.push({ role: 'user', content: `Observation from ${parsed.tool}: ${JSON.stringify(result).slice(0, 2500)}` })
+              const digest = parsed.tool === 'get_portfolio' ? portfolioObservation(result) : null
+              const observation = digest ?? JSON.stringify(result).slice(0, 2500)
+              messages.push({ role: 'user', content: `Observation from ${parsed.tool}:\n${observation}` })
             } catch (err) {
               const msg = err instanceof Error ? err.message : 'tool failed'
               onEvent({ kind: 'tool-result', text: `${parsed.tool} (error)`, data: msg })

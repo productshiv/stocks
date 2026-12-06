@@ -51,7 +51,6 @@ export default function ChatPanel() {
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
         {lines.length === 0 && (
           <div className="text-sm text-ink-muted space-y-3">
-            <p>A small language model runs entirely in your browser — your prompts, portfolio, and keys never leave this device. It can read the market and your portfolio, and propose guarded trades you sign on-device.</p>
             {!webgpuAvailable() && (
               <p className="text-loss bg-loss-muted border border-loss/20 rounded-lg px-3 py-2">This browser has no WebGPU, so the local model can't run here. The quick actions below still work (they call the agent tools directly).</p>
             )}

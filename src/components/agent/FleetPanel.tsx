@@ -4,7 +4,9 @@ import { useAuth } from '../../contexts/AuthContext'
 import { getSubnameConfig, registerSubAgent, getMySubAgent, type SubnameConfig, type SubAgent } from '../../lib/agentApi'
 
 export default function FleetPanel() {
-  const { googleAccessToken } = useAuth()
+  const { user, googleAccessToken } = useAuth()
+  const signedIn = Boolean(user?.sub)
+  const auth = user?.sub ? { userId: user.sub, email: user.email, accessToken: googleAccessToken } : null
   const [subConfig, setSubConfig] = useState<SubnameConfig | null>(null)
   const [myAgent, setMyAgent] = useState<(SubAgent & { label: string }) | null>(null)
   const [label, setLabel] = useState('')
@@ -18,10 +20,11 @@ export default function FleetPanel() {
   }, [])
 
   useEffect(() => {
-    if (googleAccessToken && myAgent === null && !regResult) {
-      void getMySubAgent(googleAccessToken).then(a => { if (a) setMyAgent(a) }).catch(() => {})
+    if (auth && myAgent === null && !regResult) {
+      void getMySubAgent(auth).then(a => { if (a) setMyAgent(a) }).catch(() => {})
     }
-  }, [googleAccessToken, myAgent, regResult])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth?.userId, auth?.accessToken, myAgent, regResult])
 
   const toggleSkill = useCallback((id: string) => {
     setSkills(prev => {
@@ -69,10 +72,10 @@ export default function FleetPanel() {
         <form
           onSubmit={async e => {
             e.preventDefault()
-            if (!googleAccessToken) { setRegError('Sign in first.'); return }
+            if (!auth) { setRegError('Sign in first.'); return }
             setRegistering(true); setRegError(null)
             try {
-              const r = await registerSubAgent(googleAccessToken, { label, skills: [...skills] })
+              const r = await registerSubAgent(auth, { label, skills: [...skills] })
               setRegResult(r)
             } catch (err) {
               setRegError(err instanceof Error ? err.message : 'registration failed')
@@ -109,10 +112,10 @@ export default function FleetPanel() {
 
           <button
             type="submit"
-            disabled={registering || !label.trim() || !googleAccessToken}
+            disabled={registering || !label.trim() || !signedIn}
             className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold disabled:opacity-40"
           >
-            {registering ? 'Registering…' : googleAccessToken ? `Register ${label || 'name'}.${subConfig.parent}` : 'Sign in to register'}
+            {registering ? 'Registering…' : signedIn ? `Register ${label || 'name'}.${subConfig.parent}` : 'Sign in to register'}
           </button>
           <div className="text-caption text-ink-muted">
             Gasless — issued offchain under our namespace. Your agent stays self-custodial: it proposes trades within a guardrail, you sign on-device.

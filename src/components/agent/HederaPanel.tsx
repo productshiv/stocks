@@ -7,6 +7,7 @@ import { invokeAgentTool, getHederaConfig, getHederaWallet, type HederaWallet } 
 export default function HederaPanel() {
   const { user, googleAccessToken } = useAuth()
   const userId = user?.sub
+  const signedIn = Boolean(userId)
   const [symbol, setSymbol] = useState('NVDAx')
   const [result, setResult] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -44,17 +45,17 @@ export default function HederaPanel() {
           <div className="space-y-1">
             <button
               type="button"
-              disabled={walletBusy || !googleAccessToken}
+              disabled={walletBusy || !signedIn}
               onClick={async () => {
-                if (!googleAccessToken) { setWalletError('Sign in first.'); return }
+                if (!userId) { setWalletError('Sign in first.'); return }
                 setWalletBusy(true); setWalletError(null)
-                try { setWallet(await getHederaWallet(googleAccessToken)) }
+                try { setWallet(await getHederaWallet({ userId, email: user?.email, accessToken: googleAccessToken })) }
                 catch (err) { setWalletError(err instanceof Error ? err.message : 'failed') }
                 finally { setWalletBusy(false) }
               }}
               className="w-full py-2.5 rounded-xl border border-primary/30 bg-primary-muted text-primary text-sm font-semibold disabled:opacity-40"
             >
-              {walletBusy ? 'Creating your Hedera wallet…' : googleAccessToken ? 'Create my Hedera wallet' : 'Sign in to create a wallet'}
+              {walletBusy ? 'Creating your Hedera wallet…' : signedIn ? 'Create my Hedera wallet' : 'Sign in to create a wallet'}
             </button>
             {walletError && <div className="text-caption text-loss">{walletError}</div>}
             <div className="text-caption text-ink-muted">A funded Hedera testnet account, created for you. The agent runs on it.</div>

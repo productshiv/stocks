@@ -23,12 +23,21 @@ export async function invokeAgentTool(tool: string, userId: string, args: Record
   return body.result
 }
 
-/** Mint the agent token. Identity is verified server-side from the Google access token. */
-export async function mintAgentToken(accessToken: string): Promise<{ token: string; mcpPath: string }> {
+/** The signed-in user's identity for user-scoped agent calls. The Google access token
+ * is sent when available (preferred, verified server-side) but is short-lived; userId
+ * is the durable fallback, consistent with the rest of the app's user-scoped endpoints. */
+export interface AgentAuth { userId: string; email?: string | null; accessToken?: string | null }
+
+function authBody(auth: AgentAuth): Record<string, unknown> {
+  return { userId: auth.userId, email: auth.email ?? undefined, accessToken: auth.accessToken ?? undefined }
+}
+
+/** Mint the agent token for the signed-in user. */
+export async function mintAgentToken(auth: AgentAuth): Promise<{ token: string; mcpPath: string }> {
   const res = await fetch('/api/agent/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accessToken }),
+    body: JSON.stringify(authBody(auth)),
   })
   return readJsonResponse(res, '/api/agent/token')
 }
@@ -80,13 +89,13 @@ export interface SubAgent {
 
 /** Register a skill-scoped sub-agent under the platform namespace (gasless). */
 export async function registerSubAgent(
-  accessToken: string,
+  auth: AgentAuth,
   input: { label: string; skills: string[]; maxTradeUsd?: number; address?: string },
 ): Promise<SubAgent> {
   const res = await fetch('/api/agent/subname', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accessToken, ...input }),
+    body: JSON.stringify({ ...authBody(auth), ...input }),
   })
   const body = await readJsonResponse<{ ok: boolean; error?: string } & SubAgent>(res, '/api/agent/subname')
   if (!body.ok) throw new Error(body.error ?? 'registration failed')
@@ -94,11 +103,11 @@ export async function registerSubAgent(
 }
 
 /** The signed-in user's existing sub-agent, if they've registered one. */
-export async function getMySubAgent(accessToken: string): Promise<(SubAgent & { label: string }) | null> {
+export async function getMySubAgent(auth: AgentAuth): Promise<(SubAgent & { label: string }) | null> {
   const res = await fetch('/api/agent/subname/me', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accessToken }),
+    body: JSON.stringify(authBody(auth)),
   })
   const body = await readJsonResponse<{ profile: (SubAgent & { label: string }) | null }>(res, '/api/agent/subname/me')
   return body.profile ?? null
@@ -117,11 +126,11 @@ export async function getHederaConfig(): Promise<{ operatorConfigured: boolean; 
 }
 
 /** Create (once) or fetch the signed-in user's Hedera testnet wallet. */
-export async function getHederaWallet(accessToken: string): Promise<HederaWallet> {
+export async function getHederaWallet(auth: AgentAuth): Promise<HederaWallet> {
   const res = await fetch('/api/agent/hedera/wallet', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accessToken }),
+    body: JSON.stringify(authBody(auth)),
   })
   return readJsonResponse(res, '/api/agent/hedera/wallet')
 }

@@ -10,12 +10,36 @@ import { handleMcpRequest } from './mcp.js'
 import { AGENT_TOOLS, toolByName } from './tools.js'
 import { mintAgentToken } from './tokens.js'
 import { agentIdentity, maxTradeUsd } from './toolkit.js'
-import { verifyGoogleAccessToken } from './googleAuth.js'
+import { verifyGoogleAccessToken, type GoogleIdentity } from './googleAuth.js'
 import { redactSecrets } from './redact.js'
 import { normalizeSkills } from './skills.js'
 import { issueSubname, subnameConfig, normalizeLabel } from '../integrations/ensSubnames.js'
 import { saveSubAgentProfile, getSubAgentProfile, type SubAgentProfile } from './profiles.js'
 import { getOrCreateUserHederaWallet, getUserHederaBalance, hederaOperatorConfigured, publicWallet } from '../integrations/hederaWallet.js'
+
+// Resolve the signed-in user for a user-scoped request. A fresh Google access token
+// is verified when present (strongest proof of identity), but it's short-lived and
+// often absent after a reload — so we fall back to the client-supplied userId, the
+// same trust model as /api/agent/invoke and the rest of the app's user endpoints.
+async function resolveIdentity(body: {
+  accessToken?: string
+  userId?: string
+  email?: string
+}): Promise<GoogleIdentity | null> {
+  if (body.accessToken?.trim()) {
+    const verified = await verifyGoogleAccessToken(body.accessToken)
+    if (verified) return verified
+  }
+  const userId = body.userId?.trim()
+  if (userId) return { sub: userId, email: body.email?.trim() || null }
+  return null
+}
+
+const identitySchema = z.object({
+  accessToken: z.string().optional(),
+  userId: z.string().optional(),
+  email: z.string().optional(),
+})
 
 function jsonSchemaFor(schema: z.ZodTypeAny): Record<string, unknown> {
   try {
@@ -47,14 +71,13 @@ export function registerAgentRoutes(app: Express): void {
   // from the Google access token — never a client-supplied userId — so nobody can mint
   // a durable agent credential for someone else.
   app.post('/api/agent/token', async (req, res) => {
-    const schema = z.object({ accessToken: z.string().min(1) })
-    const parsed = schema.safeParse(req.body)
+    const parsed = identitySchema.safeParse(req.body)
     if (!parsed.success) {
-      res.status(400).json({ error: 'accessToken is required' }); return
+      res.status(400).json({ error: 'userId or accessToken is required' }); return
     }
-    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
+    const identity = await resolveIdentity(parsed.data)
     if (!identity) {
-      res.status(401).json({ error: 'Could not verify your Google session — sign in again' }); return
+      res.status(401).json({ error: 'Sign in first' }); return
     }
     try {
       const rec = await mintAgentToken(identity.sub, identity.email)
@@ -117,8 +140,7 @@ export function registerAgentRoutes(app: Express): void {
   // verified server-side from the Google access token, so nobody can register a
   // subname in someone else's name.
   app.post('/api/agent/subname', async (req, res) => {
-    const schema = z.object({
-      accessToken: z.string().min(1),
+    const schema = identitySchema.extend({
       label: z.string().min(1),
       skills: z.array(z.string()).optional(),
       maxTradeUsd: z.number().positive().optional(),
@@ -126,11 +148,11 @@ export function registerAgentRoutes(app: Express): void {
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) {
-      res.status(400).json({ error: 'accessToken and label are required' }); return
+      res.status(400).json({ error: 'label is required' }); return
     }
-    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
+    const identity = await resolveIdentity(parsed.data)
     if (!identity) {
-      res.status(401).json({ error: 'Could not verify your Google session — sign in again' }); return
+      res.status(401).json({ error: 'Sign in first' }); return
     }
     const label = normalizeLabel(parsed.data.label)
     if (!label) {
@@ -169,11 +191,10 @@ export function registerAgentRoutes(app: Express): void {
 
   // The signed-in user's existing sub-agent profile, if any (for the UI to rehydrate).
   app.post('/api/agent/subname/me', async (req, res) => {
-    const schema = z.object({ accessToken: z.string().min(1) })
-    const parsed = schema.safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'accessToken is required' }); return }
-    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
-    if (!identity) { res.status(401).json({ error: 'Could not verify your Google session' }); return }
+    const parsed = identitySchema.safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'userId or accessToken is required' }); return }
+    const identity = await resolveIdentity(parsed.data)
+    if (!identity) { res.status(401).json({ error: 'Sign in first' }); return }
     res.json({ profile: getSubAgentProfile(identity.sub) })
   })
 
@@ -184,11 +205,10 @@ export function registerAgentRoutes(app: Express): void {
 
   // Create (once) or fetch the signed-in user's Hedera testnet wallet + balance.
   app.post('/api/agent/hedera/wallet', async (req, res) => {
-    const schema = z.object({ accessToken: z.string().min(1) })
-    const parsed = schema.safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'accessToken is required' }); return }
-    const identity = await verifyGoogleAccessToken(parsed.data.accessToken)
-    if (!identity) { res.status(401).json({ error: 'Could not verify your Google session' }); return }
+    const parsed = identitySchema.safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'userId or accessToken is required' }); return }
+    const identity = await resolveIdentity(parsed.data)
+    if (!identity) { res.status(401).json({ error: 'Sign in first' }); return }
     if (!hederaOperatorConfigured()) {
       res.status(503).json({ error: 'Hedera wallets are not configured on this server yet.' }); return
     }

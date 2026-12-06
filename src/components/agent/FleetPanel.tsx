@@ -38,10 +38,6 @@ export default function FleetPanel() {
 
   return (
     <div className="space-y-4 text-sm">
-      <p className="text-ink-secondary">
-        Spin up your own sub-agent under our ENS namespace — a named, verifiable identity with the skills you choose. Registration is gasless.
-      </p>
-
       {!subConfig && <div className="text-caption text-ink-muted">Loading…</div>}
 
       {subConfig && !subConfig.configured && (
@@ -117,9 +113,6 @@ export default function FleetPanel() {
           >
             {registering ? 'Registering…' : signedIn ? `Register ${label || 'name'}.${subConfig.parent}` : 'Sign in to register'}
           </button>
-          <div className="text-caption text-ink-muted">
-            Gasless — issued offchain under our namespace. Your agent stays self-custodial: it proposes trades within a guardrail, you sign on-device.
-          </div>
         </form>
       ) : null}
     </div>

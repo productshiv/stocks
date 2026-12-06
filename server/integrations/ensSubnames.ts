@@ -154,14 +154,26 @@ function platformAgentRecords(mcpEndpoint?: string | null): Record<string, strin
  * Idempotent — a name already issued on a prior boot is simply adopted.
  */
 export async function ensureAgentSubname(mcpEndpoint?: string | null): Promise<string | null> {
-  const existing = process.env.AGENT_ENS_NAME?.trim()
-  if (existing) return existing
-  if (!subnamesConfigured()) return null
-
-  const label = normalizeLabel(process.env.AGENT_ENS_LABEL?.trim() || 'agent')
+  const explicit = process.env.AGENT_ENS_NAME?.trim() || null
   const parent = parentName()
-  if (!label || !parent) return null
-  const fullName = `${label}.${parent}`
+
+  // Without issuance configured, we can only honor a name set by hand (resolution only).
+  if (!subnamesConfigured() || !parent) return explicit
+
+  // Figure out which subname to issue. An explicit AGENT_ENS_NAME under our parent is
+  // issued too (so its records actually exist and resolve); an explicit name OUTSIDE
+  // our namespace we can't issue, so just honor it as-is.
+  let label: string | null
+  let fullName: string
+  if (explicit) {
+    if (!explicit.endsWith(`.${parent}`)) return explicit
+    label = normalizeLabel(explicit.slice(0, explicit.length - parent.length - 1))
+    fullName = explicit
+  } else {
+    label = normalizeLabel(process.env.AGENT_ENS_LABEL?.trim() || 'agent')
+    fullName = label ? `${label}.${parent}` : ''
+  }
+  if (!label) return explicit
 
   try {
     await issueSubname({ label, skills: [], maxTradeUsd: 0, mcpEndpoint, texts: platformAgentRecords(mcpEndpoint) })
@@ -176,7 +188,7 @@ export async function ensureAgentSubname(mcpEndpoint?: string | null): Promise<s
       return fullName
     }
     console.warn(`[ens] could not auto-issue agent subname ${fullName}:`, err instanceof Error ? err.message : err)
-    return null
+    return explicit ?? fullName
   }
 }
 

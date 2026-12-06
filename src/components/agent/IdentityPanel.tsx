@@ -16,7 +16,6 @@ export default function IdentityPanel() {
 
   return (
     <div className="space-y-4 text-sm">
-      <div className="text-ink-secondary">The platform agent's own ENS identity — so other agents and apps can find, verify, and pay it. (Your personal sub-agent lives under Fleet.)</div>
       {identity ? (
         identity.name ? (
           <div className="bg-surface-raised border border-hairline rounded-xl p-3 space-y-2">
@@ -28,7 +27,7 @@ export default function IdentityPanel() {
             {Object.entries(identity.records).map(([k, v]) => (
               <div key={k} className="text-caption"><span className="text-ink-muted">{k}: </span><span className="text-ink-secondary break-all">{v}</span></div>
             ))}
-            {!identity.resolves && <div className="text-caption text-ink-muted">Name not resolving yet — set AGENT_ENS_NAME and records.</div>}
+            {!identity.resolves && <div className="text-caption text-ink-muted">Records aren't resolving yet — they may still be propagating from issuance.</div>}
             {identity.registration?.configured && (
               <div className="pt-2 mt-1 border-t border-hairline space-y-1">
                 <div className="flex items-center gap-2">

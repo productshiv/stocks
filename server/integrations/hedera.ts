@@ -39,10 +39,49 @@ export function hederaConfigured(): boolean {
   return Boolean(process.env.HEDERA_EVM_PK)
 }
 
-/** SaucerSwap v2 (UniswapV2-style) router, defaults to the documented testnet router. */
+/**
+ * Convert a Hedera entity id ("0.0.N") to its EVM long-zero address. Passes a 0x
+ * address through unchanged. Lets operators configure friendly Hedera IDs while
+ * viem talks to the JSON-RPC relay in EVM address form.
+ */
+function toEvmAddress(idOrAddr: string): Address | null {
+  const v = idOrAddr.trim()
+  if (/^0x[a-fA-F0-9]{40}$/.test(v)) return v as Address
+  const m = v.match(/^(\d+)\.(\d+)\.(\d+)$/)
+  if (!m) return null
+  const num = BigInt(m[3])
+  return (`0x${num.toString(16).padStart(40, '0')}`) as Address
+}
+
+/** SaucerSwap V1 router (UniswapV2-style). Testnet default: 0.0.19264. */
 function routerAddress(): Address | null {
-  const r = process.env.HEDERA_DEX_ROUTER?.trim()
-  return (r as Address) || null
+  const r = process.env.HEDERA_DEX_ROUTER_ID?.trim() || process.env.HEDERA_DEX_ROUTER?.trim()
+  return r ? toEvmAddress(r) : null
+}
+
+/** Associate the HTS output token to the operator account (required before it can
+ * receive the token). Idempotent — a already-associated error is treated as success. */
+async function associateOutputToken(tokenId: string): Promise<string | null> {
+  const accountId = process.env.HEDERA_ACCOUNT_ID?.trim()
+  const privateKey = process.env.HEDERA_PRIVATE_KEY?.trim()
+  if (!accountId || !privateKey) return 'Set HEDERA_ACCOUNT_ID/HEDERA_PRIVATE_KEY to auto-associate the output token.'
+  try {
+    const { Client, TokenAssociateTransaction } = await import('@hashgraph/sdk')
+    const client = Client.forTestnet().setOperator(accountId, privateKey)
+    try {
+      await (await new TokenAssociateTransaction()
+        .setAccountId(accountId)
+        .setTokenIds([tokenId])
+        .execute(client)).getReceipt(client)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : ''
+      if (!/TOKEN_ALREADY_ASSOCIATED/i.test(msg)) { client.close(); return msg || 'associate failed' }
+    }
+    client.close()
+    return null
+  } catch (err) {
+    return err instanceof Error ? err.message : 'associate failed'
+  }
 }
 
 const SWAP_ETH_FOR_TOKENS_ABI = [
@@ -91,6 +130,7 @@ export interface HederaDecisionResult {
     txHash?: string
     hashscan?: string
     amountInHbar?: string
+    associateNote?: string | null
     error?: string
   }
   audit?: {
@@ -119,12 +159,20 @@ export function decide(signal: HederaSignal): { decision: AgentDecision; reason:
 async function executeSwap(): Promise<NonNullable<HederaDecisionResult['swap']>> {
   const pk = process.env.HEDERA_EVM_PK?.trim()
   const router = routerAddress()
-  const pathRaw = process.env.HEDERA_SWAP_PATH?.trim() // comma-separated [WHBAR, TOKEN]
+  const whbarId = process.env.HEDERA_WHBAR_ID?.trim()
+  const tokenId = process.env.HEDERA_SWAP_TOKEN_ID?.trim()
   const amountHbar = process.env.HEDERA_SWAP_HBAR?.trim() || '0.01'
-  if (!pk || !router || !pathRaw) {
-    return { executed: false, error: 'Set HEDERA_EVM_PK, HEDERA_DEX_ROUTER and HEDERA_SWAP_PATH to execute swaps.' }
+  if (!pk || !router || !whbarId || !tokenId) {
+    return { executed: false, error: 'Set HEDERA_EVM_PK, HEDERA_DEX_ROUTER_ID, HEDERA_WHBAR_ID and HEDERA_SWAP_TOKEN_ID to execute swaps.' }
   }
-  const path = pathRaw.split(',').map(a => a.trim()) as Address[]
+  const whbar = toEvmAddress(whbarId)
+  const outToken = toEvmAddress(tokenId)
+  if (!whbar || !outToken) {
+    return { executed: false, error: 'HEDERA_WHBAR_ID / HEDERA_SWAP_TOKEN_ID must be 0.0.x ids or 0x addresses.' }
+  }
+  const path = [whbar, outToken]
+  // HTS: the account must be associated with the output token before it can receive it.
+  const assocError = await associateOutputToken(tokenId)
   const account = privateKeyToAccount(pk.startsWith('0x') ? (pk as `0x${string}`) : `0x${pk}`)
   const transport = http(evmRpc())
   const pub = createPublicClient({ chain: HEDERA_TESTNET, transport })
@@ -156,9 +204,10 @@ async function executeSwap(): Promise<NonNullable<HederaDecisionResult['swap']>>
       txHash: hash,
       hashscan: `https://hashscan.io/testnet/transaction/${hash}`,
       amountInHbar: amountHbar,
+      associateNote: assocError,
     }
   } catch (err) {
-    return { executed: false, amountInHbar: amountHbar, error: err instanceof Error ? err.message : 'swap failed' }
+    return { executed: false, amountInHbar: amountHbar, associateNote: assocError, error: err instanceof Error ? err.message : 'swap failed' }
   }
 }
 

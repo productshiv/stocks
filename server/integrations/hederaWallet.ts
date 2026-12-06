@@ -23,6 +23,32 @@ export function hederaOperatorConfigured(): boolean {
   return Boolean(process.env.HEDERA_ACCOUNT_ID?.trim() && process.env.HEDERA_PRIVATE_KEY?.trim())
 }
 
+// A raw 64-char hex private key is ambiguous (ECDSA vs ED25519), and the SDK's
+// generic string parser guesses ED25519 — which yields the wrong public key and
+// INVALID_SIGNATURE on every transaction when the account is actually ECDSA.
+// portal.hedera.com testnet accounts (and the wallets we create) are ECDSA, so we
+// parse raw hex as ECDSA by default. DER keys are self-describing; HEDERA_KEY_TYPE
+// (ecdsa|ed25519) overrides when needed.
+async function operatorClient(): Promise<import('@hashgraph/sdk').Client> {
+  const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim()
+  const operatorPk = process.env.HEDERA_PRIVATE_KEY?.trim()
+  if (!operatorId || !operatorPk) {
+    throw new Error('Hedera operator not configured — set HEDERA_ACCOUNT_ID and HEDERA_PRIVATE_KEY (the funding account).')
+  }
+  const { Client, PrivateKey } = await import('@hashgraph/sdk')
+  const hint = (process.env.HEDERA_KEY_TYPE ?? '').toLowerCase()
+  const hex = operatorPk.replace(/^0x/, '')
+  let key: import('@hashgraph/sdk').PrivateKey
+  if (hint === 'ed25519') key = PrivateKey.fromStringED25519(operatorPk)
+  else if (hint === 'ecdsa') key = PrivateKey.fromStringECDSA(operatorPk)
+  else if (hex.length > 64 && /^30[0-9a-fA-F]+$/.test(hex)) {
+    try { key = PrivateKey.fromStringDer(operatorPk) } catch { key = PrivateKey.fromStringECDSA(operatorPk) }
+  } else {
+    try { key = PrivateKey.fromStringECDSA(operatorPk) } catch { key = PrivateKey.fromString(operatorPk) }
+  }
+  return Client.forTestnet().setOperator(operatorId, key)
+}
+
 function initialFundHbar(): number {
   const v = Number(process.env.HEDERA_USER_FUND_HBAR ?? 10)
   return Number.isFinite(v) && v > 0 ? v : 10
@@ -74,14 +100,8 @@ export async function getOrCreateUserHederaWallet(userId: string): Promise<Heder
   const existing = byUser.get(userId)
   if (existing) return existing
 
-  const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim()
-  const operatorPk = process.env.HEDERA_PRIVATE_KEY?.trim()
-  if (!operatorId || !operatorPk) {
-    throw new Error('Hedera operator not configured — set HEDERA_ACCOUNT_ID and HEDERA_PRIVATE_KEY (the funding account).')
-  }
-
-  const { Client, PrivateKey, AccountCreateTransaction, Hbar } = await import('@hashgraph/sdk')
-  const client = Client.forTestnet().setOperator(operatorId, operatorPk)
+  const { PrivateKey, AccountCreateTransaction, Hbar } = await import('@hashgraph/sdk')
+  const client = await operatorClient()
   try {
     const newKey = PrivateKey.generateECDSA()
     const frozen = await new AccountCreateTransaction()
@@ -120,9 +140,7 @@ export async function getOrCreateHcsTopic(): Promise<string | null> {
   if (envTopic) return envTopic
   if (cachedTopicId) return cachedTopicId
 
-  const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim()
-  const operatorPk = process.env.HEDERA_PRIVATE_KEY?.trim()
-  if (!operatorId || !operatorPk) return null
+  if (!hederaOperatorConfigured()) return null
 
   const coll = mongoCollection<{ _id: string; topic_id: string; created_at: number }>('hedera_meta')
   if (coll) {
@@ -132,8 +150,8 @@ export async function getOrCreateHcsTopic(): Promise<string | null> {
     } catch { /* best-effort */ }
   }
 
-  const { Client, TopicCreateTransaction } = await import('@hashgraph/sdk')
-  const client = Client.forTestnet().setOperator(operatorId, operatorPk)
+  const { TopicCreateTransaction } = await import('@hashgraph/sdk')
+  const client = await operatorClient()
   try {
     const resp = await new TopicCreateTransaction().setTopicMemo('Cropsfi agent audit log').execute(client)
     const receipt = await resp.getReceipt(client)
@@ -151,11 +169,9 @@ export async function getOrCreateHcsTopic(): Promise<string | null> {
 
 /** The user's HBAR balance as a human string (e.g. "10 ℏ"), or null if unavailable. */
 export async function getUserHederaBalance(accountId: string): Promise<string | null> {
-  const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim()
-  const operatorPk = process.env.HEDERA_PRIVATE_KEY?.trim()
-  if (!operatorId || !operatorPk) return null
-  const { Client, AccountBalanceQuery } = await import('@hashgraph/sdk')
-  const client = Client.forTestnet().setOperator(operatorId, operatorPk)
+  if (!hederaOperatorConfigured()) return null
+  const { AccountBalanceQuery } = await import('@hashgraph/sdk')
+  const client = await operatorClient()
   try {
     const bal = await new AccountBalanceQuery().setAccountId(accountId).execute(client)
     return bal.hbars.toString()

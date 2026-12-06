@@ -71,6 +71,21 @@ function routerAddress(): Address | null {
   return r ? toEvmAddress(r) : null
 }
 
+// Parse the env operator key with the correct type. Raw hex is ambiguous and the
+// SDK's generic parser guesses ED25519 → INVALID_SIGNATURE on an ECDSA account, so
+// default raw hex to ECDSA (portal.hedera.com + our wallets). HEDERA_KEY_TYPE overrides.
+type SdkPrivateKey = typeof import('@hashgraph/sdk')['PrivateKey']
+function parseEnvOperatorKey(PrivateKey: SdkPrivateKey, raw: string) {
+  const hint = (process.env.HEDERA_KEY_TYPE ?? '').toLowerCase()
+  const hex = raw.replace(/^0x/, '')
+  if (hint === 'ed25519') return PrivateKey.fromStringED25519(raw)
+  if (hint === 'ecdsa') return PrivateKey.fromStringECDSA(raw)
+  if (hex.length > 64 && /^30[0-9a-fA-F]+$/.test(hex)) {
+    try { return PrivateKey.fromStringDer(raw) } catch { return PrivateKey.fromStringECDSA(raw) }
+  }
+  try { return PrivateKey.fromStringECDSA(raw) } catch { return PrivateKey.fromString(raw) }
+}
+
 /** Associate the HTS output token to the operator account (required before it can
  * receive the token). Idempotent — a already-associated error is treated as success. */
 async function associateOutputToken(tokenId: string, ctx?: HederaAgentContext): Promise<string | null> {
@@ -79,7 +94,7 @@ async function associateOutputToken(tokenId: string, ctx?: HederaAgentContext): 
   if (!accountId || (!ctx && !envKey)) return 'Set HEDERA_ACCOUNT_ID/HEDERA_PRIVATE_KEY to auto-associate the output token.'
   try {
     const { Client, TokenAssociateTransaction, PrivateKey } = await import('@hashgraph/sdk')
-    const operatorKey = ctx ? PrivateKey.fromStringECDSA(ctx.privateKey) : envKey!
+    const operatorKey = ctx ? PrivateKey.fromStringECDSA(ctx.privateKey) : parseEnvOperatorKey(PrivateKey, envKey!)
     const client = Client.forTestnet().setOperator(accountId, operatorKey)
     try {
       await (await new TokenAssociateTransaction()
@@ -235,7 +250,7 @@ async function auditToHcs(payload: unknown, ctx?: HederaAgentContext): Promise<N
   }
   try {
     const { Client, TopicMessageSubmitTransaction, PrivateKey } = await import('@hashgraph/sdk')
-    const operatorKey = ctx ? PrivateKey.fromStringECDSA(ctx.privateKey) : envKey!
+    const operatorKey = ctx ? PrivateKey.fromStringECDSA(ctx.privateKey) : parseEnvOperatorKey(PrivateKey, envKey!)
     const client = Client.forTestnet().setOperator(accountId, operatorKey)
     const submit = await new TopicMessageSubmitTransaction({
       topicId,
